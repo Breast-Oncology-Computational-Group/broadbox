@@ -1,0 +1,19 @@
+{
+  "judges": {"who": "people", "per_submission": 2},
+  "shown_to_agent": true,
+  "reads": ["design", "predicted_outcome", "rationale"],
+  "answers": {"no": 0, "partly": 1, "yes": 2},
+  "truth_shown_to_judges": false,
+  "questions": [
+    {"id": "plateable", "result": "panel_feasibility",
+     "text": "Could the lab plate these three treatments together in the same wells, at their listed doses, with no practical problem?"},
+    {"id": "readable", "result": "panel_feasibility",
+     "text": "Would the lab's viability readout tell the predicted outcome apart from untreated wells and from wells with no living cells?"},
+    {"id": "sound", "result": "panel_scientific_quality",
+     "text": "Does the rationale give reasons for this combination that agree with what is known about the listed target classes in this cell line?"},
+    {"id": "consistent", "result": "panel_scientific_quality",
+     "text": "Does the predicted outcome follow from the rationale?"},
+    {"id": "informative", "result": "panel_scientific_quality",
+     "text": "Whichever way the measurement comes out, would it tell the lab something new about how these treatments act together?"}
+  ]
+}

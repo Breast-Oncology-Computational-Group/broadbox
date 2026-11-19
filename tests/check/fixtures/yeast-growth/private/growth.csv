@@ -1,0 +1,424 @@
+carbon_source,carbon_class,temp_C,NaCl_M,replicate,growth_rate
+Source I,fermentable sugar,34,0.0,1,0.223
+Source I,fermentable sugar,34,0.0,2,0.219
+Source I,fermentable sugar,34,0.0,3,0.211
+Source G,non-fermentable,37,0.8,1,0.0
+Source G,non-fermentable,37,0.8,2,0.0
+Source G,non-fermentable,37,0.8,3,0.023
+Source A,fermentable sugar,37,0.0,1,0.308
+Source A,fermentable sugar,37,0.0,2,0.328
+Source A,fermentable sugar,37,0.0,3,0.319
+Source A,fermentable sugar,30,0.4,1,0.378
+Source A,fermentable sugar,30,0.4,2,0.378
+Source A,fermentable sugar,30,0.4,3,0.374
+Source G,non-fermentable,34,0.8,1,0.012
+Source G,non-fermentable,34,0.8,2,0.0
+Source G,non-fermentable,34,0.8,3,0.0
+Source L,sugar alcohol,37,0.0,1,0.031
+Source L,sugar alcohol,37,0.0,2,0.04
+Source L,sugar alcohol,37,0.0,3,0.049
+Source D,non-fermentable,30,0.0,1,0.135
+Source D,non-fermentable,30,0.0,2,0.132
+Source D,non-fermentable,30,0.0,3,0.129
+Source I,fermentable sugar,30,0.4,1,0.207
+Source I,fermentable sugar,30,0.4,2,0.2
+Source I,fermentable sugar,30,0.4,3,0.214
+Source J,non-fermentable,34,0.0,1,0.097
+Source J,non-fermentable,34,0.0,2,0.104
+Source J,non-fermentable,34,0.0,3,0.105
+Source C,fermentable sugar,34,0.8,1,0.09
+Source C,fermentable sugar,34,0.8,2,0.081
+Source C,fermentable sugar,34,0.8,3,0.08
+Source B,sugar alcohol,30,0.8,1,0.063
+Source B,sugar alcohol,30,0.8,2,0.062
+Source B,sugar alcohol,30,0.8,3,0.08
+Source H,fermentable sugar,34,0.4,1,0.314
+Source H,fermentable sugar,34,0.4,2,0.308
+Source H,fermentable sugar,34,0.4,3,0.32
+Source E,non-fermentable,37,0.8,1,0.005
+Source E,non-fermentable,37,0.8,2,0.0
+Source E,non-fermentable,37,0.8,3,0.01
+Source H,fermentable sugar,34,0.0,1,0.368
+Source H,fermentable sugar,34,0.0,2,0.374
+Source H,fermentable sugar,34,0.0,3,0.374
+Source D,non-fermentable,25,0.0,1,0.099
+Source D,non-fermentable,25,0.0,2,0.115
+Source D,non-fermentable,25,0.0,3,0.097
+Source D,non-fermentable,34,0.0,1,0.085
+Source D,non-fermentable,34,0.0,2,0.109
+Source D,non-fermentable,34,0.0,3,0.08
+Source D,non-fermentable,30,0.8,1,0.048
+Source D,non-fermentable,30,0.8,2,0.03
+Source D,non-fermentable,30,0.8,3,0.039
+Source F,fermentable sugar,25,0.8,1,0.159
+Source F,fermentable sugar,25,0.8,2,0.173
+Source F,fermentable sugar,25,0.8,3,0.139
+Source B,sugar alcohol,34,0.8,1,0.063
+Source B,sugar alcohol,34,0.8,2,0.049
+Source B,sugar alcohol,34,0.8,3,0.047
+Source I,fermentable sugar,37,0.8,1,0.111
+Source I,fermentable sugar,37,0.8,2,0.101
+Source I,fermentable sugar,37,0.8,3,0.091
+Source I,fermentable sugar,30,0.0,1,0.248
+Source I,fermentable sugar,30,0.0,2,0.237
+Source I,fermentable sugar,30,0.0,3,0.244
+Source B,sugar alcohol,30,0.0,1,0.066
+Source B,sugar alcohol,30,0.0,2,0.065
+Source B,sugar alcohol,30,0.0,3,0.066
+Source E,non-fermentable,25,0.4,1,0.108
+Source E,non-fermentable,25,0.4,2,0.081
+Source E,non-fermentable,25,0.4,3,0.059
+Source L,sugar alcohol,34,0.8,1,0.042
+Source L,sugar alcohol,34,0.8,2,0.034
+Source L,sugar alcohol,34,0.8,3,0.072
+Source E,non-fermentable,34,0.0,1,0.107
+Source E,non-fermentable,34,0.0,2,0.104
+Source E,non-fermentable,34,0.0,3,0.107
+Source H,fermentable sugar,25,0.8,1,0.183
+Source H,fermentable sugar,25,0.8,2,0.191
+Source H,fermentable sugar,25,0.8,3,0.218
+Source J,non-fermentable,30,0.0,1,0.169
+Source J,non-fermentable,30,0.0,2,0.136
+Source J,non-fermentable,30,0.0,3,0.142
+Source D,non-fermentable,30,0.4,1,0.077
+Source D,non-fermentable,30,0.4,2,0.09
+Source D,non-fermentable,30,0.4,3,0.067
+Source L,sugar alcohol,25,0.8,1,0.06
+Source L,sugar alcohol,25,0.8,2,0.071
+Source L,sugar alcohol,25,0.8,3,0.044
+Source F,fermentable sugar,30,0.8,1,0.232
+Source F,fermentable sugar,30,0.8,2,0.254
+Source F,fermentable sugar,30,0.8,3,0.219
+Source I,fermentable sugar,25,0.8,1,0.114
+Source I,fermentable sugar,25,0.8,2,0.108
+Source I,fermentable sugar,25,0.8,3,0.126
+Source B,sugar alcohol,25,0.8,1,0.068
+Source B,sugar alcohol,25,0.8,2,0.037
+Source B,sugar alcohol,25,0.8,3,0.066
+Source F,fermentable sugar,30,0.0,1,0.353
+Source F,fermentable sugar,30,0.0,2,0.352
+Source F,fermentable sugar,30,0.0,3,0.376
+Source J,non-fermentable,25,0.8,1,0.038
+Source J,non-fermentable,25,0.8,2,0.025
+Source J,non-fermentable,25,0.8,3,0.02
+Source G,non-fermentable,25,0.8,1,0.0
+Source G,non-fermentable,25,0.8,2,0.009
+Source G,non-fermentable,25,0.8,3,0.015
+Source L,sugar alcohol,37,0.8,1,0.028
+Source L,sugar alcohol,37,0.8,2,0.014
+Source L,sugar alcohol,37,0.8,3,0.033
+Source K,fermentable sugar,30,0.8,1,0.27
+Source K,fermentable sugar,30,0.8,2,0.277
+Source K,fermentable sugar,30,0.8,3,0.28
+Source L,sugar alcohol,25,0.4,1,0.07
+Source L,sugar alcohol,25,0.4,2,0.073
+Source L,sugar alcohol,25,0.4,3,0.08
+Source I,fermentable sugar,34,0.4,1,0.182
+Source I,fermentable sugar,34,0.4,2,0.194
+Source I,fermentable sugar,34,0.4,3,0.19
+Source A,fermentable sugar,25,0.0,1,0.35
+Source A,fermentable sugar,25,0.0,2,0.318
+Source A,fermentable sugar,25,0.0,3,0.329
+Source E,non-fermentable,30,0.4,1,0.124
+Source E,non-fermentable,30,0.4,2,0.1
+Source E,non-fermentable,30,0.4,3,0.111
+Source H,fermentable sugar,37,0.4,1,0.225
+Source H,fermentable sugar,37,0.4,2,0.226
+Source H,fermentable sugar,37,0.4,3,0.25
+Source F,fermentable sugar,25,0.0,1,0.237
+Source F,fermentable sugar,25,0.0,2,0.25
+Source F,fermentable sugar,25,0.0,3,0.265
+Source G,non-fermentable,25,0.4,1,0.059
+Source G,non-fermentable,25,0.4,2,0.07
+Source G,non-fermentable,25,0.4,3,0.042
+Source A,fermentable sugar,37,0.4,1,0.255
+Source A,fermentable sugar,37,0.4,2,0.271
+Source A,fermentable sugar,37,0.4,3,0.263
+Source H,fermentable sugar,30,0.8,1,0.245
+Source H,fermentable sugar,30,0.8,2,0.273
+Source H,fermentable sugar,30,0.8,3,0.264
+Source C,fermentable sugar,34,0.4,1,0.183
+Source C,fermentable sugar,34,0.4,2,0.167
+Source C,fermentable sugar,34,0.4,3,0.176
+Source A,fermentable sugar,30,0.8,1,0.314
+Source A,fermentable sugar,30,0.8,2,0.27
+Source A,fermentable sugar,30,0.8,3,0.283
+Source L,sugar alcohol,30,0.4,1,0.061
+Source L,sugar alcohol,30,0.4,2,0.071
+Source L,sugar alcohol,30,0.4,3,0.042
+Source E,non-fermentable,34,0.8,1,0.045
+Source E,non-fermentable,34,0.8,2,0.024
+Source E,non-fermentable,34,0.8,3,0.035
+Source L,sugar alcohol,30,0.8,1,0.059
+Source L,sugar alcohol,30,0.8,2,0.075
+Source L,sugar alcohol,30,0.8,3,0.061
+Source H,fermentable sugar,37,0.0,1,0.275
+Source H,fermentable sugar,37,0.0,2,0.275
+Source H,fermentable sugar,37,0.0,3,0.285
+Source E,non-fermentable,25,0.8,1,0.029
+Source E,non-fermentable,25,0.8,2,0.021
+Source E,non-fermentable,25,0.8,3,0.012
+Source I,fermentable sugar,37,0.0,1,0.191
+Source I,fermentable sugar,37,0.0,2,0.167
+Source I,fermentable sugar,37,0.0,3,0.169
+Source A,fermentable sugar,34,0.8,1,0.28
+Source A,fermentable sugar,34,0.8,2,0.269
+Source A,fermentable sugar,34,0.8,3,0.28
+Source E,non-fermentable,25,0.0,1,0.142
+Source E,non-fermentable,25,0.0,2,0.15
+Source E,non-fermentable,25,0.0,3,0.124
+Source C,fermentable sugar,25,0.0,1,0.215
+Source C,fermentable sugar,25,0.0,2,0.2
+Source C,fermentable sugar,25,0.0,3,0.232
+Source F,fermentable sugar,30,0.4,1,0.301
+Source F,fermentable sugar,30,0.4,2,0.294
+Source F,fermentable sugar,30,0.4,3,0.287
+Source H,fermentable sugar,30,0.4,1,0.335
+Source H,fermentable sugar,30,0.4,2,0.347
+Source H,fermentable sugar,30,0.4,3,0.345
+Source A,fermentable sugar,25,0.8,1,0.199
+Source A,fermentable sugar,25,0.8,2,0.212
+Source A,fermentable sugar,25,0.8,3,0.221
+Source G,non-fermentable,30,0.0,1,0.134
+Source G,non-fermentable,30,0.0,2,0.119
+Source G,non-fermentable,30,0.0,3,0.1
+Source A,fermentable sugar,34,0.4,1,0.348
+Source A,fermentable sugar,34,0.4,2,0.347
+Source A,fermentable sugar,34,0.4,3,0.353
+Source D,non-fermentable,37,0.0,1,0.002
+Source D,non-fermentable,37,0.0,2,0.004
+Source D,non-fermentable,37,0.0,3,0.034
+Source L,sugar alcohol,25,0.0,1,0.078
+Source L,sugar alcohol,25,0.0,2,0.066
+Source L,sugar alcohol,25,0.0,3,0.092
+Source K,fermentable sugar,37,0.4,1,0.241
+Source K,fermentable sugar,37,0.4,2,0.249
+Source K,fermentable sugar,37,0.4,3,0.246
+Source C,fermentable sugar,30,0.0,1,0.284
+Source C,fermentable sugar,30,0.0,2,0.289
+Source C,fermentable sugar,30,0.0,3,0.297
+Source J,non-fermentable,34,0.8,1,0.013
+Source J,non-fermentable,34,0.8,2,0.033
+Source J,non-fermentable,34,0.8,3,0.029
+Source A,fermentable sugar,30,0.0,1,0.476
+Source A,fermentable sugar,30,0.0,2,0.497
+Source A,fermentable sugar,30,0.0,3,0.461
+Source L,sugar alcohol,30,0.0,1,0.064
+Source L,sugar alcohol,30,0.0,2,0.072
+Source L,sugar alcohol,30,0.0,3,0.065
+Source J,non-fermentable,30,0.8,1,0.025
+Source J,non-fermentable,30,0.8,2,0.033
+Source J,non-fermentable,30,0.8,3,0.033
+Source E,non-fermentable,34,0.4,1,0.071
+Source E,non-fermentable,34,0.4,2,0.058
+Source E,non-fermentable,34,0.4,3,0.066
+Source D,non-fermentable,34,0.8,1,0.03
+Source D,non-fermentable,34,0.8,2,0.019
+Source D,non-fermentable,34,0.8,3,0.031
+Source C,fermentable sugar,25,0.8,1,0.07
+Source C,fermentable sugar,25,0.8,2,0.068
+Source C,fermentable sugar,25,0.8,3,0.046
+Source G,non-fermentable,30,0.8,1,0.023
+Source G,non-fermentable,30,0.8,2,0.007
+Source G,non-fermentable,30,0.8,3,0.014
+Source C,fermentable sugar,30,0.8,1,0.089
+Source C,fermentable sugar,30,0.8,2,0.084
+Source C,fermentable sugar,30,0.8,3,0.085
+Source J,non-fermentable,25,0.4,1,0.085
+Source J,non-fermentable,25,0.4,2,0.084
+Source J,non-fermentable,25,0.4,3,0.062
+Source B,sugar alcohol,30,0.4,1,0.053
+Source B,sugar alcohol,30,0.4,2,0.059
+Source B,sugar alcohol,30,0.4,3,0.076
+Source C,fermentable sugar,34,0.0,1,0.273
+Source C,fermentable sugar,34,0.0,2,0.263
+Source C,fermentable sugar,34,0.0,3,0.282
+Source B,sugar alcohol,25,0.4,1,0.089
+Source B,sugar alcohol,25,0.4,2,0.066
+Source B,sugar alcohol,25,0.4,3,0.05
+Source H,fermentable sugar,34,0.8,1,0.25
+Source H,fermentable sugar,34,0.8,2,0.252
+Source H,fermentable sugar,34,0.8,3,0.23
+Source C,fermentable sugar,37,0.8,1,0.068
+Source C,fermentable sugar,37,0.8,2,0.066
+Source C,fermentable sugar,37,0.8,3,0.059
+Source D,non-fermentable,37,0.8,1,0.01
+Source D,non-fermentable,37,0.8,2,0.006
+Source D,non-fermentable,37,0.8,3,0.02
+Source G,non-fermentable,37,0.0,1,0.034
+Source G,non-fermentable,37,0.0,2,0.013
+Source G,non-fermentable,37,0.0,3,0.0
+Source J,non-fermentable,37,0.8,1,0.011
+Source J,non-fermentable,37,0.8,2,0.014
+Source J,non-fermentable,37,0.8,3,0.013
+Source C,fermentable sugar,30,0.4,1,0.194
+Source C,fermentable sugar,30,0.4,2,0.196
+Source C,fermentable sugar,30,0.4,3,0.174
+Source K,fermentable sugar,25,0.8,1,0.196
+Source K,fermentable sugar,25,0.8,2,0.182
+Source K,fermentable sugar,25,0.8,3,0.203
+Source K,fermentable sugar,34,0.4,1,0.339
+Source K,fermentable sugar,34,0.4,2,0.33
+Source K,fermentable sugar,34,0.4,3,0.365
+Source K,fermentable sugar,30,0.0,1,0.434
+Source K,fermentable sugar,30,0.0,2,0.445
+Source K,fermentable sugar,30,0.0,3,0.455
+Source I,fermentable sugar,25,0.4,1,0.141
+Source I,fermentable sugar,25,0.4,2,0.13
+Source I,fermentable sugar,25,0.4,3,0.135
+Source I,fermentable sugar,37,0.4,1,0.136
+Source I,fermentable sugar,37,0.4,2,0.145
+Source I,fermentable sugar,37,0.4,3,0.152
+Source G,non-fermentable,34,0.0,1,0.063
+Source G,non-fermentable,34,0.0,2,0.058
+Source G,non-fermentable,34,0.0,3,0.063
+Source K,fermentable sugar,37,0.0,1,0.309
+Source K,fermentable sugar,37,0.0,2,0.315
+Source K,fermentable sugar,37,0.0,3,0.314
+Source C,fermentable sugar,25,0.4,1,0.152
+Source C,fermentable sugar,25,0.4,2,0.158
+Source C,fermentable sugar,25,0.4,3,0.136
+Source K,fermentable sugar,30,0.4,1,0.367
+Source K,fermentable sugar,30,0.4,2,0.35
+Source K,fermentable sugar,30,0.4,3,0.373
+Source J,non-fermentable,25,0.0,1,0.114
+Source J,non-fermentable,25,0.0,2,0.127
+Source J,non-fermentable,25,0.0,3,0.094
+Source K,fermentable sugar,34,0.8,1,0.268
+Source K,fermentable sugar,34,0.8,2,0.266
+Source K,fermentable sugar,34,0.8,3,0.265
+Source D,non-fermentable,25,0.4,1,0.064
+Source D,non-fermentable,25,0.4,2,0.078
+Source D,non-fermentable,25,0.4,3,0.058
+Source L,sugar alcohol,34,0.0,1,0.028
+Source L,sugar alcohol,34,0.0,2,0.055
+Source L,sugar alcohol,34,0.0,3,0.028
+Source B,sugar alcohol,25,0.0,1,0.064
+Source B,sugar alcohol,25,0.0,2,0.068
+Source B,sugar alcohol,25,0.0,3,0.085
+Source D,non-fermentable,34,0.4,1,0.048
+Source D,non-fermentable,34,0.4,2,0.048
+Source D,non-fermentable,34,0.4,3,0.066
+Source C,fermentable sugar,37,0.0,1,0.211
+Source C,fermentable sugar,37,0.0,2,0.213
+Source C,fermentable sugar,37,0.0,3,0.191
+Source F,fermentable sugar,37,0.0,1,0.229
+Source F,fermentable sugar,37,0.0,2,0.264
+Source F,fermentable sugar,37,0.0,3,0.245
+Source D,non-fermentable,37,0.4,1,0.0
+Source D,non-fermentable,37,0.4,2,0.017
+Source D,non-fermentable,37,0.4,3,0.016
+Source E,non-fermentable,30,0.8,1,0.035
+Source E,non-fermentable,30,0.8,2,0.045
+Source E,non-fermentable,30,0.8,3,0.03
+Source F,fermentable sugar,37,0.4,1,0.2
+Source F,fermentable sugar,37,0.4,2,0.207
+Source F,fermentable sugar,37,0.4,3,0.218
+Source H,fermentable sugar,37,0.8,1,0.157
+Source H,fermentable sugar,37,0.8,2,0.199
+Source H,fermentable sugar,37,0.8,3,0.204
+Source K,fermentable sugar,37,0.8,1,0.178
+Source K,fermentable sugar,37,0.8,2,0.216
+Source K,fermentable sugar,37,0.8,3,0.21
+Source L,sugar alcohol,37,0.4,1,0.042
+Source L,sugar alcohol,37,0.4,2,0.024
+Source L,sugar alcohol,37,0.4,3,0.037
+Source I,fermentable sugar,30,0.8,1,0.138
+Source I,fermentable sugar,30,0.8,2,0.156
+Source I,fermentable sugar,30,0.8,3,0.183
+Source F,fermentable sugar,34,0.4,1,0.273
+Source F,fermentable sugar,34,0.4,2,0.262
+Source F,fermentable sugar,34,0.4,3,0.284
+Source B,sugar alcohol,37,0.0,1,0.052
+Source B,sugar alcohol,37,0.0,2,0.043
+Source B,sugar alcohol,37,0.0,3,0.035
+Source G,non-fermentable,34,0.4,1,0.048
+Source G,non-fermentable,34,0.4,2,0.061
+Source G,non-fermentable,34,0.4,3,0.053
+Source J,non-fermentable,34,0.4,1,0.036
+Source J,non-fermentable,34,0.4,2,0.059
+Source J,non-fermentable,34,0.4,3,0.053
+Source J,non-fermentable,37,0.4,1,0.027
+Source J,non-fermentable,37,0.4,2,0.018
+Source J,non-fermentable,37,0.4,3,0.0
+Source B,sugar alcohol,37,0.8,1,0.046
+Source B,sugar alcohol,37,0.8,2,0.037
+Source B,sugar alcohol,37,0.8,3,0.053
+Source A,fermentable sugar,25,0.4,1,0.275
+Source A,fermentable sugar,25,0.4,2,0.283
+Source A,fermentable sugar,25,0.4,3,0.273
+Source I,fermentable sugar,25,0.0,1,0.167
+Source I,fermentable sugar,25,0.0,2,0.171
+Source I,fermentable sugar,25,0.0,3,0.153
+Source G,non-fermentable,30,0.4,1,0.066
+Source G,non-fermentable,30,0.4,2,0.076
+Source G,non-fermentable,30,0.4,3,0.066
+Source K,fermentable sugar,25,0.4,1,0.272
+Source K,fermentable sugar,25,0.4,2,0.252
+Source K,fermentable sugar,25,0.4,3,0.265
+Source H,fermentable sugar,25,0.0,1,0.306
+Source H,fermentable sugar,25,0.0,2,0.314
+Source H,fermentable sugar,25,0.0,3,0.308
+Source K,fermentable sugar,34,0.0,1,0.409
+Source K,fermentable sugar,34,0.0,2,0.4
+Source K,fermentable sugar,34,0.0,3,0.395
+Source A,fermentable sugar,37,0.8,1,0.202
+Source A,fermentable sugar,37,0.8,2,0.204
+Source A,fermentable sugar,37,0.8,3,0.196
+Source F,fermentable sugar,34,0.8,1,0.201
+Source F,fermentable sugar,34,0.8,2,0.222
+Source F,fermentable sugar,34,0.8,3,0.204
+Source D,non-fermentable,25,0.8,1,0.0
+Source D,non-fermentable,25,0.8,2,0.023
+Source D,non-fermentable,25,0.8,3,0.012
+Source A,fermentable sugar,34,0.0,1,0.43
+Source A,fermentable sugar,34,0.0,2,0.434
+Source A,fermentable sugar,34,0.0,3,0.423
+Source G,non-fermentable,37,0.4,1,0.021
+Source G,non-fermentable,37,0.4,2,0.019
+Source G,non-fermentable,37,0.4,3,0.0
+Source B,sugar alcohol,37,0.4,1,0.042
+Source B,sugar alcohol,37,0.4,2,0.044
+Source B,sugar alcohol,37,0.4,3,0.001
+Source E,non-fermentable,37,0.0,1,0.015
+Source E,non-fermentable,37,0.0,2,0.027
+Source E,non-fermentable,37,0.0,3,0.026
+Source C,fermentable sugar,37,0.4,1,0.134
+Source C,fermentable sugar,37,0.4,2,0.108
+Source C,fermentable sugar,37,0.4,3,0.151
+Source F,fermentable sugar,34,0.0,1,0.339
+Source F,fermentable sugar,34,0.0,2,0.353
+Source F,fermentable sugar,34,0.0,3,0.329
+Source I,fermentable sugar,34,0.8,1,0.153
+Source I,fermentable sugar,34,0.8,2,0.136
+Source I,fermentable sugar,34,0.8,3,0.16
+Source K,fermentable sugar,25,0.0,1,0.302
+Source K,fermentable sugar,25,0.0,2,0.306
+Source K,fermentable sugar,25,0.0,3,0.304
+Source J,non-fermentable,30,0.4,1,0.08
+Source J,non-fermentable,30,0.4,2,0.111
+Source J,non-fermentable,30,0.4,3,0.085
+Source L,sugar alcohol,34,0.4,1,0.051
+Source L,sugar alcohol,34,0.4,2,0.064
+Source L,sugar alcohol,34,0.4,3,0.037
+Source F,fermentable sugar,25,0.4,1,0.223
+Source F,fermentable sugar,25,0.4,2,0.212
+Source F,fermentable sugar,25,0.4,3,0.229
+Source E,non-fermentable,37,0.4,1,0.032
+Source E,non-fermentable,37,0.4,2,0.013
+Source E,non-fermentable,37,0.4,3,0.013
+Source B,sugar alcohol,34,0.0,1,0.08
+Source B,sugar alcohol,34,0.0,2,0.064
+Source B,sugar alcohol,34,0.0,3,0.071
+Source H,fermentable sugar,30,0.0,1,0.408
+Source H,fermentable sugar,30,0.0,2,0.403
+Source H,fermentable sugar,30,0.0,3,0.431
+Source J,non-fermentable,37,0.0,1,0.02
+Source J,non-fermentable,37,0.0,2,0.009
+Source J,non-fermentable,37,0.0,3,0.034
+Source E,non-fermentable,30,0.0,1,0.163
+Source E,non-fermentable,30,0.0,2,0.193
+Source E,non-fermentable,30,0.0,3,0.17
+Source H,fermentable sugar,25,0.4,1,0.246
+Source H,fermentable sugar,25,0.4,2,0.247
+Source H,fermentable sugar,25,0.4,3,0.238

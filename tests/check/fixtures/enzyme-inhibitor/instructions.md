@@ -1,0 +1,5 @@
+The question this task asks: Which kind of inhibition the hidden enzyme has: competitive, uncompetitive, noncompetitive or mixed. It should also estimate the constants Vmax, Km and Ki. In short, can it design measurements that tell the mechanisms apart and get the constants roughly right?
+
+What you know from the start: That it is an enzyme with one inhibitor, the allowed ranges of substrate and inhibitor concentration, and the four possible mechanisms.
+
+One experiment: You choose a substrate concentration from {{experiment.request_schema.properties.substrate_um.minimum}} to {{experiment.request_schema.properties.substrate_um.maximum}} micromolar and an inhibitor concentration from {{experiment.request_schema.properties.inhibitor_um.minimum}} to {{experiment.request_schema.properties.inhibitor_um.maximum}} micromolar (zero means no inhibitor). Back comes one measured initial reaction rate in micromolar per second, with assay noise. A request outside those ranges or with anything else added is refused at no charge. Repeating a request gives a new noisy measurement and is charged.

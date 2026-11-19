@@ -1,0 +1,132 @@
+"""The box a scripted strategy plays through (contract 6.9, and change 3 of 2026-11-18), and `run_strategy`,
+which plays one strategy on a fresh run.
+
+A strategy has no reasoning. `StrategyBox` offers the six tools under their own names, returns each result as a
+dict, and fills the three things the platform asks of an agent with fixed text that names the strategy: the
+rationale of every experiment, the notebook entry before the first experiment, and the entry after the last
+charged experiment before `submit` (unless the strategy wrote one there itself).
+"""
+
+from __future__ import annotations
+
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from broadbox import strategy as strategies
+from broadbox.text import results as words
+
+from .envelope import plain
+from .opening import open_run
+from .server import BoxServer
+
+
+class StrategyBox:
+    def __init__(self, server: BoxServer, name: str = "strategy"):
+        self._server = server
+        self.name = name
+        self._entries = 0
+        self._experiments_run = 0
+        self._entry_at = None      # the count of charged experiments when the last entry was written
+
+    def _see(self, content: dict) -> dict:
+        made = (content.get("budget") or {}).get("experiments_run")
+        if isinstance(made, int):
+            self._experiments_run = made
+        return content
+
+    def describe(self, section: str | None = None) -> dict:
+        """`describe` as the agent gets it, except that `public` is always the whole public description. An
+        agent's `describe` may shorten a large one to a summary because the agent can read every list in full in
+        `lab/public/`; a strategy plays in the agent's position and has no lab folder, so it gets the lists."""
+        content = self._server.describe({} if section is None else {"section": section}).content
+        if content.get("ok") and "public" in content:
+            content = {**content, "public": self._server.description()["public"]}
+        return self._see(content)
+
+    def status(self, **paging) -> dict:
+        return self._see(self._server.status(paging).content)
+
+    def write_notebook(self, entry: str) -> dict:
+        content = self._see(self._server.write_notebook({"entry": entry}).content)
+        if content.get("ok"):
+            self._entries += 1
+            self._entry_at = content["stamp"]["experiments_run"]
+        return content
+
+    def run_experiment(self, request: dict, rationale: str | None = None) -> dict:
+        if self._entries == 0 and "run_experiment" in self._server.tools:
+            self.write_notebook(words.strategy_first_entry(self.name))
+        arguments = {"request": request, "rationale": rationale or words.strategy_rationale(self.name)}
+        return self._see(self._server.run_experiment(arguments).content)
+
+    def check_submission(self, answer: dict) -> dict:
+        return self._see(self._server.check_submission({"answer": answer}).content)
+
+    def submit(self, answer: dict) -> dict:
+        if self._entry_at != self._experiments_run:
+            self.write_notebook(words.strategy_final_entry(self.name))
+        return self._see(self._server.submit({"answer": answer}).content)
+
+
+@dataclass(frozen=True)
+class StrategyOutcome:
+    """One strategy played on a fresh run. `submission` is the locked answer in canonical form, as plain JSON
+    values (None when nothing valid was locked); `evaluation` is the evaluation record; `results` its
+    per-result entries."""
+
+    name: str
+    role: str
+    ok: bool
+    error: str | None
+    answer: object
+    receipt: dict | None
+    submission: dict | None
+    evaluation: dict | None
+    run_record: dict = field(repr=False, default_factory=dict)
+    run_dir: Path | None = None
+
+    @property
+    def results(self) -> dict:
+        return (self.evaluation or {}).get("results", {})
+
+    @property
+    def experiments_charged(self) -> int:
+        return self.run_record.get("experiments", {}).get("charged", 0)
+
+
+def run_strategy(sandbox, strategy, *, task: str = "default", variant: str = "default", world=None, seed=None,
+                 run_dir=None, rng_seed: int = 0, backend: str = "inline", sample: bool = False,
+                 **open_options) -> StrategyOutcome:
+    """Play one scripted strategy on a fresh run, through the real box server, then evaluate what it locked.
+
+    `sandbox` is a sandbox folder or an open `Runtime`. `strategy` is a `broadbox.strategy.Strategy` or the
+    name of one of the sandbox's strategies. `run_dir` is the run folder to keep; without one the run lives in
+    a temporary folder that is removed afterwards. `sample=True` evaluates a wet sandbox against its sample
+    results (every number labelled `sample_only`). Other options go to `open_run`.
+    """
+    temp = None
+    if run_dir is None:
+        temp = tempfile.TemporaryDirectory(prefix="broadbox-run-")
+        run_dir = temp.name
+    server = open_run(sandbox, task=task, variant=variant, world=world, seed=seed, run_dir=run_dir,
+                      backend=backend, **open_options)
+    try:
+        if isinstance(strategy, str):
+            found = [s for s in server.rt.strategies() if s.name == strategy]
+            if not found:
+                raise ValueError(f"the sandbox has no strategy named `{strategy}`")
+            strategy = found[0]
+        run = strategies.run_strategy(strategy, StrategyBox(server, strategy.name), seed=rng_seed)
+        if not run.ok:
+            server.close("agent_program_error")
+        evaluation = server.evaluate(sample=sample)
+        return StrategyOutcome(name=run.name, role=run.role, ok=run.ok, error=run.error, answer=run.answer,
+                               receipt=run.receipt, submission=plain(server.locked_submission()),
+                               evaluation=evaluation,
+                               run_record=server.run_record(), run_dir=None if temp else Path(run_dir))
+    finally:
+        server.shutdown()
+        if temp is not None:
+            temp.cleanup()
+

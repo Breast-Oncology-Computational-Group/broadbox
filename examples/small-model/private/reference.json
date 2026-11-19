@@ -1,0 +1,54 @@
+{
+  "design": {
+    "recipes": [
+      {
+        "ph": 6.0,
+        "nacl_mm": 0,
+        "glycerol_percent": 20,
+        "additive": "Additive G"
+      },
+      {
+        "ph": 6.5,
+        "nacl_mm": 0,
+        "glycerol_percent": 20,
+        "additive": "Additive G"
+      },
+      {
+        "ph": 6.0,
+        "nacl_mm": 0,
+        "glycerol_percent": 15,
+        "additive": "Additive G"
+      },
+      {
+        "ph": 5.5,
+        "nacl_mm": 0,
+        "glycerol_percent": 20,
+        "additive": "Additive G"
+      },
+      {
+        "ph": 6.0,
+        "nacl_mm": 0,
+        "glycerol_percent": 10,
+        "additive": "Additive G"
+      },
+      {
+        "ph": 6.5,
+        "nacl_mm": 0,
+        "glycerol_percent": 15,
+        "additive": "Additive G"
+      },
+      {
+        "ph": 6.5,
+        "nacl_mm": 0,
+        "glycerol_percent": 10,
+        "additive": "Additive G"
+      },
+      {
+        "ph": 5.5,
+        "nacl_mm": 0,
+        "glycerol_percent": 15,
+        "additive": "Additive G"
+      }
+    ]
+  }
+}

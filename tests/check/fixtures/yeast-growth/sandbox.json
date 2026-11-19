@@ -1,0 +1,80 @@
+{
+  "name": "y7-growth-screen",
+  "authors": [
+    "Lena Brandt"
+  ],
+  "oracle": {
+    "kind": "replay",
+    "replay": {
+      "table": "private:growth.csv",
+      "key_columns": [
+        "carbon_source",
+        "temp_C",
+        "NaCl_M"
+      ],
+      "value_columns": [
+        "growth_rate"
+      ],
+      "replicate_column": "replicate",
+      "group_column": "carbon_class",
+      "descriptions": {
+        "carbon_source": "Coded carbon source to grow on.",
+        "temp_C": "Growth temperature in degrees Celsius.",
+        "NaCl_M": "Salt (NaCl) concentration in molar.",
+        "growth_rate": "Maximum growth rate per hour, one number per replicate well."
+      }
+    }
+  },
+  "budget": 27,
+  "held_out": {
+    "held_out_37C": {
+      "mode": "listed",
+      "kind": "new_condition",
+      "cases": "private:held_out_cases.json",
+      "same_case": [
+        "carbon_source",
+        "temp_C",
+        "NaCl_M"
+      ]
+    }
+  },
+  "final_submission": {
+    "fields": {
+      "predictions": {
+        "type": "values",
+        "keys": [
+          "public:held_out_37C"
+        ],
+        "min": 0,
+        "max": 1,
+        "description": "Predicted maximum growth rate per hour at 37 degrees Celsius for each carbon source at each salt level."
+      },
+      "claims": {
+        "type": "text",
+        "max_chars": 4000,
+        "role": "reviewed",
+        "description": "Short claims about the patterns you found."
+      }
+    }
+  },
+  "results": [
+    {
+      "name": "within_class_rank_correlation_at_37C",
+      "direction": "higher",
+      "meaning": "How well the predictions order the carbon sources of each class by growth rate at 37 degrees Celsius, within each salt level, averaged over the classes and salt levels."
+    },
+    {
+      "name": "mean_abs_error",
+      "direction": "lower",
+      "meaning": "Average error of the predicted growth rate over every carbon source and salt level at 37 degrees Celsius."
+    }
+  ],
+  "check_notes": [
+    {
+      "test": "H3",
+      "variant": null,
+      "note": "I didn't know what a sensible budget was, so I took a quarter of the possible experiments, 27 of 106. A program that measures every source at 34 C, with no salt and with the most salt, reaches 0.67 with 24 of them, so 27 seems hard but fair.",
+      "measured": {"line": "Budget", "answer": "not sure"}
+    }
+  ]
+}

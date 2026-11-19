@@ -1,0 +1,7 @@
+{
+  "enzyme": "One enzyme, named by code only. Its melting temperature, measured by thermal shift, is the temperature at which half of the enzyme has unfolded. A higher melting temperature means a more stable enzyme.",
+  "ph": [5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5, 9.0],
+  "nacl_mm": [0, 25, 50, 100, 150, 250, 500],
+  "glycerol_percent": [0, 2, 5, 10, 15, 20],
+  "additive": ["none", "Additive A", "Additive B", "Additive C", "Additive D", "Additive E", "Additive F", "Additive G"]
+}

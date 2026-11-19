@@ -1,0 +1,29 @@
+plate,well,treatments,viability_pct
+P1,B02,vehicle,101.2
+P1,B03,vehicle,98.4
+P1,B04,vehicle,99.7
+P1,B05,vehicle,100.7
+P1,C02,Drug F + Drug A + Drug C,17.8
+P1,C03,Drug F + Drug A + Drug C,20.6
+P1,C04,Drug F + Drug A + Drug C,19.1
+P1,C05,Drug F + Drug A + Drug C,22.3
+P1,D02,Drug C + Drug I + Drug L,27.4
+P1,D03,Drug C + Drug I + Drug L,25.1
+P1,D04,Drug C + Drug I + Drug L,29.8
+P1,D05,Drug C + Drug I + Drug L,26.0
+P1,E02,Drug S + Drug K + Drug O,14.2
+P1,E03,Drug S + Drug K + Drug O,16.9
+P1,E04,Drug S + Drug K + Drug O,13.5
+P1,E05,Drug S + Drug K + Drug O,15.8
+P1,F02,Drug D + Drug M + Drug T,58.3
+P1,F03,Drug D + Drug M + Drug T,62.7
+P1,F04,Drug D + Drug M + Drug T,60.1
+P1,F05,Drug D + Drug M + Drug T,57.9
+P1,G02,Drug Q + Drug E + Drug G,44.6
+P1,G03,Drug Q + Drug E + Drug G,49.2
+P1,G04,Drug Q + Drug E + Drug G,46.8
+P1,G05,Drug Q + Drug E + Drug G,47.5
+P1,H02,Drug B + Drug F + Drug X,66.1
+P1,H03,Drug B + Drug F + Drug X,71.4
+P1,H04,Drug B + Drug F + Drug X,68.9
+P1,H05,Drug B + Drug F + Drug X,69.7

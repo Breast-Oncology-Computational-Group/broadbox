@@ -1,0 +1,3 @@
+# Hidden notes: Enzyme Inhibition Detective
+The hidden mechanism, in words: each hidden enzyme has one of four inhibition mechanisms, equally likely, with rate v = Vmax*S / (Km*(1+I/Kic) + S*(1+I/Kiu)). Competitive has Kiu infinite, uncompetitive has Kic infinite, noncompetitive has Kic equal to Kiu, and mixed has Kiu a hidden multiple of Kic. Vmax, Km and Ki are drawn log-uniform, from 1 to 10, 1 to 50 and 1 to 50. The report is the rate times (1 + Gaussian noise), with a standard deviation of 2 percent (easy) or 10 percent (hard).
+What the system really is: nothing real. The enzyme was invented for this sandbox, following textbook kinetics.

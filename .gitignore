@@ -1,0 +1,18 @@
+.DS_Store
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# A creator's own sandbox keeps its private upload out of version control.
+# The starter examples under examples/ ship sample hidden data so they run.
+/sandboxes/*/private/
+
+# Written by broadbox commands
+.broadbox/
+runs/
+*.public.tar.gz
+*.private.tar.gz

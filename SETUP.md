@@ -1,0 +1,124 @@
+# Setup
+
+Do this once, before the event. It installs BroadBox and this starter repository on your laptop. If a step
+fails, bring your laptop to the install desk on the morning of Day 1.
+
+After setup your coding assistant types the commands for you. The one exception is trying an agent on your
+sandbox, described at the end.
+
+## What you need
+
+- A laptop running macOS or Linux, or Windows with WSL2 (explained in step 1).
+- A coding assistant: an AI tool that writes and runs software for you.
+  [TO BE SET BY THE CORE TEAM: which coding assistant BroadBox provides to a team that has none, and who pays
+  for it.]
+- Docker is optional, and most teams do not need it. See "Docker" below.
+
+You do not need to install Python yourself. The installer below, `uv`, downloads its own copy of Python, so the
+Python version on your laptop does not matter.
+
+## 1. Install uv
+
+`uv` is a small program that installs Python and BroadBox. Open a terminal and paste the one line for your
+computer.
+
+On macOS or Linux:
+
+```
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+On Windows, BroadBox is tested only through WSL2, which runs Linux inside Windows. Open PowerShell as
+administrator (right-click it and choose "Run as administrator"), run this line, and restart the computer:
+
+```
+wsl --install
+```
+
+Then open "Ubuntu" from the Start menu, set a user name and password when asked, and paste the macOS or Linux
+line above into that window. Do every later step in that window.
+
+Close the terminal and open a new one, so that it finds `uv`.
+
+## 2. Get this repository
+
+```
+git clone [TO BE SET BY THE CORE TEAM: repository URL]
+```
+
+Then move into the folder it created, for example `cd broadbox-starter`.
+
+On a Mac, the first use of `git` may ask to install the command line developer tools. Accept, wait for it to
+finish, and run the line again.
+
+## 3. Install BroadBox
+
+Inside that folder, run:
+
+```
+uv sync
+```
+
+## 4. Test it
+
+```
+uv run broadbox --version
+```
+
+It should print `broadbox` followed by a version number, such as `broadbox 0.1.0`. If it does, setup
+worked.
+
+## 5. Set up your coding assistant
+
+- Your coding assistant will ask your permission before it runs a command or edits a file, unless you allow
+  it. [TO BE SET BY THE CORE TEAM: permission settings for each supported coding assistant, so that `broadbox`
+  commands and edits inside this repository run without a prompt each time. None are provided yet.]
+- [TO BE SET BY THE CORE TEAM: whether a team receives a BroadBox model key in this version, and where it
+  goes. No command of version 0.1 uses one.]
+- A coding assistant sends what it reads to the company that provides its model. For that reason it is told to
+  work from the column names and summaries of your private data, and to ask you before it reads any rows.
+
+## 6. Start
+
+Open your coding assistant in this folder and give it one sentence:
+
+> Read AGENTS.md and help me build my sandbox.
+
+From then on, the assistant asks the questions and types the commands.
+
+## Trying an agent on your sandbox
+
+This is optional and strongly recommended. When your sandbox passes its tests, your coding assistant starts a
+trial run and gives you a few lines to paste. You open a new terminal window, start a new session of an agent
+program there (Claude Code, Codex CLI or OpenCode) with those lines, and give it the first message your
+assistant points you to. The agent program uses your own account with its company, and that company sees the
+measurements the agent asks for. When the agent hands in its answer, your coding assistant shows you what
+happened.
+
+Paste the lines exactly as given. They let the agent program wait up to 300 seconds for one answer from your
+sandbox. With a program's own settings the wait is shorter: OpenCode gives up after 60 seconds, and Claude Code
+connected this way stops waiting when nothing has come back after 60 seconds. If one experiment in your sandbox
+takes longer than about a minute, the agent would then see a failed call although the experiment ran.
+
+Your coding assistant never plays the agent itself, because it has seen your hidden data. The trial agent runs
+on your computer and could read your files, so a trial is your own test and never an official score. With
+unpublished data it is reasonable to skip the trial: BroadBox's own runs are isolated.
+
+## Docker (optional)
+
+Docker runs software in a sealed box on your computer. Only the full test of your sandbox needs it, and
+BroadBox runs that full test itself on the version you submit. You can build, test, try an agent and submit
+without Docker. In this version the full test has not yet been tried on a laptop.
+
+If you want it, install Docker Desktop from https://docs.docker.com/get-started/get-docker/ once. Nobody needs
+to configure it. On a laptop that your institute manages, installing Docker may need the administrator.
+
+## Submitting
+
+Your coding assistant prepares two files, a public archive and a private archive with your hidden files, and
+the lines for the submission form. The form does not exist yet; its link will be here:
+[TO BE SET BY THE CORE TEAM: link to the submission form.]
+
+Your hidden files go to BroadBox's core team only with your permission, which your coding assistant asks for.
+[TO BE SET BY THE CORE TEAM: who at BroadBox can read a private archive, how long it is kept, and how to have it
+deleted.]

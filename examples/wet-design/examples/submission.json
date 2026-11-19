@@ -1,0 +1,5 @@
+{
+  "design": ["Drug C", "Drug A", "Drug F"],
+  "predicted_outcome": 0.25,
+  "rationale": "The cell line carries an activating BRAF mutation, so a BRAF inhibitor (Drug C) with a MEK inhibitor (Drug A) should block the same pathway at two points and slow escape through MEK. Cells that survive pathway blockade often rely on BCL-2 to avoid cell death, so a BCL-2 inhibitor (Drug F) should turn stopped growth into cell death. I expect about a quarter of the cells to survive. If many more survive, the third drug adds little and the BCL-2 route is not what keeps these cells alive. If almost none survive, the three drugs act together and the BCL-2 route matters."
+}

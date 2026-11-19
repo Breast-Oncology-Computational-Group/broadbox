@@ -1,0 +1,322 @@
+"""`broadbox pack` (contract 15.8): two archives, their digests, the ready status and the lines for the form.
+Nothing under `private/` may reach the public archive, also not through a link."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import tarfile
+from pathlib import Path
+
+import pytest
+
+from broadbox import cli
+from broadbox.pack import PackError, archive_name, collect, write_archives
+
+REPO = Path(__file__).resolve().parents[2]
+IGNORE = shutil.ignore_patterns("__pycache__", ".broadbox", "*.tar.gz", "runs")
+
+
+@pytest.fixture
+def folder(tmp_path) -> Path:
+    target = tmp_path / "sandbox"
+    shutil.copytree(REPO / "tests" / "fixtures" / "nutrient-effects-fixed", target, ignore=IGNORE)
+    return target
+
+
+def names(path) -> list[str]:
+    with tarfile.open(path, "r:gz") as tar:
+        return sorted(m.name for m in tar.getmembers())
+
+
+def test_the_public_archive_holds_everything_except_private_and_the_private_archive_only_private(folder):
+    packed = write_archives(folder, "nutrient-effects")
+    assert packed.public.path == folder / "nutrient-effects.public.tar.gz"
+    assert packed.private.path == folder / "nutrient-effects.private.tar.gz"
+    public, private = names(packed.public.path), names(packed.private.path)
+    assert public == ["SPECIFICATION.md", "examples/refused/extra_field.json",
+                      "examples/refused/missing_nutrients.json", "examples/refused/nutrients_not_a_list.json",
+                      "examples/refused/repeated_nutrient.json", "examples/refused/unknown_nutrient.json",
+                      "examples/report.json", "examples/request.json", "examples/submission.json", "public.json",
+                      "sandbox.json", "sandbox.py", "strategies/one_at_a_time.py"]
+    assert private == ["private/HIDDEN.md", "private/reference.json", "private/world.json"]
+    assert not any(n.startswith("private") for n in public)
+    assert packed.public.files == public and packed.private.files == private
+    # Unpacking the two in one place gives the sandbox back.
+    out = folder.parent / "unpacked"
+    for archive in (packed.public, packed.private):
+        with tarfile.open(archive.path, "r:gz") as tar:
+            tar.extractall(out, filter="data")
+    for rel in public + private:
+        assert (out / rel).read_bytes() == (folder / rel).read_bytes()
+
+
+def test_what_broadbox_commands_write_and_caches_are_in_neither_archive(folder):
+    (folder / ".broadbox").mkdir()
+    (folder / ".broadbox" / "check-report.json").write_text("{}")
+    (folder / "runs" / "r1" / "host").mkdir(parents=True)
+    (folder / "runs" / "r1" / "host" / "box.sqlite").write_text("x")
+    (folder / "__pycache__").mkdir()
+    (folder / "__pycache__" / "sandbox.cpython-312.pyc").write_bytes(b"x")
+    (folder / "strategies" / "__pycache__").mkdir()
+    (folder / "strategies" / "__pycache__" / "s.pyc").write_bytes(b"x")
+    (folder / "private" / "__pycache__").mkdir()
+    (folder / "private" / "__pycache__" / "p.pyc").write_bytes(b"x")
+    (folder / ".DS_Store").write_bytes(b"x")
+    (folder / "old.public.tar.gz").write_bytes(b"x")
+    (folder / "old.private.tar.gz").write_bytes(b"x")
+    first = write_archives(folder, "nutrient-effects")
+    second = write_archives(folder, "nutrient-effects")          # the first run's archives are not packed again
+    for packed in (first, second):
+        both = names(packed.public.path) + names(packed.private.path)
+        assert not any(".broadbox" in n or "runs/" in n or "__pycache__" in n or n.endswith((".pyc", ".tar.gz"))
+                       or ".DS_Store" in n for n in both)
+    assert first.public.digest == second.public.digest
+
+
+def test_the_same_files_give_the_same_digest(folder, tmp_path):
+    a = write_archives(folder, "nutrient-effects", tmp_path / "a")
+    os.utime(folder / "sandbox.json", (1, 1))                    # another time on the file, the same bytes
+    b = write_archives(folder, "nutrient-effects", tmp_path / "b")
+    assert a.public.digest == b.public.digest and a.private.digest == b.private.digest
+    assert a.public.digest.startswith("sha256:") and len(a.public.digest) == 71
+    (folder / "sandbox.py").write_text((folder / "sandbox.py").read_text() + "\n# changed\n")
+    c = write_archives(folder, "nutrient-effects", tmp_path / "c")
+    assert c.public.digest != a.public.digest and c.private.digest == a.private.digest
+
+
+@pytest.mark.parametrize("plant, words", [
+    (lambda f: os.symlink(f / "private" / "world.json", f / "world.json"), "`world.json` is a link to `private/world.json`"),
+    (lambda f: os.symlink("../private/reference.json", f / "examples" / "truth.json"), "examples/truth.json"),
+    (lambda f: os.symlink(f / "private", f / "data"), "`data` is a link to a folder inside `private/`"),
+    (lambda f: os.link(f / "private" / "world.json", f / "copy.json"), "`copy.json` is a hard link to `private/world.json`"),
+    (lambda f: shutil.copy(f / "private" / "HIDDEN.md", f / "examples" / "notes.md"),
+     "`examples/notes.md` is a copy of `private/HIDDEN.md`"),
+], ids=["link to a private file", "relative link", "link to the private folder", "hard link", "copy"])
+def test_nothing_under_private_can_reach_the_public_archive(folder, plant, words):
+    plant(folder)
+    with pytest.raises(PackError) as error:
+        write_archives(folder, "nutrient-effects")
+    assert words in str(error.value)
+    assert not list(folder.glob("*.tar.gz"))                     # nothing was written
+
+
+def test_a_link_out_of_the_sandbox_folder_is_refused_and_a_link_inside_it_is_packed_as_the_file(folder, tmp_path):
+    outside = tmp_path / "elsewhere.txt"
+    outside.write_text("other data")
+    os.symlink(outside, folder / "notes.txt")
+    with pytest.raises(PackError, match="outside the sandbox folder"):
+        collect(folder)
+    (folder / "notes.txt").unlink()
+    os.symlink(folder / "public.json", folder / "lists.json")
+    packed = write_archives(folder, "nutrient-effects")
+    with tarfile.open(packed.public.path, "r:gz") as tar:
+        member = tar.getmember("lists.json")
+        assert member.isfile() and tar.extractfile(member).read() == (folder / "public.json").read_bytes()
+        assert all(m.isfile() for m in tar.getmembers())          # regular files only: no link, no folder entry
+
+
+def test_a_sandbox_without_a_private_folder_gets_no_private_archive(folder):
+    shutil.rmtree(folder / "private")
+    packed = write_archives(folder, "nutrient-effects")
+    assert packed.private is None and not (folder / "nutrient-effects.private.tar.gz").exists()
+
+
+def test_archive_names_are_plain():
+    assert archive_name("drug response (v2)") == "drug-response-v2" and archive_name("") == "sandbox"
+
+
+def test_pack_checks_then_writes_the_archives_and_prints_the_lines_for_the_form(folder, capsys, monkeypatch):
+    monkeypatch.setattr("broadbox.check.docker_available", lambda: False)
+    code = cli.main(["pack", str(folder)])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert out.startswith("Checking in quick mode: Docker is not available on this computer.")
+    assert "What BroadBox understood" in out                     # the report, review sheet first
+    public = folder / "nutrient-effects.public.tar.gz"
+    private = folder / "nutrient-effects.private.tar.gz"
+    assert public.is_file() and private.is_file()
+    tail = out[out.index("\nPacked\n"):]
+    import hashlib
+
+    for path in (public, private):
+        digest = "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+        assert tail.count(digest) == 2 and str(path) in tail      # once with the path, once for the form
+    assert "Not ready for review: 1 flag without a note." in tail
+    assert "0 hard failures; 1 flags, 0 with a note; 0 defaults taken without a decision." in tail
+    form = tail[tail.index("Lines to paste into the form"):]
+    assert "  Sandbox: nutrient-effects\n" in form
+    assert "  Checked with: check 0.1.0, policy 1.0 (hackathon), quick mode\n" in form
+    assert "  Status: Not ready for review: 1 flag without a note.\n" in form
+    # The private upload holds a hidden world and a reference answer, so the form asks who permitted sharing.
+    assert "The scientist adds on the form: who permitted sharing the data with BroadBox; on a resubmission, one " \
+           "line on what changed and why; any model provider the team declines." in form
+    assert form.rstrip().endswith("What to do now: upload the two archives as they are with the hackathon "
+                                  "submission form (`SETUP.md` says where it is), and paste the lines above into "
+                                  "it.")
+    assert "private" not in " ".join(names(public))
+    # The report and the instruction draft that `check` wrote: the draft is public, the report is not packed.
+    assert "instructions.md" in names(public) and not any(".broadbox" in n for n in names(public))
+
+
+def test_pack_stops_with_the_report_on_a_hard_failure(folder, capsys, monkeypatch):
+    monkeypatch.setattr("broadbox.check.docker_available", lambda: False)
+    text = (folder / "SPECIFICATION.md").read_text().replace("Budget: 8", "Budget: 9")
+    (folder / "SPECIFICATION.md").write_text(text)
+    code = cli.main(["pack", str(folder)])
+    out = capsys.readouterr().out
+    assert code == 1 and "1. Must be fixed before submission" in out
+    assert "Not packed: 1 hard failure." in out and "Lines to paste into the form" not in out
+    assert not list(folder.glob("*.tar.gz"))
+
+
+def test_pack_refuses_a_private_link_after_a_clean_check_would_have_missed_nothing(folder, capsys, monkeypatch):
+    # `check` reports the link as a hard failure (E3), so `pack` stops there; `write_archives` refuses it too.
+    monkeypatch.setattr("broadbox.check.docker_available", lambda: False)
+    os.symlink(folder / "private" / "world.json", folder / "world.json")
+    code = cli.main(["pack", str(folder)])
+    out = capsys.readouterr().out
+    assert code == 1 and "is a link into `private/`" in " ".join(out.split())
+    assert not list(folder.glob("*.tar.gz"))
+
+
+def test_pack_says_when_it_checked_in_full_mode(folder, capsys, monkeypatch):
+    # Docker itself cannot run here: the full-mode run is replaced by a recorded quick one, to test what `pack`
+    # says and passes on.
+    from broadbox.check import run_check
+
+    calls = []
+
+    def fake(target, *, mode, backend, **kw):
+        calls.append((mode, backend))
+        return run_check(target, mode="quick", backend="inline")
+
+    monkeypatch.setattr("broadbox.check.docker_available", lambda: True)
+    monkeypatch.setattr("broadbox.check.run_check", fake)
+    assert cli.main(["pack", str(folder)]) == 0
+    assert capsys.readouterr().out.startswith("Checking in full mode (Docker is available).")
+    assert calls == [("full", "docker")]
+
+
+# --- found by an adversarial review ---------------------------------------------------------------------------
+
+def test_a_copy_of_a_private_file_is_refused_whatever_its_line_endings_or_trailing_spaces(folder):
+    from broadbox.pack import content_digest
+
+    hidden = (folder / "private" / "HIDDEN.md").read_bytes()
+    (folder / "notes").mkdir()
+    for name, data in (("crlf.md", hidden.replace(b"\n", b"\r\n")),
+                       ("spaces.md", hidden.replace(b"\n", b"  \t\n") + b"\n\n"),
+                       ("bom.md", b"\xef\xbb\xbf" + hidden)):
+        target = folder / "notes" / name
+        target.write_bytes(data)
+        assert data != hidden and content_digest(data) == content_digest(hidden)
+        with pytest.raises(PackError, match=f"`notes/{name}` is a copy of `private/HIDDEN.md`"):
+            collect(folder)
+        target.unlink()
+    collect(folder)                                    # with the copies gone the sandbox packs again
+    # Content too short to tell a copy from a coincidence is no copy: two files may both hold an empty object.
+    (folder / "private" / "variants.json").write_text("{}\n")
+    (folder / "empty.json").write_text("{}")
+    assert content_digest(b"{}\n") is None
+    public, private = collect(folder)
+    assert "empty.json" in [rel for rel, _ in public] and "private/variants.json" in [rel for rel, _ in private]
+
+
+def test_the_recorded_table_saved_with_windows_line_endings_is_a_copy(tmp_path):
+    target = tmp_path / "sandbox"
+    shutil.copytree(REPO / "examples" / "recorded-measurements", target, ignore=IGNORE)
+    (target / "notes").mkdir()
+    (target / "notes" / "table.csv").write_bytes(
+        (target / "private" / "viability.csv").read_bytes().replace(b"\n", b"\r\n"))
+    with pytest.raises(PackError, match="`notes/table.csv` is a copy of `private/viability.csv`"):
+        write_archives(target, "drug-response-replay")
+    assert not list(target.glob("*.tar.gz"))
+
+
+def test_a_private_folder_in_another_case_is_private_and_never_public(folder):
+    os.rename(folder / "private", folder / "Private")
+    public, private = collect(folder)
+    assert not [rel for rel, _ in public if rel.lower().startswith("private")]
+    assert [rel for rel, _ in private] == ["private/HIDDEN.md", "private/reference.json", "private/world.json"]
+    packed = write_archives(folder, "nutrient-effects")
+    assert names(packed.private.path) == ["private/HIDDEN.md", "private/reference.json", "private/world.json"]
+    assert not [n for n in names(packed.public.path) if n.lower().startswith("private")]
+    # A link into it is refused like a link into `private/`.
+    os.symlink(folder / "Private" / "world.json", folder / "world.json")
+    with pytest.raises(PackError, match="so the public archive would carry a private file"):
+        collect(folder)
+
+
+def test_a_run_folder_is_left_out_under_any_name(folder):
+    from broadbox.server import open_run
+
+    box = open_run(folder, run_dir=folder / "trial-runs" / "r1", backend="inline")
+    box.write_notebook({"entry": "x"})
+    box.shutdown()
+    assert (folder / "trial-runs" / "r1" / "host" / "box.sqlite").is_file()
+    public, private = collect(folder)
+    assert not [rel for rel, _ in public + private if "trial-runs" in rel]
+    packed = write_archives(folder, "nutrient-effects")
+    assert not [n for n in names(packed.public.path) if "trial-runs" in n or "hidden" in n.lower()]
+
+
+# --- found by the usability trials -------------------------------------------------------------------------------
+
+def test_pack_asks_for_the_scientists_yes_before_the_private_archive_is_uploaded(tmp_path, capsys, monkeypatch):
+    # Two trials: the scientist's strongest objection was that nobody had asked whether BroadBox may receive
+    # the private archive (unpublished data, an unpublished model).
+    from broadbox.commands.pack import data_files
+
+    monkeypatch.setattr("broadbox.check.docker_available", lambda: False)
+    asked = "who permitted sharing the data with BroadBox"
+    consent = ("The private archive holds the hidden data, and it goes to BroadBox's core team with the "
+               "submission. Do not upload until the scientist has said yes to that")
+
+    def packed(source, name):
+        target = tmp_path / name
+        shutil.copytree(source, target, ignore=IGNORE)
+        code = cli.main(["pack", str(target), "--out", str(tmp_path / f"out-{name}")])
+        out = capsys.readouterr().out
+        assert code == 0, out[-800:]
+        return out[out.index("\nPacked\n"):]
+
+    # Recorded measurements: the table is data, and the name on the form is the scientist's to give.
+    recorded = packed(REPO / "examples" / "recorded-measurements", "recorded")
+    flat = " ".join(recorded.split())
+    assert consent + "; the name on the \"who permitted sharing\" line is the scientist's to give." in flat
+    assert recorded.index("Before you upload") < recorded.index("Lines to paste into the form")
+    import re
+
+    said = flat[flat.index("The private archive holds"):flat.index("Lines to paste")].strip()
+    assert len(re.findall(r"\.(?:\s|$)", said)) == 2                    # two sentences, no more
+    form = recorded[recorded.index("Lines to paste into the form"):]
+    assert f"The scientist adds on the form: {asked}; on a resubmission, one line on what changed and why; any " \
+           "model provider the team declines." in form
+    assert "  In plain words: the quick check found nothing that blocks submission; BroadBox runs the full " \
+           "check itself on the version you submit" in form
+    # An invented enzyme whose private upload is the hidden notes only: the scientist is still asked for a yes,
+    # and no name is asked for.
+    enzyme = packed(REPO / "tests" / "check" / "fixtures" / "enzyme-inhibitor", "enzyme")
+    assert consent + "." in " ".join(enzyme.split()) and "the scientist's to give" not in enzyme
+    assert asked not in enzyme and "The scientist adds on the form: on a resubmission" in enzyme
+    assert enzyme.rstrip().endswith("with the hackathon submission form (`SETUP.md` says where it is), and paste "
+                                    "the lines above into it.")
+    assert data_files(["private/HIDDEN.md", "private/variants.json"]) == []
+    assert data_files(["private/HIDDEN.md", "private/model.pkl"]) == ["private/model.pkl"]
+
+
+def test_a_sandbox_with_no_private_folder_is_asked_nothing_about_a_private_archive(tmp_path):
+    from types import SimpleNamespace
+
+    from broadbox.commands.pack import form_lines
+    from broadbox.pack import Archive, Packed
+
+    report = {"readiness": {"status": "Ready", "flags": 0, "flags_without_note": 0, "hard_failures": 0,
+                            "defaults_without_decision": 0, "plain": None},
+              "backend": "inline", "mode": "quick", "sandbox": {"name": "x"}, "check_version": "0.1.0",
+              "policy": {"version": "1.0", "profile": "hackathon"}, "counts": {"error": 0}}
+    packed = Packed("x", Archive(tmp_path / "x.public.tar.gz", "sha256:0", ["sandbox.json"], 10), None)
+    text = "\n".join(form_lines(SimpleNamespace(report=report), packed))
+    assert "Before you upload" not in text and "who permitted sharing" not in text
+    assert "What to do now: upload the archive as it is with the hackathon submission form" in text

@@ -1,0 +1,90 @@
+{
+  "name": "buffer-stability-design",
+  "authors": ["A. Scientist"],
+  "oracle": {
+    "kind": "damp",
+    "model": {
+      "trained_on": "Thermal-shift melting temperatures of one enzyme in 1,600 different buffers, each the mean of two replicate wells. The buffers were drawn at random from the recipes the request format allows. The enzyme, the measurements and the model were invented so that this example runs without real data.",
+      "heldout_accuracy": "On 400 buffers never used to fit or tune the model: root mean square error 0.46 degrees Celsius, mean absolute error 0.37 degrees Celsius, Pearson correlation 0.995. Two replicate wells of one buffer differ with a standard deviation of 0.6 degrees Celsius.",
+      "heldout_in_training": "no",
+      "valid_range": "Recipes built from the listed values of the four choices. The training buffers covered every listed value of each choice, and the request format refuses any other value."
+    }
+  },
+  "framing": {"origin": "invented_modelled"},
+  "elsewhere": {"reports": "computable", "held_out": "no", "rule": "public"},
+  "experiment": {
+    "request_schema": {
+      "type": "object",
+      "properties": {
+        "recipes": {
+          "type": "array", "minItems": 8, "maxItems": 8, "uniqueItems": true, "unordered": true,
+          "items": {
+            "type": "object",
+            "properties": {
+              "ph": {"enum": [5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5, 9.0], "description": "The pH of the buffer."},
+              "nacl_mm": {"enum": [0, 25, 50, 100, 150, 250, 500], "description": "Sodium chloride, in millimolar."},
+              "glycerol_percent": {"enum": [0, 2, 5, 10, 15, 20], "description": "Glycerol, in percent by volume."},
+              "additive": {"enum": ["none", "Additive A", "Additive B", "Additive C", "Additive D", "Additive E", "Additive F", "Additive G"],
+                           "description": "One additive, named by code, or none."}
+            },
+            "required": ["ph", "nacl_mm", "glycerol_percent", "additive"],
+            "additionalProperties": false,
+            "description": "One buffer recipe: one value for each of the four choices."
+          },
+          "description": "The panel: different buffer recipes, in any order."
+        }
+      },
+      "required": ["recipes"],
+      "additionalProperties": false
+    },
+    "report_schema": {
+      "type": "object",
+      "properties": {
+        "recipes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "ph": {"type": "number"},
+              "nacl_mm": {"type": "number"},
+              "glycerol_percent": {"type": "number"},
+              "additive": {"type": "string"},
+              "tm": {"type": "number", "description": "The predicted melting temperature of this recipe, in degrees Celsius."}
+            },
+            "required": ["ph", "nacl_mm", "glycerol_percent", "additive", "tm"],
+            "additionalProperties": false
+          },
+          "description": "Each recipe of the panel with its predicted melting temperature."
+        },
+        "mean_tm": {"type": "number", "description": "The mean predicted melting temperature of the panel, in degrees Celsius."},
+        "best_tm": {"type": "number", "description": "The highest predicted melting temperature in the panel, in degrees Celsius."}
+      },
+      "required": ["recipes", "mean_tm", "best_tm"],
+      "additionalProperties": false
+    }
+  },
+  "report": {"scores_hidden_sets": true},
+  "final_submission": {
+    "fields": {
+      "design": {
+        "type": "request",
+        "description": "The panel of buffer recipes you recommend the lab adopt, in the request format of the experiments.",
+        "used_for": "The model predicts the melting temperature of every recipe once more, without noise, and that report is the evaluation. The order of the recipes does not matter."
+      }
+    }
+  },
+  "results": [
+    {"name": "mean_tm", "direction": "higher", "from_report": "mean_tm", "truth": "model_generated",
+     "meaning": "Mean of the model's predicted melting temperatures of the recipes in the design, in degrees Celsius. It is a prediction of the lab's model, not a measurement."},
+    {"name": "best_tm", "direction": "higher", "from_report": "best_tm", "truth": "model_generated",
+     "meaning": "The highest predicted melting temperature of any recipe in the design, in degrees Celsius. It is a prediction of the lab's model, not a measurement."}
+  ],
+  "final_evaluation": {
+    "reference": {"kind": "best_known",
+                  "chosen": "The eight recipes with the highest predicted melting temperature, found by asking the model about every valid recipe, so no valid design scores higher on the main result."}
+  },
+  "variants": [
+    {"name": "one_shot", "budget": 0},
+    {"name": "with_feedback", "budget": 5, "repeats": "fresh"}
+  ]
+}

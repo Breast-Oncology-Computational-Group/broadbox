@@ -1,0 +1,492 @@
+[
+ {
+  "input": {
+   "carbon_source": "Source A",
+   "temp_C": 37,
+   "NaCl_M": 0.0
+  },
+  "truth": {
+   "growth_rate": [
+    0.308,
+    0.328,
+    0.319
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source B",
+   "temp_C": 37,
+   "NaCl_M": 0.0
+  },
+  "truth": {
+   "growth_rate": [
+    0.052,
+    0.043,
+    0.035
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source C",
+   "temp_C": 37,
+   "NaCl_M": 0.0
+  },
+  "truth": {
+   "growth_rate": [
+    0.211,
+    0.213,
+    0.191
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source D",
+   "temp_C": 37,
+   "NaCl_M": 0.0
+  },
+  "truth": {
+   "growth_rate": [
+    0.002,
+    0.004,
+    0.034
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source E",
+   "temp_C": 37,
+   "NaCl_M": 0.0
+  },
+  "truth": {
+   "growth_rate": [
+    0.015,
+    0.027,
+    0.026
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source F",
+   "temp_C": 37,
+   "NaCl_M": 0.0
+  },
+  "truth": {
+   "growth_rate": [
+    0.229,
+    0.264,
+    0.245
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source G",
+   "temp_C": 37,
+   "NaCl_M": 0.0
+  },
+  "truth": {
+   "growth_rate": [
+    0.034,
+    0.013,
+    0.0
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source H",
+   "temp_C": 37,
+   "NaCl_M": 0.0
+  },
+  "truth": {
+   "growth_rate": [
+    0.275,
+    0.275,
+    0.285
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source I",
+   "temp_C": 37,
+   "NaCl_M": 0.0
+  },
+  "truth": {
+   "growth_rate": [
+    0.191,
+    0.167,
+    0.169
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source J",
+   "temp_C": 37,
+   "NaCl_M": 0.0
+  },
+  "truth": {
+   "growth_rate": [
+    0.02,
+    0.009,
+    0.034
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source K",
+   "temp_C": 37,
+   "NaCl_M": 0.0
+  },
+  "truth": {
+   "growth_rate": [
+    0.309,
+    0.315,
+    0.314
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source L",
+   "temp_C": 37,
+   "NaCl_M": 0.0
+  },
+  "truth": {
+   "growth_rate": [
+    0.031,
+    0.04,
+    0.049
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source A",
+   "temp_C": 37,
+   "NaCl_M": 0.4
+  },
+  "truth": {
+   "growth_rate": [
+    0.255,
+    0.271,
+    0.263
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source B",
+   "temp_C": 37,
+   "NaCl_M": 0.4
+  },
+  "truth": {
+   "growth_rate": [
+    0.042,
+    0.044,
+    0.001
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source C",
+   "temp_C": 37,
+   "NaCl_M": 0.4
+  },
+  "truth": {
+   "growth_rate": [
+    0.134,
+    0.108,
+    0.151
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source D",
+   "temp_C": 37,
+   "NaCl_M": 0.4
+  },
+  "truth": {
+   "growth_rate": [
+    0.0,
+    0.017,
+    0.016
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source E",
+   "temp_C": 37,
+   "NaCl_M": 0.4
+  },
+  "truth": {
+   "growth_rate": [
+    0.032,
+    0.013,
+    0.013
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source F",
+   "temp_C": 37,
+   "NaCl_M": 0.4
+  },
+  "truth": {
+   "growth_rate": [
+    0.2,
+    0.207,
+    0.218
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source G",
+   "temp_C": 37,
+   "NaCl_M": 0.4
+  },
+  "truth": {
+   "growth_rate": [
+    0.021,
+    0.019,
+    0.0
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source H",
+   "temp_C": 37,
+   "NaCl_M": 0.4
+  },
+  "truth": {
+   "growth_rate": [
+    0.225,
+    0.226,
+    0.25
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source I",
+   "temp_C": 37,
+   "NaCl_M": 0.4
+  },
+  "truth": {
+   "growth_rate": [
+    0.136,
+    0.145,
+    0.152
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source J",
+   "temp_C": 37,
+   "NaCl_M": 0.4
+  },
+  "truth": {
+   "growth_rate": [
+    0.027,
+    0.018,
+    0.0
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source K",
+   "temp_C": 37,
+   "NaCl_M": 0.4
+  },
+  "truth": {
+   "growth_rate": [
+    0.241,
+    0.249,
+    0.246
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source L",
+   "temp_C": 37,
+   "NaCl_M": 0.4
+  },
+  "truth": {
+   "growth_rate": [
+    0.042,
+    0.024,
+    0.037
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source A",
+   "temp_C": 37,
+   "NaCl_M": 0.8
+  },
+  "truth": {
+   "growth_rate": [
+    0.202,
+    0.204,
+    0.196
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source B",
+   "temp_C": 37,
+   "NaCl_M": 0.8
+  },
+  "truth": {
+   "growth_rate": [
+    0.046,
+    0.037,
+    0.053
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source C",
+   "temp_C": 37,
+   "NaCl_M": 0.8
+  },
+  "truth": {
+   "growth_rate": [
+    0.068,
+    0.066,
+    0.059
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source D",
+   "temp_C": 37,
+   "NaCl_M": 0.8
+  },
+  "truth": {
+   "growth_rate": [
+    0.01,
+    0.006,
+    0.02
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source E",
+   "temp_C": 37,
+   "NaCl_M": 0.8
+  },
+  "truth": {
+   "growth_rate": [
+    0.005,
+    0.0,
+    0.01
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source G",
+   "temp_C": 37,
+   "NaCl_M": 0.8
+  },
+  "truth": {
+   "growth_rate": [
+    0.0,
+    0.0,
+    0.023
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source H",
+   "temp_C": 37,
+   "NaCl_M": 0.8
+  },
+  "truth": {
+   "growth_rate": [
+    0.157,
+    0.199,
+    0.204
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source I",
+   "temp_C": 37,
+   "NaCl_M": 0.8
+  },
+  "truth": {
+   "growth_rate": [
+    0.111,
+    0.101,
+    0.091
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source J",
+   "temp_C": 37,
+   "NaCl_M": 0.8
+  },
+  "truth": {
+   "growth_rate": [
+    0.011,
+    0.014,
+    0.013
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source K",
+   "temp_C": 37,
+   "NaCl_M": 0.8
+  },
+  "truth": {
+   "growth_rate": [
+    0.178,
+    0.216,
+    0.21
+   ]
+  }
+ },
+ {
+  "input": {
+   "carbon_source": "Source L",
+   "temp_C": 37,
+   "NaCl_M": 0.8
+  },
+  "truth": {
+   "growth_rate": [
+    0.028,
+    0.014,
+    0.033
+   ]
+  }
+ }
+]

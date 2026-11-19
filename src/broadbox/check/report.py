@@ -1,0 +1,706 @@
+"""The report of `broadbox check` (contract 13.8): the JSON report with fixed fields, and the readable report
+a coding assistant reads and relays.
+
+The readable report opens with the review sheet, which the scientist confirms. Then: what must be fixed, the
+flags with each flag's question for the scientist, the two gates and the baseline table, what was not tested,
+the tests this version of BroadBox does not run, and the ready status with its counts.
+"""
+
+from __future__ import annotations
+
+import textwrap
+
+from broadbox.spec import ready_status
+from broadbox.spec.ready import ONCE_FULL
+
+from .context import Run
+from .notes import answered
+from .outcome import COUNTED, ERROR, FLAG, HARD_FAILURE, NOT_RUN, PASS, SKIPPED, UNCHECKED, clean, worst
+from .policy import INFO
+
+WIDTH = 112
+REPORT_VERSION = 1
+# The contract's status sentence names a test nobody outside BroadBox can run. This sentence follows it.
+PLAIN_ONCE_FULL = ("In plain words: the quick check found nothing that blocks submission; BroadBox runs the full "
+                   "check itself on the version you submit, and nothing more is needed from you for that.")
+MODE_WORDS = {("quick", "inline"): "quick mode", ("full", "docker"): "full mode",
+              ("full", "worker"): "full mode's tests (worker process, no container)"}
+
+
+def _wrap(text: str, indent: int, first: str | None = None) -> str:
+    pad = " " * indent
+    return textwrap.fill(" ".join(str(text).split()), width=WIDTH, initial_indent=first if first is not None else pad,
+                         subsequent_indent=pad, break_long_words=False, break_on_hyphens=False)
+
+
+def _num(x, digits: int = 2) -> str:
+    if x is None:
+        return "n/a"
+    if abs(x) < 0.095 and x != 0 and digits == 2:
+        return f"{x:.3f}"
+    return f"{x:.{digits}f}"
+
+
+# --- the JSON report ----------------------------------------------------------------------------------------------
+
+def _variant_findings(run: Run, vr) -> dict:
+    out = {}
+    for f in run.rec.findings:
+        if vr is None or f.variant in (None, vr.name) and (f.task in (None, vr.task) or not run.several_tasks):
+            out.setdefault(f.test, []).append(f)
+    return out
+
+
+def _test_entry(run: Run, test_id: str, found: list) -> dict:
+    entry_policy = run.policy.test(test_id)
+    status = worst(f.status for f in found) if found else SKIPPED
+    main = next((f for f in found if f.status == status), None)
+    entry = {"id": test_id, "name": entry_policy.name, "level": entry_policy.level,
+             "severity": main.severity if main is not None else entry_policy.worst_severity, "status": status}
+    if main is not None:
+        entry.update({k: v for k, v in main.to_dict().items() if k not in ("id", "severity", "status")})
+    others = [f for f in found if f is not main and f.status in (HARD_FAILURE, FLAG, ERROR, UNCHECKED)]
+    if others:
+        entry["findings"] = [f.to_dict() for f in [main] + others]
+    return entry
+
+
+def build_report(run: Run, sheets: dict, *, commit, dirty, unused_notes, seconds: float, version: str) -> dict:
+    rec, policy = run.rec, run.policy
+    overall = {}
+    for test_id in policy.tests:
+        found = [f for f in rec.findings if f.test == test_id]
+        overall[test_id] = worst(f.status for f in found) if found else SKIPPED
+    counts = {s: 0 for s in COUNTED}
+    for status in overall.values():
+        counts[status] += 1
+    unanswered = sorted({f.test for f in rec.findings if f.status == FLAG and not answered(f)
+                         and overall[f.test] == FLAG})
+    counts["flags_without_note"] = len(unanswered)
+    not_sure = 0
+    for spec in (run.spec or {}).values() if isinstance(run.spec, dict) else ():
+        not_sure += len(spec.not_sure)
+    full = run.mode == "full" and run.backend == "docker"
+    readiness = {"full_mode": full, "hard_failures": counts[HARD_FAILURE], "flags": counts[FLAG],
+                 "flags_without_note": len(unanswered), "defaults_without_decision": not_sure,
+                 "errors": counts[ERROR]}
+    readiness["status"] = ready_status(hard_failures=counts[HARD_FAILURE], flags=counts[FLAG],
+                                       flags_without_note=len(unanswered), defaults_without_decision=not_sure,
+                                       full_mode=full)
+    broken = [t for t, status in overall.items() if status == ERROR]
+    if broken:
+        # A test that failed inside BroadBox was not run, so nothing is ready. The line says whose it is to fix.
+        lead = "Not ready for review: "
+        before = readiness["status"][len(lead):].rstrip(".") + "; " if readiness["status"].startswith(lead) else ""
+        readiness["status"] = (f"{lead}{before}{len(broken)} test{'s' if len(broken) != 1 else ''} failed inside "
+                               f"BroadBox itself ({', '.join(broken)}). That is BroadBox's to fix, and nothing in "
+                               "the sandbox causes it. Send `.broadbox/check-report.json` to BroadBox.")
+    readiness["plain"] = PLAIN_ONCE_FULL if readiness["status"] == ONCE_FULL else None
+    variants = []
+    for vr in run.variants:
+        found = _variant_findings(run, vr)
+        sheet = sheets.get(vr.key)
+        entry = {"variant": vr.name, "stage": None}
+        if run.several_tasks:
+            entry["task"] = vr.task
+        entry.update({
+            "review_sheet": sheet.text if sheet is not None else None,
+            "digests": vr.digests,
+            "worlds": [{"world": cw.label, "seed": cw.seed, "source": cw.world.record.get("source", "local"),
+                        "hidden_state_digest": cw.world.record.get("hidden_digest")} for cw in vr.worlds],
+            "tests": [_test_entry(run, t, found.get(t, [])) for t in policy.tests],
+            "baselines": vr.baselines,
+            "gates": {k: {"status": g["status"], "tests": g["tests"], "words": g.get("words")}
+                      for k, g in vr.gates.items()},
+            "facts": _facts(vr),
+            "not_tested": _not_tested(run, vr),
+        })
+        variants.append(entry)
+    first = next((s for s in sheets.values() if s is not None), None)
+    report = {
+        "report": "broadbox-check", "report_version": REPORT_VERSION, "check_version": version,
+        "policy": {"version": policy.version, "profile": policy.profile}, "mode": run.mode,
+        "backend": run.backend,
+        "sandbox": {"name": run.sandbox.name if run.sandbox is not None else None, "repo_commit": commit,
+                    "repo_dirty": dirty, "image_digest": run.image_digest,
+                    "hidden_system": sorted({str(vr.variant.framing.origin) for vr in run.variants
+                                             if getattr(vr.variant, "framing", None) is not None
+                                             and vr.variant.framing.origin})},
+        "counts": counts,
+        "review_sheet": first.paragraph if first is not None else None,
+        "variants": variants,
+        "tests": [_test_entry(run, t, [f for f in rec.findings if f.test == t]) for t in policy.tests]
+        if not run.variants else None,
+        "not_run_in_this_version": [{"id": t, "name": e.name} for t, e in policy.tests.items() if not e.built],
+        "written_by_check": list(run.drafts), "agent_view": list(run.views), "notices": list(run.notices),
+        "unused_notes": list(unused_notes),
+        "readiness": readiness,
+        "seconds": round(seconds, 2),
+    }
+    if report["tests"] is None:
+        del report["tests"]
+    return clean_report(report)
+
+
+def clean_report(value):
+    if isinstance(value, dict):
+        return {str(k): clean_report(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [clean_report(v) for v in value]
+    return clean(value)
+
+
+def _facts(vr) -> dict:
+    f = vr.facts
+    possible, budget = f.get("possible_requests"), vr.variant.budget
+    share = None
+    if possible and budget is not None and vr.interactive:
+        share = float(budget) / possible
+    table = None
+    if vr.sheet is not None and vr.rt is not None and vr.rt.kit is not None:
+        from .sheet import table_summary
+
+        t = table_summary(vr)
+        table = {"key_counts": t.key_counts, "replicates_per_condition": t.replicates_per_condition,
+                 "combinations_never_measured": t.combinations_never_measured,
+                 "value_ranges": {k: list(v) for k, v in (t.value_ranges or {}).items()}}
+    return {
+        "budget_share_of_requests": share, "possible_requests": str(possible) if possible is not None and
+        possible > 10 ** 15 else possible, "refused_requests": f.get("refused_requests"),
+        "top_of_scale_reached": f.get("top_of_scale_reached"), "order_test": f.get("order_test"),
+        "identical_report_share": None, "reports_differ": f.get("reports_differ"),
+        "largest_report_chars": f.get("largest_report_chars"),
+        "slowest_experiment_s": f.get("slowest_experiment_s"), "names_not_found": f.get("names_not_found", []),
+        "not_sure_choices": f.get("not_sure_choices", []), "table_summary": table,
+        "small_answer_spaces": f.get("small_answer_spaces"),
+        "best_reference_strategy": f.get("best_reference_strategy"),
+    }
+
+
+def _not_tested(run: Run, vr) -> list[str]:
+    v = vr.variant
+    out = ["Whether the hidden data, or the rule, can be found anywhere else (a question for review).",
+           "Leaks that need reasoning, such as combining two allowed experiments to work out a held-out case."]
+    out += list(vr.not_tested)
+    for name, f in v.final_submission.fields.items():
+        if f.type == "text":
+            who = "read by reviewers" if f.role == "reviewed" else "free text"
+            out.append(f"The `{name}` field (free text, {who}).")
+    judged = [r.name for r in v.results if r.method == "judged"]
+    if judged:
+        out.append("The judged results (" + ", ".join(judged) + "): people judge them. `check` tests only that "
+                   "the rubric is complete.")
+    flagged = set(vr.facts.get("no_range_fields") or ())
+    for name, reason in (vr.facts.get("unsupported_fields") or {}).items():
+        out.append(f"Random uninformed answers: {reason}" + (" (see C2)." if name in flagged else "."))
+    for stop in vr.facts.get("sampler_stops") or ():
+        out.append(stop)
+    if run.backend != "docker":
+        out.append("The sandbox's image and container: built and tested only in full mode, which needs Docker. "
+                   "BroadBox runs full mode on every submitted version.")
+    return out
+
+
+# --- the readable report ------------------------------------------------------------------------------------------
+
+def _variants_words(run: Run) -> str:
+    names = [vr.name for vr in run.variants]
+    if not names:
+        return "no variant could be read"
+    worlds = run.variants[0].worlds
+    if not worlds:
+        instances = "no check world was built"
+    elif worlds[0].seed is None:
+        instances = "1 hidden instance (fixed)"
+    else:
+        instances = (f"{len(worlds)} check worlds per variant (public seeds "
+                     + ", ".join(str(w.seed) for w in worlds) + ")")
+    tasks = ""
+    if run.several_tasks:
+        tasks = f"{len(run.sandbox.tasks)} tasks (" + ", ".join(t.name for t in run.sandbox.tasks) + "), "
+    return (f"{tasks}{len(names)} variant{'s' if len(names) != 1 else ''} ({', '.join(names)}), no stages, "
+            f"{instances}")
+
+
+def _group(findings: list) -> list:
+    """Findings that say the same thing in several variants are printed once (contract 13.1 rule 6)."""
+    groups: dict = {}
+    for f in findings:
+        key = (f.test, f.part, f.message, f.fix, f.where)
+        groups.setdefault(key, []).append(f)
+    return list(groups.values())
+
+
+def _scope(run: Run, group: list) -> str:
+    names = [f.variant for f in group if f.variant]
+    if not names or not run.several_variants:
+        return ""
+    names = list(dict.fromkeys(names))
+    if len(names) == len(run.variants):
+        return " (every variant)"
+    return f" (variant{'s' if len(names) > 1 else ''} {', '.join(names)})"
+
+
+def _entries(run: Run, found: list, *, flag: bool) -> list[str]:
+    """One block per test, in the order of contract 13.7: the test's name once, then each thing it found with
+    the place to change, the measured values in words, and what to do."""
+    lines = []
+    for test_id in run.policy.tests:
+        mine = [f for f in found if f.test == test_id]
+        if not mine:
+            continue
+        lines.append(_wrap(run.policy.test(test_id).name, 7, first=f"  {test_id:<5}"))
+        for group in _group(mine):
+            lines += _entry_lines(run, group, flag=flag)
+    return lines
+
+
+def _entry_lines(run: Run, group: list, *, flag: bool) -> list[str]:
+    f = group[0]
+    pad, first = 8, "    - "
+    scope = _scope(run, group).strip()
+    lines = []
+    if f.where:
+        lines.append(_wrap(f"Where: {f.where}" + (f" {scope}" if scope else ""), pad, first=first))
+        first = "      "
+    elif scope:
+        lines.append(_wrap(scope.strip("()").capitalize() + ".", pad, first=first))
+        first = "      "
+    if f.message:
+        lines.append(_wrap(f"Found: {f.message}", pad, first=first))
+        first = "      "
+    if f.fix:
+        lines.append(_wrap(("What to do: " if flag else "Fix: ") + f.fix, pad, first=first))
+    if flag:
+        if f.question:
+            lines.append(_wrap(f"Ask the scientist: \"{f.question}\"", pad, first="      "))
+        states = {x.note_state for x in group}
+        noted = [x for x in group if x.note is not None]
+        if noted and len(noted) == len(group) and states == {"answered"}:
+            lines.append(_wrap(f"Note: \"{noted[0].note.get('note')}\"", pad, first="      "))
+        elif noted and "changed" in states:
+            lines.append(_wrap(f"Note: \"{noted[0].note.get('note')}\"", pad, first="      "))
+            lines.append(_wrap("The measured values changed since this note was written, so the flag counts as "
+                               "new. Ask the question again, update the note, and delete the note's `measured` "
+                               "entry in `sandbox.json`; `check` writes it again.", pad, first="      "))
+        else:
+            missing = [x.variant for x in group if x.note is None and x.variant]
+            which = f" for {', '.join(missing)}" if noted and missing else ""
+            lines.append(_wrap(f"No note yet{which}. Write the scientist's own words in `check_notes` of "
+                               f"`sandbox.json`: {{\"test\": \"{f.test}\", \"variant\": "
+                               + (f"\"{f.variant}\"" if f.variant and run.several_variants
+                                  and len({x.variant for x in group}) < len(run.variants) else "null")
+                               + ", \"note\": \"...\"}.", pad, first="      "))
+    return lines
+
+
+def _gate_detail(run: Run, vr, gate: str) -> str:
+    g = vr.gates.get(gate) or {}
+    words = g.get("words", "not checked")
+    rec = run.rec
+    if g.get("status") != PASS:
+        return words
+    if gate == "gate_1":
+        d2 = next((f for f in rec.for_test("D2", vr.name) if f.status == PASS and f.measured
+                   and f.part != "built_in"), None)
+        if d2 is None:
+            return words
+        m = d2.measured
+        marks = [v for v in (m.get("p95") or {}).values() if v is not None]
+        mark = " and ".join(_num(v) for v in marks)
+        if m.get("coarse"):
+            return (f"shown (the scripted reference strategy {m.get('strategy')} scores {_num(m.get('mean'))} on "
+                    f"average over the {m.get('worlds')} check world{'s' if m.get('worlds') != 1 else ''}; a "
+                    f"random answer's average reaches {mark or 'n/a'} one time in twenty. The result takes only "
+                    f"{m.get('distinct_values')} different values, so the check worlds are compared together)")
+        many = f", on at least {len(vr.worlds) - 1} of {len(vr.worlds)} check worlds" if len(vr.worlds) > 1 else ""
+        return (f"shown (the scripted reference strategy {m.get('strategy')} scores {_num(m.get('score'))}, above "
+                f"the 95th percentile of each random family{', ' + mark if mark else ''}, and above every fixed "
+                f"answer{many})")
+    c4 = next((f for f in rec.for_test("C4", vr.name) if f.status == PASS and f.measured), None)
+    if c4 is None:
+        return words
+    m = c4.measured
+    kind = {"true_answer": "the true answer", "best_known": "the best known answer"}.get(
+        vr.variant.final_evaluation.reference_kind, "the reference answer")
+    many = " on every check world" if len(vr.worlds) > 1 else ""
+    if m.get("coarse"):
+        marks = " and ".join(_num(v) for v in (m.get("p95") or {}).values() if v is not None)
+        return (f"shown (the reference answer, {kind}, scores {_num(m.get('reference'))} on average over the "
+                f"{m.get('worlds')} check world{'s' if m.get('worlds') != 1 else ''}; a random answer's average "
+                f"reaches {marks or 'n/a'} one time in twenty. The result takes only {m.get('distinct_values')} "
+                "different values, so the check worlds are compared together)")
+    return (f"shown (the reference answer, {kind}, scores {_num(m.get('reference'))}, above all "
+            f"{m.get('uninformed_total')} random answers and every fixed answer{many})")
+
+
+def _row(label: str, score, scaled_value, remark: str = "") -> str:
+    head = ""
+    if len(label) > 47:     # a long label gets a line of its own, so that nothing is cut
+        head, label = _wrap(label, 6, first="    ") + "\n", ""
+    line = f"    {label:<48}{score:>9}{scaled_value:>9}"
+    return head + ((line + "   " + remark).rstrip() if remark else line.rstrip())
+
+
+def _score(x, status=None) -> str:
+    if x is None:
+        return f"({status})" if status and status != "scored" else "n/a"
+    text = f"{x:.2f}"
+    return "0.00" if text == "-0.00" else text
+
+
+def _above(flag) -> str:
+    return {True: "above uninformed", False: "not above uninformed", None: ""}[flag]
+
+
+def _table(vr, name: str, b: dict, w: dict) -> list[str]:
+    direction = {"higher": "higher is better", "lower": "lower is better"}.get(b["direction"], "never ranked")
+    role = "primary" if b["role"] == "primary" else f"{b['role'] or 'supporting'}; information only"
+    sample = "; sample only" if w.get("sample_only") else ""
+    world = f" Check world: {w['world']}." if len(vr.worlds) > 1 else ""
+    floor = f" Floor {_score(w['floor'])}." if w["floor"] is not None else " Floor: not available."
+    lines = [_wrap(f"Result \"{name}\" ({role}, {direction}{sample}).{floor}{world}", 4, first="  ")]
+    lines.append(f"    {'':<48}{'score':>9}{'scaled':>9}")
+    floor_marked = False
+
+    def mark(score):
+        nonlocal floor_marked
+        if not floor_marked and score is not None and w["floor"] is not None and abs(score - w["floor"]) < 1e-12:
+            floor_marked = True
+            return "the floor; "
+        return ""
+
+    ref = w.get("reference")
+    kind_words = "reference"
+    if ref:
+        kind_words = {"true_answer": "true answer", "best_known": "best known answer",
+                      "sample": "sample answer"}.get(ref["kind"], "reference")
+        lines.append(_row(f"reference answer ({kind_words})", _score(ref["score"], ref.get("status")),
+                          _score(ref["scaled"]),
+                          f"SD {_score(ref['sd'])} across evaluation seeds" if ref.get("sd") else ""))
+    if w["ceilings"].get("replicates"):
+        lo, hi = w["ceilings"]["replicates"]
+        digits = 3 if _score(lo) == _score(hi) and lo != hi else 2
+        lines.append(_row("ceiling from replicates", f"{lo:.{digits}f} to {hi:.{digits}f}", ""))
+    role_words = {"reference": "scripted reference strategy", "shortcut": "scripted shortcut strategy",
+                  "uninformed": "scripted uninformed strategy"}
+    for kind in ("reference", "shortcut", "uninformed"):
+        for s in w["strategies"]:
+            if s["role"] != kind:
+                continue
+            remark = "; ".join(x for x in (_above(s["above_uninformed"]), f"{s['experiments']} experiments") if x)
+            lines.append(_row(f"{role_words[kind]}  {s['name']}", _score(s["score"], s.get("status")),
+                              _score(s["scaled"]), remark))
+    for h in w["human_designed"]:
+        if h["problem"]:
+            lines.append(_row(f"human-designed baseline  {h['name']}", "n/a", "n/a", "not scored; see below"))
+            continue
+        lines.append(_row(f"human-designed baseline  {h['name']}", _score(h["score"], h.get("status")),
+                          _score(h["scaled"]), _above(h["above_uninformed"])))
+    for u in w["uninformed"]:
+        words = u["words"]
+        if u["family"] == "reference_permuted":
+            words = ("true" if kind_words == "true answer" else "reference") + " values permuted"
+        if not u.get("scored"):
+            lines.append(_row(f"uninformed, {words}", "n/a", "n/a", f"{u['draws']} draws, none with a value"))
+            continue
+        lines.append(_row(f"uninformed, {words}", _score(u["median"]), _score(u["scaled_median"]),
+                          f"{mark(u['median'])}{u['draws']} draws, SD {_score(u['sd'])}, 95th percentile "
+                          f"{_score(u['p95'])}, best {_score(u['best'])}"))
+    ex = w.get("example_submission")
+    if ex and ex.get("drafted_by_check"):
+        lines.append(_row("the example final submission (check's draft)", _score(ex["score"], ex.get("status")),
+                          _score(ex["scaled"]), "placeholder values that check wrote; not a baseline"))
+    elif ex:
+        lines.append(_row("the example final submission (examples/)", _score(ex["score"], ex.get("status")),
+                          _score(ex["scaled"]), "the creator's example; not a baseline"))
+    unscored: dict = {}
+    for f in w["fixed"]:
+        if f["score"] is None:
+            unscored[f.get("status")] = unscored.get(f.get("status"), 0) + 1
+            continue
+        label = "uninformed, " + (f["shape"].replace("_", " ") if f["kind"] == "prior" else f["words"])
+        lines.append(_row(label, _score(f["score"]), _score(f["scaled"]), mark(f["score"]).strip("; ")))
+    for f in w["placeholders"]:
+        if f["score"] is None:
+            unscored[f.get("status")] = unscored.get(f.get("status"), 0) + 1
+            continue
+        lines.append(_row("placeholder, " + f["words"], _score(f["score"]), _score(f["scaled"]),
+                          mark(f["score"]) + "tagged"))
+    for status, n in unscored.items():
+        why = " (the sample results hold no measurement of them)" if w.get("sample_only") else ""
+        lines.append(_wrap(f"{n} fixed uninformed answer{'s' if n != 1 else ''} got the status "
+                           f"`{status}` and no value{why}.", 4))
+    for o in w.get("other_world_reference") or ():
+        lines.append(_row(f"another instance's reference answer ({o['from']})", _score(o["score"]), "",
+                          "control"))
+    for h in w["human_designed"]:
+        if h["problem"]:
+            lines.append(_wrap(f"`{h['file']}` was not scored: {h['problem']}.", 4))
+    if w.get("not_applicable"):
+        lines.append(_wrap("Not offered, because a rule of `validate_submission` refuses them: "
+                           + ", ".join(w["not_applicable"]) + ".", 4))
+    if w["draws"] and w["draws"] < 100 and w["uninformed"]:
+        lines.append(_wrap(f"{w['draws']} random answers were drawn per family, as many as fit this mode's time "
+                           f"allowance. The smallest share this can resolve is 1 in {w['draws'] + 1}.", 4))
+    return lines
+
+
+def _who(vr) -> list[str]:
+    """What each strategy knows and who made each human-designed baseline, once per variant."""
+    lines, seen = [], set()
+    for b in vr.baselines.values():
+        for w in b["worlds"][:1]:
+            for s in w["strategies"]:
+                if s["name"] not in seen:
+                    seen.add(s["name"])
+                    built = " (built in)" if s.get("built_in") else ""
+                    lines.append(_wrap(f"The scripted {s['role']} strategy {s['name']}{built} knows: "
+                                       f"{s['knows'].rstrip('.')}.", 4))
+            for h in w["human_designed"]:
+                if h["name"] not in seen and not h["problem"]:
+                    seen.add(h["name"])
+                    lines.append(_wrap(f"The human-designed baseline {h['name']} was made by {h['made_by']}: "
+                                       f"{str(h['description']).rstrip('.')}.", 4))
+    return lines
+
+
+def _pooled_lines(b: dict) -> list[str]:
+    """A coarse result: what its tests compared, over the check worlds together."""
+    p = b.get("pooled")
+    if not p:
+        return []
+    n = p["worlds"]
+    bits = []
+    if p.get("reference") is not None:
+        bits.append(f"reference answer {_score(p['reference'])}")
+    for s in p["strategies"]:
+        bits.append(f"{s['name']} {_score(s['mean'])} ({_above(s['above_uninformed']) or 'no comparison'})")
+    marks = [v for v in p["p95"].values() if v is not None]
+    if marks:
+        bits.append("a random answer reaches " + " and ".join(_score(v) for v in marks) + " one time in twenty")
+    fixed = [v for v in p["fixed"].values() if v is not None]
+    if fixed:
+        bits.append(f"the best fixed uninformed answer {_score(max(fixed) if b['direction'] != 'lower' else min(fixed))}")
+    lead = (f"This result is coarse: it took {p['distinct_values']} different value"
+            f"{'s' if p['distinct_values'] != 1 else ''} over {p['scored_answers']} scored answers. On one check "
+            "world a random answer ties the best score too often to compare with, so the tests compare averages "
+            f"over the {n} check world{'s' if n != 1 else ''}: ")
+    tail = "" if p.get("separable") else (" Even the reference answer's average is not above the uninformed "
+                                          "answers', so these check worlds are too few to compare with.")
+    return [_wrap(lead + "; ".join(bits) + "." + tail, 6, first="    ")]
+
+
+def _worlds_line(run: Run, vr) -> str:
+    """How many check worlds the tables rest on, and that quick mode uses that number by design."""
+    n = len(vr.worlds)
+    if n and vr.worlds[0].seed is None:
+        return ("The sandbox has one fixed hidden instance, so every number below comes from that one check "
+                "world.")
+    quick, full = (run.policy.sampling["check_worlds_quick"], run.policy.sampling["check_worlds_full"])
+    mode = (f"Quick mode uses {quick} by design, to stay fast; full mode uses {full}." if run.mode == "quick"
+            else f"Full mode uses {full}; quick mode uses {quick}.")
+    return (f"Measured on {n} check worlds (hidden instances that `check` builds from public seeds). {mode} Each "
+            f"table shows the check world of {vr.worlds[0].label}; the lines under a primary result give the "
+            "others.")
+
+
+def _other_worlds(vr, name: str, b: dict) -> list[str]:
+    lines = []
+    for w in b["worlds"][1:]:
+        bits = [f"floor {_score(w['floor'])}"]
+        if w.get("reference") and w["reference"]["score"] is not None:
+            bits.append(f"reference answer {_score(w['reference']['score'])}")
+        for s in w["strategies"]:
+            above = _above(s["above_uninformed"])
+            bits.append(f"{s['name']} {_score(s['score'])} (scaled {_score(s['scaled'])}"
+                        + (f", {above})" if above else ")"))
+        p95 = [u.get("p95") for u in w["uninformed"] if u.get("p95") is not None]
+        if p95:
+            bits.append("95th percentile of random answers " + " and ".join(_score(p) for p in p95))
+        lines.append(_wrap(f"{w['world']}: " + "; ".join(bits) + ".", 6, first="    "))
+    return lines
+
+
+def render_text(run: Run, report: dict, sheets: dict) -> str:
+    rec, policy = run.rec, run.policy
+    counts, readiness = report["counts"], report["readiness"]
+    mode = MODE_WORDS.get((run.mode, run.backend), f"{run.mode} mode")
+    out = [f"check {report['check_version']}, policy {policy.version} ({policy.profile}), {mode}"]
+    sandbox = report["sandbox"]
+    if sandbox["repo_commit"]:
+        state = "uncommitted changes" if sandbox["repo_dirty"] else "clean"
+        version = f"commit {sandbox['repo_commit'][:7]} ({state})"
+    else:
+        version = "not in version control"
+    image = f", image {sandbox['image_digest'][:19]}" if sandbox["image_digest"] else ""
+    out.append(f"Sandbox \"{sandbox['name'] or run.folder.name}\", {version}{image}")
+    out.append(_wrap(_variants_words(run), 0))
+    for line in list(run.drafts) + list(run.views):
+        out.append(_wrap(f"Written by check: {line}", 2, first=""))
+    for line in run.notices:
+        out.append(_wrap(f"Note: {line}", 2, first=""))
+
+    # The review sheet.
+    out += ["", "What BroadBox understood (the review sheet: the scientist reads it and confirms \"yes, this is my "
+                "sandbox\")"]
+    printed = None
+    for vr in run.variants:
+        sheet = sheets.get(vr.key)
+        if sheet is None:
+            out.append(_wrap("The review sheet could not be written for "
+                             + (f"variant {vr.name}" if run.several_variants else "this sandbox")
+                             + "; see the failures below.", 2))
+            continue
+        if run.several_variants:
+            out.append(f"  Variant {vr.name}" + (f" (task {vr.task})" if run.several_tasks else ""))
+        # The sheet is short labelled lines under headings (spec/AGENTS.md); wrap each line, keep its indent.
+        for line in sheet.paragraph.splitlines():
+            indent = 2 + len(line) - len(line.lstrip())
+            out.append(_wrap(line, indent + 2, first=" " * indent))
+        for line in sheet.held_out_lines:
+            out.append(_wrap(line, 2))
+        if printed is not None and sheet.statement == printed[1]:
+            out.append(_wrap(f"The final-evaluation statement is the same as for variant {printed[0]}.", 2))
+        else:
+            out.append("  The final-evaluation statement:")
+            for line in sheet.statement:
+                out.append(_wrap(line, 5, first="  "))
+            printed = printed or (vr.name, sheet.statement)
+    if not run.variants:
+        out.append(_wrap("`sandbox.json` does not load yet, so there is nothing to describe. The review sheet is "
+                         "written once the failures below are fixed.", 2))
+
+    # Part 1.
+    hard = [f for f in rec.findings if f.status == HARD_FAILURE]
+    out += ["", "1. Must be fixed before submission"]
+    if not hard:
+        out.append("  No hard failures.")
+    out += _entries(run, hard, flag=False)
+    errors = [f for f in rec.findings if f.status == ERROR]
+    if errors:
+        out += ["", "Problems in BroadBox itself (not yours to fix)"]
+        for group in _group(errors):
+            f = group[0]
+            out.append(_wrap(f"{f.message}{_scope(run, group)}", 6, first=f"  {f.test:<4}"))
+        out.append(_wrap("These are problems in BroadBox itself, which you cannot fix. Tell the scientist, keep "
+                         "`.broadbox/check-report.json`, and send it to BroadBox.", 2))
+
+    # Part 2.
+    flags = [f for f in rec.findings if f.status == FLAG]
+    out += ["", "2. Flags for the core team"]
+    if not flags:
+        out.append("  No flags.")
+    else:
+        out.append(_wrap("A flag never blocks submission. Explain each one to the scientist in plain words, ask "
+                         "its question, and write the scientist's own words down as its note. Never draft a note "
+                         "yourself.", 2))
+    out += _entries(run, flags, flag=True)
+    for line in report.get("unused_notes") or ():
+        out.append(_wrap(line, 2))
+
+    # Part 3.
+    out += ["", "3. The two gates and the baselines"]
+    out.append(_wrap("Four kinds of row: the reference answer (the answer the evaluation should rate best), "
+                     "uninformed baselines (answers made with no knowledge of the hidden system), human-designed "
+                     "baselines (final submissions made by people), and scripted strategies (programs with no AI "
+                     "model that play the sandbox through the agent's tools).", 2))
+    info_ids = [t for t, e in policy.tests.items() if e.built]
+    for vr in run.variants:
+        if run.several_variants:
+            out += ["", f"  Variant {vr.name}"]
+        if vr.blocked or not vr.gates:
+            out.append(_wrap("Not measured: " + (vr.blocked or "the tests above stopped before the gates") + ".", 2))
+            continue
+        out.append(_wrap(_gate_detail(run, vr, "gate_1"), 47, first="  Gate 1, a sensible approach gets somewhere:  "))
+        out.append(_wrap(_gate_detail(run, vr, "gate_2"), 47, first="  Gate 2, an uninformed answer does not:       "))
+        if vr.baselines and vr.worlds:
+            out.append(_wrap(_worlds_line(run, vr), 2))
+        for name, b in vr.baselines.items():
+            if not b["worlds"]:
+                continue
+            out.append("")
+            out += _table(vr, name, b, b["worlds"][0])
+            if len(b["worlds"]) > 1 and b["role"] == "primary":
+                out += _other_worlds(vr, name, b)
+            out += _pooled_lines(b)
+        who = _who(vr)
+        if who:
+            out += [""] + who
+        infos = [f for t in info_ids for f in rec.for_test(t) if f.variant == vr.name and f.status == PASS
+                 and f.severity == INFO and f.message and f.test != "D7"]
+        if infos:
+            out.append("")
+        for f in infos:
+            out.append(_wrap(f.message, 7, first=f"  {f.test:<5}"))
+
+    # Part 4.
+    out += ["", "4. Not tested by this run"]
+    unchecked = [f for f in rec.findings if f.status == UNCHECKED]
+    by_reason: dict = {}
+    for f in unchecked:
+        by_reason.setdefault((f.reason or f.message, _scope(run, [x for x in unchecked if x.test == f.test]),
+                              f.fix), []).append(f.test)
+    for (reason, scope, fix), tests in by_reason.items():
+        ids = ", ".join(dict.fromkeys(tests))
+        out.append(_wrap(f"{ids}: not checked{scope}: {str(reason).rstrip('.')}.", 4, first="  "))
+        if fix:
+            out.append(_wrap(f"What to do: {fix}", 6, first="    "))
+    pointers = len(out)     # tests that a line of this report points at, and that nothing else prints, go here
+    seen = []
+    for v in report["variants"]:
+        for line in v["not_tested"]:
+            if line not in seen:
+                seen.append(line)
+    for line in seen:
+        out.append(_wrap(line, 4, first="  "))
+    if counts[SKIPPED]:
+        out.append(_wrap(f"{counts[SKIPPED]} tests did not apply to this sandbox or to this mode; their ids and "
+                         "reasons are in `.broadbox/check-report.json`.", 4, first="  "))
+
+    # Tests this version does not run.
+    missing = report["not_run_in_this_version"]
+    if missing:
+        out += ["", "Not run in this version of BroadBox (never counted as a pass)"]
+        for t in missing:
+            out.append(_wrap(t["name"], 7, first=f"  {t['id']:<5}"))
+
+    # Counts and the ready status.
+    out.append("")
+    out.append(f"{len(policy.tests)} tests: {counts[PASS]} passed, {counts[HARD_FAILURE]} hard "
+               f"failure{'s' if counts[HARD_FAILURE] != 1 else ''}, {counts[FLAG]} flag{'s' if counts[FLAG] != 1 else ''}"
+               f", {counts[SKIPPED]} skipped, {counts[UNCHECKED]} unchecked, {counts[ERROR]} "
+               f"error{'s' if counts[ERROR] != 1 else ''}, {counts[NOT_RUN]} not run in this version.")
+    noted = readiness["flags"] - readiness["flags_without_note"]
+    out.append(f"Flags with a note: {noted} of {readiness['flags']}. Defaults taken without a decision: "
+               f"{readiness['defaults_without_decision']}.")
+    out.append(_wrap(readiness["status"], 0))
+    if readiness.get("plain"):
+        out.append(_wrap(readiness["plain"], 0))
+    out[pointers:pointers] = _pointed_at(run, out)
+    return "\n".join(out)
+
+
+def _pointed_at(run: Run, lines: list[str]) -> list[str]:
+    """A line may say "(see D2)". A test that did not run is otherwise only counted, so each one that a line
+    points at is printed here with its reason."""
+    import re
+
+    text = " ".join(" ".join(lines).split())
+    named = []
+    for m in re.finditer(r"\bsee ((?:[A-H]\d{1,2})(?:(?:, | and | or )[A-H]\d{1,2})*)", text):
+        named += re.findall(r"[A-H]\d{1,2}", m.group(1))
+    out = []
+    for test in dict.fromkeys(named):
+        if test not in run.policy.tests:
+            continue
+        found = [f for f in run.rec.findings if f.test == test]
+        if not found or worst(f.status for f in found) != SKIPPED:
+            continue        # a failure, a flag, an unchecked test and a test not run are each printed elsewhere
+        groups: dict = {}
+        for f in found:
+            groups.setdefault(f.reason, []).append(f)
+        for reason, group in groups.items():
+            out.append(_wrap(f"{test}: did not run{_scope(run, group)}: {str(reason).rstrip('.')}.", 4,
+                             first="  "))
+    return out

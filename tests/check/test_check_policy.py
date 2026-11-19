@@ -1,0 +1,148 @@
+"""The policy file (contract 13.3): one entry for every test of 13.7, and the change of 2026-11-18 to D6."""
+
+from __future__ import annotations
+
+import json
+
+from broadbox.check import POLICY_FILE, load_policy
+
+# Every test id of contract 13.7. C6 is retired and has no entry.
+ALL_TESTS = (
+    [f"A{i}" for i in (*range(1, 12), 13, 14)] + [f"B{i}" for i in range(1, 12)]
+    + [f"C{i}" for i in (1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12)] + [f"D{i}" for i in range(1, 8)]
+    + [f"E{i}" for i in range(1, 20)] + [f"F{i}" for i in range(1, 6)] + [f"G{i}" for i in range(1, 7)]
+    + [f"H{i}" for i in range(1, 6)])
+# The first workflow of contract 18.1, piece 1i.
+FIRST_WORKFLOW = ("A1 A2 A3 A4 A5 A6 A7 A8 A11 B1 B2 B4 B5 B6 C1 C2 C3 C4 C7 D1 D2 D5 D7 E1 E2 E3 E6 E15 F4 H1 H2 "
+                  "H5").split()
+NOT_BUILT = "A9 A14 B3 B7 B9 B11 E4 E8 E9 E11 E13 E14 E19 F5 G1 G2 G5 G6".split()
+
+
+def test_the_policy_file_has_one_entry_for_every_test_of_13_7():
+    raw = json.loads(POLICY_FILE.read_text(encoding="utf-8"))
+    assert sorted(raw["checks"]) == sorted(ALL_TESTS) and len(ALL_TESTS) == 77
+    assert raw["policy"] == "check-policy" and raw["version"] == "1.0" and raw["profile"] == "hackathon"
+    levels = {"static", "functional", "semantic", "leak", "statistical"}
+    for test_id, entry in raw["checks"].items():
+        assert entry["name"] and entry["level"] in levels, test_id
+        assert entry["mode"] and set(entry["mode"]) <= {"quick", "full", "extended"}, test_id
+        assert isinstance(entry["built"], bool), test_id
+        severities = entry["severity"].values() if isinstance(entry["severity"], dict) else [entry["severity"]]
+        assert set(severities) <= {"hard_failure", "flag", "info", "unchecked"}, test_id
+
+
+def test_the_fixed_keys_and_pilot_values_of_13_3_are_kept():
+    policy = load_policy()
+    assert policy.sampling["check_seeds"] == [1, 2, 3, 4, 5]
+    assert policy.check_seeds("quick") == [1, 2, 3] and policy.check_seeds("full") == [1, 2, 3, 4, 5]
+    assert policy.sampling["uninformed_draws"] == 100 and policy.sampling["repeat_scorings"] == 3
+    assert policy.threshold("floor.band_percentile") == 95
+    assert policy.threshold("shortcut.max_scaled_share") == 0.5 and policy.threshold("reach.top_scaled") == 0.9
+    assert policy.threshold("scan.min_string_chars") == 8 and policy.threshold("scan.min_number_run") == 4
+    assert policy.probes == {"cases_per_world": 20, "reproduce_correlation": 0.95, "uninformed_overlap_max": 0.01}
+    assert policy.release["small_space_answers"] == 1000000
+    assert policy.creator_bounds["evaluation.min_seeds"] == 3
+
+
+def test_the_first_workflow_is_built_and_every_other_test_says_whether_this_version_runs_it():
+    policy = load_policy()
+    assert all(policy.test(t).built for t in FIRST_WORKFLOW)
+    assert sorted(t for t, e in policy.tests.items() if not e.built) == sorted(NOT_BUILT)
+
+
+def test_a_missing_reference_strategy_is_a_flag_in_every_profile_and_never_a_hard_failure():
+    # Change 7 of 2026-11-18 overrides contract 13.3, whose `public` profile made D6 a hard failure.
+    raw = json.loads(POLICY_FILE.read_text(encoding="utf-8"))
+    d6 = load_policy().test("D6")
+    assert d6.severity_for(reference_kind="true_answer") == "flag"
+    assert d6.severity_for(reference_kind="best_known") == "flag"
+    assert d6.severity_for(reference_kind="sample") == "info"
+    for profile, overrides in raw["profiles"].items():
+        assert "hard_failure" not in json.dumps(overrides.get("D6", {})), profile
+
+
+def test_severity_follows_the_part_or_the_kind_of_reference_answer():
+    policy = load_policy()
+    assert policy.test("C3").severity_for(reference_kind="true_answer") == "hard_failure"
+    assert policy.test("C3").severity_for(reference_kind="best_known") == "flag"
+    assert policy.test("C3").severity_for(reference_kind="sample") == "unchecked"
+    assert policy.test("A5").severity_for("repeats") == "hard_failure"
+    assert policy.test("A5").severity_for("permuted_list") == "flag"
+    assert policy.test("E2").is_by_construction() and policy.test("A6").is_by_construction("charging")
+    assert not policy.test("A6").is_by_construction("invalid_examples")
+
+
+def test_every_test_that_can_flag_has_a_fixed_question_for_the_scientist():
+    policy = load_policy()
+    for test_id, entry in policy.tests.items():
+        severities = entry.severity.values() if isinstance(entry.severity, dict) else [entry.severity]
+        if entry.built and "flag" in severities:
+            parts = [p for p, s in entry.severity.items() if s == "flag"] if isinstance(entry.severity, dict) \
+                else [None]
+            for part in parts:
+                question = entry.question_for(part)
+                assert question and question.endswith("?"), (test_id, part)
+
+
+# Words a scientist in the usability trials did not know. A question explains what it means in the same sentence
+# or does without the word.
+UNDEFINED = ("reference answer", "reference strategy", "scripted", "answer key", "held-out", "held out",
+             "framing", "oracle", "uninformed", "`", "sandbox.json", "check world", "hidden instance",
+             "public file", "validator", "evaluate")
+EXPLAINED = {"D2": ("reference strategy",)}       # "(your reference strategy)" follows its explanation
+
+
+def test_every_question_for_the_scientist_stands_on_its_own_in_plain_words():
+    raw = json.loads(POLICY_FILE.read_text(encoding="utf-8"))["checks"]
+    seen = 0
+    for test_id, entry in raw.items():
+        questions = entry.get("question")
+        for question in (questions.values() if isinstance(questions, dict) else [questions] if questions else []):
+            seen += 1
+            low = question.lower()
+            for word in UNDEFINED:
+                if word in EXPLAINED.get(test_id, ()):
+                    assert "a simple scripted approach that only uses the allowed experiments (your reference " \
+                           "strategy)" in low
+                    continue
+                if word == "scripted":
+                    assert "scripted" not in low or "simple scripted approach" in low, (test_id, question)
+                    continue
+                assert word not in low, (test_id, word, question)
+            assert "\u2014" not in question and question.rstrip().endswith("?"), test_id
+    assert seen >= 28
+
+
+def test_a_question_is_filled_in_with_the_words_of_its_finding():
+    from broadbox.check.outcome import Recorder
+
+    rec = Recorder(load_policy())
+    assert "scores as well as the true answer." in rec.question("C4")
+    assert "scores as well as the best answer known so far." in rec.question("C4", reference_kind="best_known")
+    asked = rec.question("H3", "not_sure", label="the budget (how many experiments the agent may run)",
+                         took="a quarter of everything the agent could ask for (27 of 106 experiments)")
+    assert asked == ("You answered \"not sure\" for the budget (how many experiments the agent may run), so "
+                     "BroadBox used a quarter of everything the agent could ask for (27 of 106 experiments). Is "
+                     "that what you want?")
+    assert "You named a shortcut: a way to score well without learning the system." in rec.question("H3", "shortcut")
+    assert rec.question("C12", "slow") != rec.question("C12", "repeats_report") != rec.question("C12", "cannot_separate")
+
+
+def test_a14_is_recognised_as_13_7_gives_it_and_is_not_run_in_this_version():
+    # Decision D24 of 2026-11-19 (slow experiments) added test A14. All of D24 is a build-step-6 extension.
+    raw = json.loads(POLICY_FILE.read_text(encoding="utf-8"))["checks"]
+    assert list(raw)[list(raw).index("A13") + 1] == "A14"          # in the order of the contract's table
+    assert raw["A14"] == {
+        "name": "With `experiment.one_at_a_time`, a second example request sent while a slow first one runs is "
+                "refused, free, with `experiment_running`, and accepted once the first is stored",
+        "level": "functional", "mode": ["full"], "severity": "hard_failure", "built": False}
+    a14 = load_policy().test("A14")
+    assert not a14.built and a14.modes == ("full",) and a14.severity_for() == "hard_failure"
+    assert len(load_policy().tests) == 77
+
+
+def test_e7_runs_its_spelling_half_as_a_hard_failure_and_says_its_numeric_half_is_not_built():
+    raw = json.loads(POLICY_FILE.read_text(encoding="utf-8"))["checks"]["E7"]
+    e7 = load_policy().test("E7")
+    assert e7.built and e7.severity_for("spelling_variant") == "hard_failure"
+    assert e7.severity_for("near_copy") == "flag" and raw["parts_not_built"] == ["near_copy"]

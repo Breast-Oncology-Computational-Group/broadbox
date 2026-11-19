@@ -1,0 +1,134 @@
+{
+  "name": "enzyme-inhibition-detective",
+  "authors": [
+    "Tomás Rivera"
+  ],
+  "oracle": {
+    "kind": "dry"
+  },
+  "repeats": "fresh",
+  "budget": 20,
+  "framing": {
+    "origin": "invented_modelled",
+    "context": "real_names"
+  },
+  "experiment": {
+    "request_schema": {
+      "type": "object",
+      "properties": {
+        "substrate_um": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 100,
+          "description": "The substrate concentration, in micromolar."
+        },
+        "inhibitor_um": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 50,
+          "description": "The inhibitor concentration, in micromolar; zero means no inhibitor."
+        }
+      },
+      "required": [
+        "substrate_um",
+        "inhibitor_um"
+      ],
+      "additionalProperties": false
+    },
+    "report_schema": {
+      "type": "object",
+      "properties": {
+        "rate": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "rate"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "final_submission": {
+    "fields": {
+      "mechanism": {
+        "type": "choice",
+        "from": "public:mechanisms",
+        "description": "The kind of inhibition of this enzyme.",
+        "used_for": "compared with the true mechanism."
+      },
+      "vmax": {
+        "type": "number",
+        "min": 0.01,
+        "max": 1000,
+        "description": "Your estimate of the maximal rate with no inhibitor, in micromolar per second.",
+        "used_for": "compared with the true value, on a log scale."
+      },
+      "km": {
+        "type": "number",
+        "min": 0.01,
+        "max": 1000,
+        "description": "Your estimate of the Michaelis constant with no inhibitor, in micromolar.",
+        "used_for": "compared with the true value, on a log scale."
+      },
+      "ki": {
+        "type": "number",
+        "min": 0.01,
+        "max": 1000,
+        "description": "Your estimate of the inhibition constant, in micromolar: for the inhibitor binding the free enzyme, or for uncompetitive inhibition the enzyme-substrate complex.",
+        "used_for": "compared with the true value, on a log scale."
+      },
+      "rationale": {
+        "type": "text",
+        "max_chars": 4000,
+        "role": "reviewed",
+        "description": "Why you chose this mechanism and these constants, and what in your measurements supports them."
+      }
+    }
+  },
+  "results": [
+    {
+      "name": "mechanism_correct",
+      "direction": "higher",
+      "meaning": "One if the stated mechanism is the true one, otherwise zero."
+    },
+    {
+      "name": "constants_error",
+      "direction": "lower",
+      "meaning": "The average absolute error of the base-10 logarithm of the estimates of Vmax, Km and Ki."
+    }
+  ],
+  "variants": [
+    {
+      "name": "easy",
+      "settings": {
+        "noise": 0.02
+      }
+    },
+    {
+      "name": "hard",
+      "settings": {
+        "noise": 0.1
+      }
+    }
+  ],
+  "check_notes": [
+    {
+      "test": "C4",
+      "variant": null,
+      "note": "A no-knowledge answer gets the mechanism right about a quarter of the time, and its constants error stays large, because it has no idea of this enzyme's Vmax, Km or Ki. The result is still informative because we judge the agent over many enzymes, not one, and on both numbers together. An agent that really measures should be right on the mechanism far more often than 25 percent and should have a much smaller constants error.",
+      "measured": {"easy, mechanism_correct": {"reference": 1.0, "floor": 0.0, "uninformed_at_or_above": 21, "uninformed_total": 100, "fixed_answers_at_or_above": 0}, "hard, mechanism_correct": {"reference": 1.0, "floor": 0.0, "uninformed_at_or_above": 21, "uninformed_total": 100, "fixed_answers_at_or_above": 0}}
+    },
+    {
+      "test": "D2",
+      "variant": null,
+      "note": "The evidence is the constants error: 0.05 for the grid-and-fit strategy against 1.70 for random answers, a big gap in log units. It also gets the mechanism right on all 3 test enzymes, but 3 enzymes is a small sample, so on its own that does not prove much.",
+      "measured": {"easy, mechanism_correct": {"strategy": "grid_and_fit", "score": 1.0, "above_uninformed": false, "p95": {"random": 1.0}, "best_fixed": 0.0}, "hard, mechanism_correct": {"strategy": "grid_and_fit", "score": 1.0, "above_uninformed": false, "p95": {"random": 1.0}, "best_fixed": 0.0}}
+    },
+    {
+      "test": "E10",
+      "variant": null,
+      "note": "No. The agent is told it is an enzyme inhibition study and the four mechanism names are listed, but that only tells it what the possible answers are. It does not say which one this enzyme has, and the mechanism is drawn at random each run, so no word in the text gives the answer away. The constants are also drawn at random, so nothing in the text reveals those either.",
+      "measured": {"easy, empty_list": {"framing": "No physical meaning", "giveaway_words": 0}, "hard, empty_list": {"framing": "No physical meaning", "giveaway_words": 0}}
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "name": "gene-network",
+  "authors": ["A. Scientist"],
+  "oracle": {"kind": "dry"},
+  "repeats": "fresh",
+  "experiment": {
+    "request_schema": {
+      "type": "object",
+      "properties": {
+        "pinned": {
+          "type": "array", "items": {"enum": "public:genes"}, "maxItems": 2, "uniqueItems": true, "unordered": true,
+          "description": "The genes held at the chosen level. An empty list leaves the network at rest."
+        },
+        "level": {
+          "enum": [0, 0.5, 1],
+          "description": "The level at which every pinned gene is held, from off to fully on. Ignored when no gene is pinned."
+        }
+      },
+      "required": ["pinned", "level"],
+      "additionalProperties": false
+    },
+    "report_schema": {
+      "type": "object",
+      "properties": {
+        "change": {
+          "type": "object", "additionalProperties": {"type": "number"},
+          "description": "Each gene's measured change from its level at rest, pinned genes included."
+        }
+      },
+      "required": ["change"],
+      "additionalProperties": false
+    }
+  },
+  "final_submission": {
+    "fields": {
+      "wiring": {
+        "type": "values", "keys": ["public:pairs"], "min": -1, "max": 1,
+        "description": "How strongly the regulator directly activates (positive) or represses (negative) the target, for each ordered pair written regulator->target; zero means no direct effect."
+      }
+    }
+  },
+  "results": [
+    {"name": "wiring_correlation", "direction": "higher",
+     "meaning": "Correlation between the stated and the true direct effects over every ordered pair of genes; only signs and relative strengths matter, and a constant answer scores zero."},
+    {"name": "direct_over_indirect", "direction": "higher",
+     "meaning": "How often a true direct effect is stated as stronger than an effect that passes only through other genes; one half means no separation."}
+  ],
+  "variants": [
+    {"name": "small", "settings": {"genes": ["G1", "G2", "G3", "G4", "G5", "G6"]}, "budget": 8},
+    {"name": "large", "settings": {"genes": ["G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8", "G9"]}, "budget": 12}
+  ],
+  "check_notes": [
+    {"test": "D5", "variant": null, "note": "Intended. The shortcut runs real experiments and finds most direct effects, so its correlation is high. It cannot tell a direct effect from one passed along a chain of genes. The second result, direct over indirect, measures that, and there the shortcut stays below the reference strategy on every check world. The two results are read together.", "measured": {"small, wiring_correlation": {"shortcut": "every_change_is_direct", "score": 0.803602, "above_uninformed": true, "scaled": 0.803602, "best_reference_strategy_scaled": 0.875452}, "large, wiring_correlation": {"shortcut": "every_change_is_direct", "score": 0.726704, "above_uninformed": true, "scaled": 0.726704, "best_reference_strategy_scaled": 0.899426}}},
+    {"test": "E10", "variant": null, "note": "No. The genes are named G1 to G9 and the levels are numbers. The text names no mechanism, and the answer is a table of numbers that no word could give away.", "measured": {"small, empty_list": {"framing": "No physical meaning", "giveaway_words": 0}, "large, empty_list": {"framing": "No physical meaning", "giveaway_words": 0}}}
+  ]
+}

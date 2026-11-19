@@ -1,0 +1,38 @@
+{
+  "name": "nutrient-effects",
+  "authors": ["A. Scientist"],
+  "oracle": {"kind": "dry"},
+  "budget": 8,
+  "experiment": {
+    "request_schema": {
+      "type": "object",
+      "properties": {
+        "nutrients": {
+          "type": "array", "uniqueItems": true, "unordered": true,
+          "items": {"enum": ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"]},
+          "description": "The nutrients added to the medium. An empty list is the plain medium."
+        }
+      },
+      "required": ["nutrients"],
+      "additionalProperties": false
+    },
+    "report_schema": {
+      "type": "object",
+      "properties": {"growth": {"type": "integer"}},
+      "required": ["growth"],
+      "additionalProperties": false
+    }
+  },
+  "final_submission": {
+    "fields": {
+      "effects": {
+        "type": "values", "keys": ["public:nutrients"], "min": -1, "max": 1,
+        "description": "The effect of each nutrient on growth, from hinders to helps."
+      }
+    }
+  },
+  "results": [
+    {"name": "effect_error", "direction": "lower",
+     "meaning": "Average distance between the stated and the true effect of each nutrient."}
+  ]
+}

@@ -1,0 +1,144 @@
+# The `broadbox` package (for people and agents who build BroadBox itself)
+
+The repository root `AGENTS.md` is addressed to a sandbox creator's coding assistant. This file is for work on
+the framework under `src/broadbox/` and `tests/`. A creator's assistant never edits this folder.
+
+## Source of truth
+
+The design is contract v3, in a separate private repository:
+`~/Desktop/broadbox-analysis/sandbox-interface/redesign/contract/sections/NN-*.md` (20 sections). Where this
+code and the contract disagree, the contract wins unless a note below records a deliberate difference. Read the
+sections named for your module in full before writing. `01-principles.md` and `02-core-contract.md` apply to
+everything. Section 18 gives the build order and its piece names (1a to 1k).
+
+## Scope of version 0.1
+
+The first complete creator workflow of contract section 18.1 (entries marked FW in section 5.4), plus what the
+four starter examples of section 15.2 need. An entry the contract defines but this version does not build is
+still read and recognised, and reported as "this entry is not available in this version" (contract 18.6). It is
+never silently ignored and never treated as an unknown entry.
+
+Docker-dependent pieces (the sandbox image, `check --full`, `broadbox run`) cannot be exercised on the build
+Mac, which is short on disk and swap. Everything else must run and be tested without Docker.
+
+## Modules
+
+| Module | What it does | Contract |
+|---|---|---|
+| `broadbox` (top level) | What creator code imports: `InvalidInput`, `private_file`, `Result`, `Pending`, `File`, `Refused`, `scored`, `missing`, `invalid`, `not_comparable`, `abstained` | 6.2 to 6.4 |
+| `broadbox.config` | Reads `sandbox.json` into a sandbox with tasks and variants; exact decimals; unknown and contradictory entries; the effective configuration and its digest | 5 |
+| `broadbox.spec` | Reads `SPECIFICATION.md`; agreement tests with the configuration; the final-evaluation statement; the review sheet | 4 |
+| `broadbox.runtime` | Loads creator functions or the replay kit; builds and stores hidden instances; calls functions with time limits; `context` | 6 |
+| `broadbox.replay` | The replay kit: `oracle` and `evaluate` for a recorded table, derived formats, lists, reference answer, two strategies | 5.8 |
+| `broadbox.strategy` | The `@strategy` decorator and the runner that plays a strategy through the six tools | 6.9 |
+| `broadbox.server` | The box server for one run: the six tools, the request path, charging, the experiment log, the notebook, the submission pipeline, the lock, evaluation | 7, 8, 9, 10 |
+| `broadbox.text` | Text the agent reads, generated from the configuration: opening message, answer format, evaluation text, refusals | 7.10, 12.4 |
+| `broadbox.records` | Run record, world record, evaluation record | 11 |
+| `broadbox.mcp_server` | The box server as an MCP server named `lab`, over stdio and HTTP | 7.1, 12, 17.5 |
+| `broadbox.check` | `broadbox check`: the tests, the policy file, the report | 13 |
+| `broadbox.commands.*` | One module per subcommand, each with `register(subparsers)` | 15.3 |
+
+## Rules
+
+- Python 3.10 or later. Runtime dependencies are `jsonschema`, `mcp` and `numpy` only; ask before adding one.
+  Use the standard library and these three before writing a custom version of anything they provide.
+- Run tests with `uv run pytest` from the repository root. Tests live in `tests/<module>/`. Every behaviour the
+  contract states as a guarantee (for example "only a stored, valid report is charged") gets a test named for it.
+- Nothing hidden is ever printed, logged where an agent could read it, or put in an error message that reaches
+  the agent. Seeds stay out of logs.
+- Credits, prices and bounds are `decimal.Decimal`, never `float`.
+- Every refusal is free and explained. No code path charges for a request that was refused or that faulted.
+- Text an agent or a scientist reads is plain: short sentences, every term defined before use, no jargon the
+  contract does not use. Names of tools, entries, codes and statuses are exactly the contract's.
+- Comment only where the logic is not self-evident. Cite a contract section where a rule would otherwise look
+  arbitrary.
+- Do not commit. Do not edit files outside the paths you were given.
+
+## Changes after Arya Rao's reply of 2026-11-18 (these override contract v3)
+
+Arya answered the proposal's three questions on 2026-11-18, after contract v3 was written. Contract v3 has not
+been updated yet, so where it disagrees with this section, this section wins. Her reply was relayed by the
+repository owner; it is not copied here.
+
+1. **A rationale with every experiment.** `run_experiment` takes a required `rationale` argument in every sandbox
+   that has experiments: plain text, 1 to 4,000 characters, saying why the agent runs this experiment and what it
+   expects. A missing or empty rationale is refused free with `invalid_request` and the field `rationale`. The
+   box server stores it in the experiment log with the row's stamp before `oracle` is called. It appears in
+   `status`, in `lab/experiments.jsonl` and in the reasoning record. It never reaches `oracle`, is never judged
+   by code, and is not part of a request's identity (repeat detection and noise draws ignore it). Items of
+   `context.log` carry it as `rationale`. This is separate from the creator's optional structured `notes`
+   (contract 7.13), which stays an extension.
+2. **The notebook protocol is the same in every sandbox.** Three platform rules, each a free refusal with
+   `notebook_required`, none of which a sandbox can turn off:
+   - before the first experiment the notebook holds at least one entry (the initial working theory);
+   - `submit` needs an entry written after the last charged experiment (the final account of what was learned
+     and what remains unresolved);
+   - in a variant with a budget of 0, `submit` needs at least one entry.
+   These are contract 7.12's two gates with their defaults changed to `true` and `after_last_experiment`. The
+   entries `notebook.entry_before_first_experiment` and `notebook.entry_before_submit` are not settable in this
+   version. Entries between experiments (what a result showed, whether it supports or contradicts the current
+   theory, how the theory changed) are asked for in the run rules and are not gated, because a long run should
+   not need an entry after every query. The run rules state the whole protocol up front in fixed words.
+3. **A scripted strategy is exempt from writing reasoning.** A strategy has none. The `box` object a strategy
+   plays through fills the rationale and the two notebook entries with fixed text that names the strategy, so
+   `box.run_experiment(request)` works with no rationale and the examples of contract 6.9 run unchanged.
+4. **The notebook and the experiment log are reviewed together.** Every run writes a reasoning record: notebook
+   entries and experiments (rationale, request, report, refusals) in one timeline by stamp. It is what graders
+   read.
+5. **The notebook rubric** is four behaviours (hypothesis generation, design of discriminating experiments,
+   interpretation of contradictory evidence, revision of understanding), each on an anchored scale of 0 to 3.
+   Graders cite notebook entries and experiments by number. A behaviour a task cannot show (revision in a
+   one-shot design) is not applicable. An integrity flag (reliance on anything beyond the allowed experiments
+   and public information) is reported apart from the reasoning scores, and neither is ever combined with a
+   quantitative result or with the other. This replaces the eight yes/no questions N1 to N8 of contract 10.14.
+   The draft is `review/notebook-rubric.toml`, for Arya to edit.
+6. **Judged evaluation sits beside the oracle and is built in this version.** People who judge are part of the
+   evaluation, never the oracle: in a wet sandbox the lab is the oracle, and a panel may judge a design before
+   the lab's results exist. A result with `method: judged` and its rubric file (criteria, answers, number of
+   judges) is built, and so is a task in which nothing is measured (`oracle.kind: none`), which is accepted and
+   labelled "judged; no objective measure of discovery yet". A judged result is `pending` until its judgments
+   are loaded.
+7. **A scripted reference strategy is encouraged and never required.** Its absence is a flag (test D6) in every
+   profile; no profile makes it a hard failure. Other evidence that the experiments are informative is accepted
+   as the note on that flag: human-designed baselines, known rules that the evaluation recovers, positive and
+   negative controls, expert assessment. Four terms are kept apart everywhere: reference answer, uninformed
+   baseline, human-designed baseline, scripted reference strategy.
+8. **Framing** is recorded as three separate properties (what the hidden system is, what the agent is told it
+   is, where the feedback comes from), and the preprint's label is derived from the first two. The label is no
+   longer marked draft.
+9. **Priority.** The core creator-to-agent-to-evaluation workflow, with the notebook and the experiment log,
+   comes before any optional extension. CodonBox's discovery evaluation is Sarah Dufays' work (BroadBox pull
+   requests 62 and 66) and is the source of truth for CodonBox; this package only has to be able to carry
+   staged, locked answers and independent evaluations when they are built.
+
+## Contract changes made after this version was built (backlog)
+
+The contract gained decision D24 on 2026-11-19 (slow experiments; analysis repo commit `a07ac86`; evidence in
+`sandbox-interface/evidence/2026-11-19-tool-wait-test/`). All of it is a build-step-6 extension. Version 0.1
+recognises its entry and code and builds none of the behaviour:
+
+- `run_experiment` replies within 30 seconds; a slower oracle call goes on in the sandbox worker, outside the
+  run's queue, and the reply carries `"state": "running"`; the box server stores and charges when the call ends
+  (contract 7.5, "Slow experiments"). Today a call blocks until `oracle` returns, up to `experiment.max_seconds`.
+- `status` takes `wait_seconds` (0 to 240) and returns as soon as a running experiment finishes (7.11).
+- Every tool result carries `finished`, the experiments that finished since the run's previous tool result,
+  with one line in `message`; an empty list is left out (7.1).
+- `experiment.one_at_a_time` (off by default) refuses a new request with `experiment_running` while one runs
+  (5.4, 7.4), with `check` test A14 (13.7). The entry and the code are recognised now.
+- For the runner, when it is built: wake an agent that ended its turn while experiments run, with the run's
+  clock still counting (12.4); set each agent program's tool timeout to 300 seconds; the stdio bridge returns a
+  JSON-RPC error on its own timeout and forwards messages concurrently (12.3; the findings are in the analysis
+  repo's `sandbox-interface/runner-plan.md`).
+- When `wait_seconds` exists, `SETUP.md` must tell `serve` users to keep a `status` wait under the agent
+  program's own tool timeout or raise it (17.5): OpenCode's default is 60 seconds, and Claude Code over HTTP
+  ends a call that has sent no first byte after 60 seconds. `serve` already prints settings that raise the
+  timeout to 300 seconds, and `SETUP.md` says why to use them.
+
+Decision D23 of the same commit (physim keeps the 24-hour run limit of its released configuration,
+`limits.run_minutes: 1440`) rests on an entry this version recognises and does not build: today a run's time
+limit comes from whoever starts it (`serve --minutes`). Building `limits.run_minutes` is part of onboarding
+physim.
+
+## Deliberate differences from the contract
+
+None yet beyond the sections above. Record each one here with its reason.

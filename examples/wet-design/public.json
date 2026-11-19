@@ -1,0 +1,29 @@
+{
+  "cell_line": "A melanoma cell line with an activating BRAF mutation.",
+  "treatments": [
+    {"id": "Drug A", "target_class": "MEK inhibitor", "dose_micromolar": 0.1},
+    {"id": "Drug B", "target_class": "CDK4/6 inhibitor", "dose_micromolar": 1},
+    {"id": "Drug C", "target_class": "BRAF inhibitor", "dose_micromolar": 0.3},
+    {"id": "Drug D", "target_class": "HDAC inhibitor", "dose_micromolar": 0.3},
+    {"id": "Drug E", "target_class": "PI3K inhibitor", "dose_micromolar": 1},
+    {"id": "Drug F", "target_class": "BCL-2 inhibitor", "dose_micromolar": 1},
+    {"id": "Drug G", "target_class": "mTOR inhibitor", "dose_micromolar": 0.1},
+    {"id": "Drug H", "target_class": "ERK inhibitor", "dose_micromolar": 0.3},
+    {"id": "Drug I", "target_class": "MEK inhibitor", "dose_micromolar": 0.03},
+    {"id": "Drug J", "target_class": "PI3K inhibitor", "dose_micromolar": 0.3},
+    {"id": "Drug K", "target_class": "BRAF inhibitor", "dose_micromolar": 1},
+    {"id": "Drug L", "target_class": "CDK4/6 inhibitor", "dose_micromolar": 0.3},
+    {"id": "Drug M", "target_class": "HDAC inhibitor", "dose_micromolar": 1},
+    {"id": "Drug N", "target_class": "BCL-2 inhibitor", "dose_micromolar": 0.3},
+    {"id": "Drug O", "target_class": "ERK inhibitor", "dose_micromolar": 1},
+    {"id": "Drug P", "target_class": "mTOR inhibitor", "dose_micromolar": 0.03},
+    {"id": "Drug Q", "target_class": "PI3K inhibitor", "dose_micromolar": 0.1},
+    {"id": "Drug R", "target_class": "BRAF inhibitor", "dose_micromolar": 0.1},
+    {"id": "Drug S", "target_class": "MEK inhibitor", "dose_micromolar": 0.3},
+    {"id": "Drug T", "target_class": "HDAC inhibitor", "dose_micromolar": 0.1},
+    {"id": "Drug U", "target_class": "ERK inhibitor", "dose_micromolar": 0.1},
+    {"id": "Drug V", "target_class": "CDK4/6 inhibitor", "dose_micromolar": 3},
+    {"id": "Drug W", "target_class": "BCL-2 inhibitor", "dose_micromolar": 3},
+    {"id": "Drug X", "target_class": "mTOR inhibitor", "dose_micromolar": 0.3}
+  ]
+}

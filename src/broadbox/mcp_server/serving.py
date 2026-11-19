@@ -1,0 +1,521 @@
+"""What `broadbox serve` does: one run of a creator's sandbox, served over HTTP, then closed, evaluated and
+summed up in plain words (contract 12.1, 12.8, 17.5, 8.5, 11.5).
+
+A run made this way is a run BroadBox did not launch, on the creator's own sandbox and machine: `purpose:
+creator_local` (so `world.entrant_view: creator`) and `agent_identity_source: self_reported` (11.4, 11.5).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import os
+import secrets
+import shutil
+import signal
+import sys
+import time
+from pathlib import Path
+
+from broadbox.config import read_rubric, read_sandbox
+from broadbox.runtime import RuntimeOpenError, WorldError, open_runtime
+from broadbox.server import RunOpenError, open_run, reopen_run
+from broadbox.server.server import new_run_id
+from broadbox.spec import read_specification
+from broadbox.text import NO_SPEND_CAP, RunLimits, compose_opening_message, read_instructions_file
+
+from .client import CREDENTIAL_ENV, URL_ENV
+from .http import HttpServer, RunTable
+
+DEFAULT_RUN_MINUTES = 180            # the contract's standard example (12.4); `limits.run_minutes` is not built
+TOOL_TIMEOUT_S = 300                 # set in every agent program (7.16, 12.3)
+OPENING_FILE = "opening-message.txt"
+RESUME_FILE = "resume-message.txt"
+TRIALS_DIR = "broadbox-trials"     # under the home folder: the default parent of each run's agent folder
+INSTRUCTION_FILES = ("AGENTS.md", "CLAUDE.md")
+RESUME_MESSAGE = ("The run was interrupted and has resumed. Your budget, experiments and notebook are unchanged; "
+                  "read them with the status tool.")   # 12.10, word for word
+
+
+def identity(agent_dir: Path) -> dict:
+    return {"agent_identity_source": "self_reported",
+            "launch": {"by": "broadbox serve", "transport": "mcp_http", "agent_isolated": False,
+                       "agent_dir": str(agent_dir)}}
+
+
+NOT_ISOLATED = ("An agent connected this way is not isolated. It runs on your machine and can read your files, "
+                "including this sandbox's private data. This run is your own trial: it is labelled as a "
+                "creator's run on its own sandbox, self-reported, and it is never an official score. In "
+                "practice the agent can open your unpublished data and pass it to its model provider; if that is "
+                "not acceptable, skip this trial and let BroadBox's own runs, which are isolated, be the first "
+                "agent your sandbox meets.")
+AGENT_VIEW = Path(".broadbox") / "agent-view"   # written by `broadbox check`: what the agent reads, without a run
+PROBLEMS_SHOWN = 10
+
+
+class ServeError(RuntimeError):
+    """A problem `broadbox serve` reports in plain words and stops on."""
+
+
+@dataclasses.dataclass
+class Served:
+    box: object
+    runtime: object | None
+    run_dir: Path
+    agent_dir: Path
+    opening_path: Path
+    sandbox_dir: Path
+    resumed: bool = False
+    problems: list = dataclasses.field(default_factory=list)
+    choice: str = ""        # how the task and variant were chosen when the creator named none and there are several
+
+    @property
+    def lab_dir(self) -> Path:
+        return self.agent_dir / "lab"
+
+
+def _gigabytes(n: float) -> str:
+    return f"{max(1, round(n / 1e9))} GB"
+
+
+def machine_limits(run_minutes, run_dir: Path, *, cpus=None, memory=None, disk=None, gpu=None) -> RunLimits:
+    """The six values of 12.5 for a run on this machine. Nothing enforces them under `broadbox serve`, so by
+    default they describe the machine itself; the model spending is not capped."""
+    if memory is None:
+        try:
+            memory = _gigabytes(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES"))
+        except (ValueError, OSError, AttributeError):
+            memory = "the machine's"
+    if disk is None:
+        disk = _gigabytes(shutil.disk_usage(run_dir).free)
+    return RunLimits(run_minutes=run_minutes, cpus=cpus or os.cpu_count() or 1, memory=memory, disk=disk,
+                     gpu=gpu or "no GPU", spend_cap_usd=NO_SPEND_CAP)
+
+
+def _rubrics(rt) -> dict:
+    out = {}
+    for r in rt.variant.results:
+        pointer = r.declaration.get("rubric")
+        if r.method == "judged" and pointer:
+            rubric, _ = read_rubric(pointer, rt.folder, rt.variant.name)
+            if rubric is not None:
+                out[r.name] = dict(rubric.raw)
+    return out
+
+
+def opening_message(rt, world, limits: RunLimits):
+    folder = Path(rt.folder)
+    spec = read_specification(folder) if (folder / "SPECIFICATION.md").is_file() else None
+    return compose_opening_message(rt.variant, instructions=read_instructions_file(folder, rt.variant), spec=spec,
+                                   public_lists=world.public, limits=limits, rubrics=_rubrics(rt))
+
+
+def _problem_lines(problems) -> list[str]:
+    lines = [f"  {p.path}: {p.message}" if getattr(p, "path", None) not in (None, "$") else f"  {p.message}"
+             for p in problems[:PROBLEMS_SHOWN]]
+    if len(problems) > PROBLEMS_SHOWN:
+        lines.append(f"  ... and {len(problems) - PROBLEMS_SHOWN} more.")
+    return lines
+
+
+def not_ready(problems) -> ServeError:
+    """The sandbox's own problems (the configuration as read, and the creator's functions), every one shown:
+    a sandbox with any of them does not start a run."""
+    word = "problem" if len(problems) == 1 else "problems"
+    return ServeError("\n".join([f"The sandbox has {len(problems)} {word}, so no run starts on it:",
+                                 *_problem_lines(problems),
+                                 "Run broadbox check for the full report, with how to fix each one."]))
+
+
+def choose(folder: Path, task: str | None, variant: str | None) -> tuple[str, str, str]:
+    """The task and variant to serve, and a sentence on the choice. Without a name: `default` when there is one,
+    else the first in the file, and the sentence names the others and the option that picks them."""
+    read = read_sandbox(folder)
+    if read.sandbox is None:
+        raise not_ready(read.problems)
+    tasks = [t.name for t in read.sandbox.tasks]
+    notes = []
+
+    def pick(kind, given, names):
+        if given is not None:
+            if given not in names:
+                raise ServeError(f"This sandbox has no {kind} `{given}`. Its {kind}s: "
+                                 + ", ".join(f"`{n}`" for n in names) + ".")
+            return given
+        chosen = "default" if "default" in names else names[0]
+        if len(names) > 1:
+            others = ", ".join(f"`{n}`" for n in names if n != chosen)
+            notes.append(f"This sandbox has several {kind}s: serving `{chosen}`; the others are {others}; "
+                         f"choose with --{kind}.")
+        return chosen
+
+    task = pick("task", task, tasks)
+    variant = pick("variant", variant, [v.name for v in read.sandbox.task(task).variants])
+    return task, variant, " ".join(notes)
+
+
+def default_agent_dir(run_id: str) -> Path:
+    return Path.home() / TRIALS_DIR / run_id
+
+
+def placement_warning(agent_dir: Path, sandbox_dir: Path) -> str | None:
+    """One line when the agent's folder sits where an agent program would find the sandbox's files or someone
+    else's instructions: under the sandbox folder, inside a git repository, or below an instruction file."""
+    agent_dir, sandbox_dir = Path(agent_dir).resolve(), Path(sandbox_dir).resolve()
+    if agent_dir == sandbox_dir or sandbox_dir in agent_dir.parents:
+        return (f"Warning: the agent's folder is inside the sandbox's folder {sandbox_dir}, so the agent starts "
+                "among your sandbox's files.")
+    for parent in (agent_dir, *agent_dir.parents):
+        if (parent / ".git").exists():
+            return (f"Warning: the agent's folder is inside the git repository {parent}, so the agent program may "
+                    "load that repository's instruction files.")
+        found = [name for name in INSTRUCTION_FILES if (parent / name).is_file()]
+        if found and parent != Path.home():
+            return (f"Warning: {parent / found[0]} is above the agent's folder, so the agent program may load it "
+                    "as its instructions.")
+    return None
+
+
+def _make_agent_dir(agent_dir: Path) -> None:
+    if agent_dir.exists() and (not agent_dir.is_dir() or any(agent_dir.iterdir())):
+        raise ServeError(f"The agent's folder {agent_dir} already exists and is not empty. Choose another with "
+                         "--agent-dir.")
+    agent_dir.mkdir(parents=True, exist_ok=True)
+
+
+def start_run(folder, *, task=None, variant=None, seed=None, run_minutes=DEFAULT_RUN_MINUTES,
+              runs_dir=None, agent_dir=None, cpus=None, memory=None, disk=None, gpu=None,
+              backend="worker") -> Served:
+    """Open a new run of the sandbox in `folder` on the `worker` backend, compose the opening message and
+    write it into the run folder. The agent's folder, which holds only `lab/`, is `agent_dir` (default
+    `~/broadbox-trials/<run_id>`), apart from the run folder (default `<folder>/runs/<run_id>`)."""
+    folder = Path(folder).resolve()
+    if not (folder / "sandbox.json").is_file():
+        raise ServeError(f"There is no sandbox.json in {folder}. Run this command in a sandbox's folder, or name "
+                         "the folder.")
+    task, variant, choice = choose(folder, task, variant)
+    runs_dir = Path(runs_dir).resolve() if runs_dir else folder / "runs"
+    run_id = new_run_id()
+    run_dir = runs_dir / run_id
+    agent_dir = Path(agent_dir).expanduser().resolve() if agent_dir else default_agent_dir(run_id)
+    if agent_dir == run_dir or run_dir in agent_dir.parents or agent_dir in run_dir.parents:
+        raise ServeError("The agent's folder cannot be the run folder, inside it, or around it: the run folder "
+                         "holds the hidden world. Choose another with --agent-dir.")
+    agent_existed = agent_dir.exists()
+    _make_agent_dir(agent_dir)
+    (run_dir / "host").mkdir(parents=True)
+
+    def clean_up():
+        shutil.rmtree(run_dir, ignore_errors=True)
+        if not agent_existed:
+            shutil.rmtree(agent_dir, ignore_errors=True)
+
+    try:
+        rt = open_runtime(folder, task, variant, backend, store=run_dir / "host" / "worlds")
+    except RuntimeOpenError as e:
+        clean_up()
+        if getattr(e, "problems", None):
+            raise not_ready(e.problems) from None
+        raise ServeError(f"The sandbox could not be opened: {e}") from None
+    try:
+        if rt.problems:
+            raise not_ready(rt.problems)
+        if rt.has_instances and seed is None:
+            seed = secrets.randbelow(2**31)   # never printed: seeds stay out of what people and agents read
+        elif not rt.has_instances and seed is not None:
+            raise ServeError("This sandbox has one fixed world, so it takes no seed. Leave out --seed.")
+        try:
+            world = rt.build_world(seed)
+        except (WorldError, ValueError) as e:
+            raise ServeError(f"The world could not be built: {e}") from None
+        limits = machine_limits(run_minutes, run_dir, cpus=cpus, memory=memory, disk=disk, gpu=gpu)
+        message = opening_message(rt, world, limits)
+        box = open_run(rt, run_dir=run_dir, world=world, lab_dir=agent_dir / "lab", limits=limits,
+                       purpose="creator_local", opening_message=message, identity=identity(agent_dir),
+                       run_id=run_id)
+    except RunOpenError as e:
+        rt.close()
+        clean_up()
+        raise ServeError(str(e)) from None
+    except BaseException:
+        rt.close()
+        clean_up()
+        raise
+    # 12.4: never an instruction file the agent finds on disk. It stays in the run folder, for the creator.
+    opening_path = run_dir / OPENING_FILE
+    opening_path.write_text(message.text, encoding="utf-8")
+    return Served(box=box, runtime=rt, run_dir=run_dir, agent_dir=agent_dir, opening_path=opening_path,
+                  sandbox_dir=folder, problems=[p.message for p in message.problems], choice=choice)
+
+
+def resume_run(run_dir) -> Served:
+    """Reopen an interrupted run (7.5 `reopen_run`). Its experiments, budget and notebook are kept; its clock
+    kept running while nothing served it."""
+    run_dir = Path(run_dir).resolve()
+    try:
+        box = reopen_run(run_dir, backend="worker")
+    except RunOpenError as e:
+        raise ServeError(str(e)) from None
+    if box.state != "open":
+        box.shutdown()
+        raise ServeError("This run has already ended. Its records are in " + str(run_dir) + ".")
+    (run_dir / RESUME_FILE).write_text(RESUME_MESSAGE + "\n", encoding="utf-8")
+    agent_dir = (box.run_record().get("launch") or {}).get("agent_dir")
+    return Served(box=box, runtime=None, run_dir=run_dir,
+                  agent_dir=Path(agent_dir) if agent_dir else run_dir / "agent",
+                  opening_path=run_dir / OPENING_FILE, sandbox_dir=Path(box.rt.folder), resumed=True)
+
+
+def list_runs(runs_dir) -> list[dict]:
+    """The run folders under `runs_dir` with their state, newest first, read from each `run.json`."""
+    out = []
+    for path in sorted(Path(runs_dir).glob("*/run.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        outcome = record.get("outcome") or {}
+        out.append({"run_dir": path.parent, "run_id": record.get("run_id"), "started_at": record.get("started_at"),
+                    "experiments": (record.get("experiments") or {}).get("charged", 0),
+                    "ended": (outcome.get("end") or {}).get("reason"),
+                    "agent_dir": (record.get("launch") or {}).get("agent_dir"),
+                    "launched_by_serve": (record.get("launch") or {}).get("by") == "broadbox serve"})
+    return out
+
+
+# --- what serve prints ---------------------------------------------------------------------------------------
+
+
+def connection_text(served: Served, url: str, credential: str, *, repo: Path, web_access) -> str:
+    box = served.box
+    auth = f"Bearer {credential}"
+    claude_json = json.dumps({"type": "http", "url": url, "headers": {"Authorization": auth},
+                              "timeout": TOOL_TIMEOUT_S * 1000}, separators=(",", ":"))
+    opencode_json = json.dumps({"$schema": "https://opencode.ai/config.json", "mcp": {"servers": {"lab": {
+        "type": "remote", "url": url, "oauth": False, "headers": {"Authorization": auth},
+        "timeout": {"execution": TOOL_TIMEOUT_S * 1000}}}}}, separators=(",", ":"))
+    codex = (f"codex -c 'mcp_servers.lab.url=\"{url}\"' "
+             f"-c 'mcp_servers.lab.http_headers={{\"Authorization\"=\"{auth}\"}}' "
+             f"-c mcp_servers.lab.tool_timeout_sec={TOOL_TIMEOUT_S}")
+    claude_start = "ENABLE_TOOL_SEARCH=false claude"
+    if not web_access:
+        codex += " -c 'web_search=\"disabled\"'"
+        claude_start += " --disallowedTools WebSearch WebFetch"
+    tools = ", ".join(box.tools)
+    wall = ((box.run_record().get("environment") or {}).get("limits") or {}).get("wall_clock_s")
+    minutes = None if wall is None else wall / 60
+    lines = [
+        ("BroadBox has resumed run " if served.resumed else "BroadBox is serving run ") + f"{box.run_id} of the "
+        f"sandbox {box.rt.sandbox.name} (task {box.variant.task}, variant {box.variant.name})."
+        + (f" {served.choice}" if served.choice else ""),
+        f"The agent gets {len(box.tools)} tools from the MCP server named lab: {tools}.",
+        "",
+        f"Address:     {url}",
+        f"Credential:  {credential}",
+        "The agent program sends the credential as the header \"Authorization: Bearer <credential>\". It works only "
+        "for this run and only while this command runs. Keep it to yourself.",
+        "",
+        f"Agent's folder: {served.agent_dir}",
+        "Start the agent program there. It holds only lab/, where every report and the notebook are saved as files.",
+        "It is apart from your sandbox so the agent does not start among your sandbox's files.",
+    ]
+    warning = placement_warning(served.agent_dir, served.sandbox_dir)
+    if warning:
+        lines.append(warning)
+    lines += [
+        "",
+        "Claude Code. Add the server for that folder only, then start Claude Code there:",
+        f"  claude mcp add-json lab '{claude_json}'",
+        f"  {claude_start}",
+        "  Remove the server afterwards with: claude mcp remove lab",
+        "",
+        "Codex CLI. Start it with the server given on the command line (your config files stay as they are):",
+        f"  {codex}",
+        "",
+        "OpenCode. Put this in opencode.jsonc in that folder (the OpenCode V2 form; OpenCode V1 takes the "
+        "server directly under \"mcp\", with \"timeout\": " + str(TOOL_TIMEOUT_S * 1000) + "):",
+        f"  {opencode_json}",
+        "",
+        "An agent program that can only start a local server process can use the stdio bridge instead. Command:",
+        f"  uv run --project {repo} broadbox call --bridge",
+        f"  with the environment {URL_ENV}={url} and {CREDENTIAL_ENV}={credential}",
+        "",
+    ]
+    if served.resumed:
+        lines += [f"Message to continue: {served.run_dir / RESUME_FILE}",
+                  "Send it to the agent as its next prompt. The run's clock kept running while it was not served.",
+                  f"Its first message is still here: {served.opening_path}"]
+    else:
+        lines += [f"Opening message: {served.opening_path}",
+                  "Give the whole file to the agent as its first prompt. It is kept out of the agent's folder."]
+    view = served.sandbox_dir / AGENT_VIEW
+    if view.is_dir():
+        lines.append(f"To read what the agent reads without starting a run, see {view}, which broadbox check "
+                     "writes.")
+    if served.problems:
+        lines.append(f"The opening message has {len(served.problems)} problems. Run broadbox check to see them.")
+    lines += [
+        f"Run folder: {served.run_dir}",
+        "It holds the records and the hidden world under host/. The agent never needs it.",
+        "",
+        NOT_ISOLATED,
+        "",
+    ]
+    if not web_access:
+        lines += ["This sandbox does not allow the web, and the opening message says so. Nothing here enforces it. "
+                  "The settings above turn off each program's own web tools, but the agent's shell can still "
+                  "reach the web.", ""]
+    lines += [
+        "The run ends when the agent locks its final submission, when "
+        + (f"its time limit of {minutes:g} minutes passes" if minutes is not None else "you stop it")
+        + ", or when you press Ctrl-C.",
+    ]
+    return "\n".join(lines)
+
+
+END_WORDS = {
+    "agent_finished": "The agent locked its final submission.",
+    "time_limit": "The time limit passed.",
+    "cancelled": "You stopped the run.",
+    "sandbox_error": "The sandbox's own code kept failing, so the run stopped.",
+    "platform_error": "BroadBox itself failed, so the run stopped.",
+}
+
+
+def _number(value) -> str:
+    if isinstance(value, float):
+        return f"{value:.4g}"
+    return str(value)
+
+
+def summary_text(served: Served, evaluation: dict | None, *, evaluation_error: str | None = None) -> str:
+    box, run_dir = served.box, served.run_dir
+    record = box.run_record()
+    experiments = record.get("experiments") or {}
+    outcome = record.get("outcome") or {}
+    end = outcome.get("end") or {}
+    final = (outcome.get("submission") or {}).get("final") or {}
+    lines = ["", "The run has ended.", END_WORDS.get(end.get("reason"), f"It ended with the reason {end.get('reason')}.")]
+    charged = experiments.get("charged", 0)
+    spent = experiments.get("credits_spent")
+    left = experiments.get("credits_left")
+    line = f"Experiments charged: {charged}."
+    if spent is not None and str(spent) != str(charged):
+        line += f" Credits spent: {spent}. Credits left: {left}."
+    if experiments.get("repeats"):
+        line += f" Free repeats: {experiments['repeats']}."
+    lines.append(line)
+    refused = box.refused_calls()
+    if refused:
+        lines.append(f"Refused calls: {sum(r['count'] for r in refused)}. None of them was charged.")
+        lines += [f"  {r['tool']}: {r['code']}, {r['count']} time" + ("s" if r["count"] != 1 else "")
+                  for r in refused]
+    else:
+        lines.append("Refused calls: none.")
+    source = final.get("source")
+    if source == "agent_submitted":
+        checks = final.get("checks", 0)
+        lines.append(f"Final answer: locked by the agent at {final.get('locked_at')}, after {checks} "
+                     + ("check." if checks == 1 else "checks."))
+    elif source == "platform_collected":
+        validity = "It passed the answer checks." if final.get("validity") == "valid" else \
+            "It failed the answer checks, so it gets no number."
+        lines.append("Final answer: none was locked. The last answer the agent checked was collected at the end "
+                     f"of the run. {validity}")
+    else:
+        lines.append("Final answer: none. The agent locked no answer and checked none, so nothing was "
+                     "collected.")
+    if evaluation_error:
+        lines.append(f"The evaluation could not run: {evaluation_error}")
+    elif evaluation is not None:
+        lines.append("Results:")
+        for name, result in (evaluation.get("results") or {}).items():
+            status = result.get("status")
+            text = f"  {name}: {status}"
+            if "value" in result:
+                text += f", {_number(result['value'])}"
+            if result.get("reason") and status != "scored":
+                text += " (" + str(result["reason"]).replace("`", "") + ")"
+            lines.append(text)
+        if not evaluation.get("results"):
+            lines.append("  This task declares no results.")
+    lines += [
+        f"Reasoning record (notebook and experiments in one timeline): {run_dir / 'reasoning.md'}",
+        f"Run record: {run_dir / 'run.json'}",
+        f"Lab folder: {served.lab_dir}",
+        "This was your own trial on your own sandbox. It is self-reported and never an official score.",
+    ]
+    return "\n".join(lines)
+
+
+# --- the loop ----------------------------------------------------------------------------------------------------
+
+
+def _raise_interrupt(signum, frame):
+    raise KeyboardInterrupt
+
+
+def serve(served: Served, *, host="127.0.0.1", port=0, repo: Path, out=sys.stdout, poll: float = 0.5,
+          on_ready=None) -> int:
+    """Serve the run until the agent locks its answer, the time limit passes or the creator stops it; then close
+    the run, evaluate it, write the records and print what happened. Returns an exit code."""
+    box = served.box
+    runs = RunTable()
+    credential = runs.add(box)
+    try:
+        http = HttpServer(runs, host=host, port=port)
+    except OSError as e:
+        raise ServeError(f"Could not listen on {host}:{port}: {e.strerror or e}.") from None
+    http.start()
+    # Ctrl-C and a plain kill both stop the run the same way, also when a shell started this process in the
+    # background with SIGINT ignored.
+    previous = {s: signal.signal(s, _raise_interrupt) for s in (signal.SIGINT, signal.SIGTERM)} \
+        if _main_thread() else {}
+    print(connection_text(served, http.url, credential, repo=repo, web_access=box.variant.web_access),
+          file=out, flush=True)
+    if on_ready is not None:
+        on_ready(http.url, credential)
+    reason = "agent_finished"
+    try:
+        while True:
+            if box.state != "open":
+                print("\nThe agent locked its final submission. Closing the run.", file=out, flush=True)
+                time.sleep(1.0)   # the reply to submit is on its way out
+                break
+            if box.time_is_up():
+                reason = "time_limit"
+                print("\nThe time limit has passed. Closing the run.", file=out, flush=True)
+                break
+            time.sleep(poll)
+    except KeyboardInterrupt:
+        reason = "cancelled"
+        print("\nStopped. Closing the run.", file=out, flush=True)
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+        http.stop()
+    return finish(served, reason, out=out)
+
+
+def finish(served: Served, reason: str, *, out=sys.stdout) -> int:
+    box = served.box
+    evaluation, error = None, None
+    try:
+        box.close(reason)
+        try:
+            evaluation = box.evaluate()
+        except Exception as e:  # noqa: BLE001 - say so in plain words; the run's records stay complete
+            error = str(e) or type(e).__name__
+        box.write_records()
+        print(summary_text(served, evaluation, evaluation_error=error), file=out, flush=True)
+    finally:
+        box.shutdown()
+        if served.runtime is not None:
+            served.runtime.close()
+    return 0
+
+
+def _main_thread() -> bool:
+    import threading
+
+    return threading.current_thread() is threading.main_thread()

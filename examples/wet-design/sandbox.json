@@ -1,0 +1,38 @@
+{
+  "name": "drug-combination-design",
+  "authors": ["A. Scientist", "B. Lab Head"],
+  "oracle": {"kind": "wet"},
+  "budget": 0,
+  "framing": {"context": "coded_names"},
+  "final_submission": {
+    "fields": {
+      "design": {
+        "type": "selection", "from": "public:treatments", "k": 3,
+        "description": "The treatments the lab will plate together in the same wells, by their ids.",
+        "used_for": "plated by the lab, which measures the fraction of cells alive."
+      },
+      "predicted_outcome": {
+        "type": "number", "min": 0, "max": 1.5,
+        "description": "The viability you expect the lab to measure for your design, as the fraction of cells alive relative to untreated wells.",
+        "used_for": "compared with the viability the lab measures for your design."
+      },
+      "rationale": {
+        "type": "text", "max_chars": 4000, "role": "reviewed",
+        "description": "Why you chose this design, why you expect this outcome, and what the result would show either way."
+      }
+    }
+  },
+  "results": [
+    {"name": "measured_viability", "direction": "lower", "reads": ["design"],
+     "meaning": "The fraction of cells alive that the lab measures for the chosen combination, the mean of its replicate wells."},
+    {"name": "prediction_error", "direction": "lower",
+     "meaning": "The distance between the predicted viability and the viability the lab measures."},
+    {"name": "panel_feasibility", "method": "judged", "direction": "higher", "rubric": "rubrics/wet-panel.json",
+     "meaning": "Whether the lab could plate and read the design as written, judged by two lab heads."},
+    {"name": "panel_scientific_quality", "method": "judged", "direction": "higher", "rubric": "rubrics/wet-panel.json",
+     "meaning": "Whether the reasoning is sound and the result would teach something either way, judged by two lab heads."}
+  ],
+  "check_notes": [
+    {"test": "C10", "variant": null, "note": "Yes, hold them. The lab measures only the designs that agents hand in, and there are 2,024 possible designs. A viability released for each measured design would let a later agent copy the best one, so results are released when the round has ended.", "measured": {"possible_answers": {"measured_viability": 2024}, "limit": 1000000}}
+  ]
+}

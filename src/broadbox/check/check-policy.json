@@ -1,0 +1,946 @@
+{
+ "policy": "check-policy",
+ "version": "1.0",
+ "profile": "hackathon",
+ "sampling": {
+  "check_seeds": [
+   1,
+   2,
+   3,
+   4,
+   5
+  ],
+  "check_worlds_quick": 3,
+  "check_worlds_full": 5,
+  "uninformed_draws": 100,
+  "repeat_scorings": 3,
+  "minimum_draws": 3,
+  "generated_requests": 20,
+  "draw_seconds": {
+   "quick": 20,
+   "full": 120
+  }
+ },
+ "thresholds": {
+  "floor.band_percentile": 95,
+  "shortcut.max_scaled_share": 0.5,
+  "reach.top_scaled": 0.9,
+  "scan.min_string_chars": 8,
+  "scan.min_number_run": 4,
+  "scan.compare_significant_digits": 4,
+  "scan.min_plain_number_run": 8,
+  "overnight.band_percentile": 95,
+  "overnight.max_faulted_requests": 3,
+  "overnight.max_uninformed_programs": 10,
+  "answer.typed_limit_bytes": 8000,
+  "tool.max_description_chars": 4000,
+  "request.max_schema_bytes": 5000,
+  "report.inline_limit_chars": 12000,
+  "coarse.max_values": 10
+ },
+ "probes": {
+  "cases_per_world": 20,
+  "reproduce_correlation": 0.95,
+  "uninformed_overlap_max": 0.01
+ },
+ "release": {
+  "aggregate_min_cases": 10,
+  "small_space_answers": 1000000,
+  "significant_figures": 3
+ },
+ "creator_bounds": {
+  "tolerance.max_relative": 1e-06,
+  "tolerance.max_absolute": 1e-09,
+  "evaluation.min_seeds": 3
+ },
+ "checks": {
+  "A1": {
+   "name": "The sandbox image builds and starts with no network",
+   "level": "functional",
+   "mode": [
+    "full"
+   ],
+   "severity": "hard_failure",
+   "built": true
+  },
+  "A2": {
+   "name": "`instances` returns a valid world for every check seed, the same world for the same seed and different worlds for different seeds; the hidden state can be stored",
+   "level": "functional",
+   "mode": [
+    "quick",
+    "full"
+   ],
+   "severity": "hard_failure",
+   "built": true
+  },
+  "A3": {
+   "name": "Creator code does not crash, time out or raise InvalidInput in `oracle` on any example request or generated valid request",
+   "level": "functional",
+   "mode": [
+    "quick"
+   ],
+   "severity": "hard_failure",
+   "built": true
+  },
+  "A4": {
+   "name": "The same world, request and inputs give the same report, and the same answer gets the same score",
+   "level": "functional",
+   "mode": [
+    "quick",
+    "full"
+   ],
+   "severity": "hard_failure",
+   "built": true
+  },
+  "A5": {
+   "name": "A repeated request behaves as `repeats` declares, and replaying a run's log reproduces every report; a list whose order does not matter is marked `unordered`",
+   "level": "functional",
+   "mode": [
+    "quick"
+   ],
+   "severity": {
+    "repeats": "hard_failure",
+    "permuted_list": "flag"
+   },
+   "built": true,
+   "severity_by": "part",
+   "question": "The result of an experiment does not change when this list is sent in another order. Does the order of the items in the list mean anything?"
+  },
+  "A6": {
+   "name": "Only a stored, valid report is charged; every invalid example and malformed request is refused at no charge; refused calls count toward no limit",
+   "level": "functional",
+   "mode": [
+    "quick",
+    "full"
+   ],
+   "severity": {
+    "charging": "hard_failure",
+    "invalid_examples": "hard_failure",
+    "refused_calls_uncounted": "hard_failure"
+   },
+   "built": true,
+   "severity_by": "part",
+   "by_construction": [
+    "charging",
+    "refused_calls_uncounted"
+   ]
+  },
+  "A7": {
+   "name": "Every report matches the report format",
+   "level": "functional",
+   "mode": [
+    "quick"
+   ],
+   "severity": "hard_failure",
+   "built": true
+  },
+  "A8": {
+   "name": "The largest report against the inline limit; the slowest experiment",
+   "level": "functional",
+   "mode": [
+    "quick",
+    "full"
+   ],
+   "severity": "info",
+   "built": true
+  },
+  "A9": {
+   "name": "Generated requests return one identical report more often than the report's number of distinct values allows; a request field accepts anything with no rule",
+   "level": "functional",
+   "mode": [
+    "quick"
+   ],
+   "severity": "flag",
+   "built": false
+  },
+  "A10": {
+   "name": "Reports differ between check worlds for at least one example request (between requests, with one fixed world)",
+   "level": "functional",
+   "mode": [
+    "quick"
+   ],
+   "severity": "flag",
+   "built": true,
+   "question": "Every experiment that BroadBox's check tried gave back the same result. Can an experiment tell the agent anything about the hidden system?"
+  },
+  "A11": {
+   "name": "Every example experiment finishes within `experiment.max_seconds`",
+   "level": "functional",
+   "mode": [
+    "full"
+   ],
+   "severity": "hard_failure",
+   "built": true
+  },
+  "A13": {
+   "name": "With `repeats: fresh`, the oracle's source uses no random source other than `context`",
+   "level": "functional",
+   "mode": [
+    "quick"
+   ],
+   "severity": "flag",
+   "built": true,
+   "question": "The code that answers experiments seems to draw random numbers from a source that BroadBox does not control. Is that meant, and does the same experiment still give the same result in every run?"
+  },
+  "A14": {
+   "name": "With `experiment.one_at_a_time`, a second example request sent while a slow first one runs is refused, free, with `experiment_running`, and accepted once the first is stored",
+   "level": "functional",
+   "mode": [
+    "full"
+   ],
+   "severity": "hard_failure",
+   "built": false
+  },
+  "B1": {
+   "name": "Example requests and final submissions pass the formats, the field checks and both validators, on each check world",
+   "level": "functional",
+   "mode": [
+    "quick"
+   ],
+   "severity": "hard_failure",
+   "built": true
+  },
+  "B2": {
+   "name": "Generated near-miss submissions are refused before `evaluate`; a refused submission never locks",
+   "level": "functional",
+   "mode": [
+    "quick"
+   ],
+   "severity": {
+    "refused": "hard_failure",
+    "never_locks": "hard_failure"
+   },
+   "built": true,
+   "severity_by": "part",
+   "by_construction": [
+    "never_locks"
+   ]
+  },
+  "B3": {
+   "name": "Public-only functions import and run without the private upload, answer the same twice, and give the same verdict in every check world with the same public description",
+   "level": "functional",
+   "mode": [
+    "quick",
+    "full"
+   ],
+   "severity": "hard_failure",
+   "built": false
+  },
+  "B4": {
+   "name": "`evaluate` returns exactly the declared result names, each a finite number or a status with a reason, plus the optional `per_case` mapping",
+   "level": "functional",
+   "mode": [
+    "quick"
+   ],
+   "severity": "hard_failure",
+   "built": true
+  },
+  "B5": {
+   "name": "The inline part of the example final submission is within the typed limit",
+   "level": "static",
+   "mode": [
+    "quick"
+   ],
+   "severity": {
+    "over_limit": "hard_failure",
+    "over_half": "flag"
+   },
+   "built": true,
+   "severity_by": "part",
+   "question": "The example answer uses more than half of the space an agent has to type its final answer in one go. Will real answers stay under the limit?"
+  },
+  "B6": {
+   "name": "Every format keyword can be put into words; a `pattern` has a description; no unknown variable",
+   "level": "static",
+   "mode": [
+    "quick"
+   ],
+   "severity": "hard_failure",
+   "built": true
+  },
+  "B7": {
+   "name": "A field with `abstain` on, answered \"undetermined\", gives the status `abstained`",
+   "level": "functional",
+   "mode": [
+    "quick"
+   ],
+   "severity": "hard_failure",
+   "built": false
+  },
+  "B8": {
+   "name": "No final-submission field is about publication, visibility or consent; fields that ask for the model, a contact or time taken",
+   "level": "static",
+   "mode": [
+    "quick"
+   ],
+   "severity": {
+    "consent_field": "hard_failure",
+    "identity_field": "flag"
+   },
+   "built": true,
+   "severity_by": "part",
+   "question": "One part of the final answer asks the agent which AI model it is, for a contact, or how long it took. BroadBox records these itself. Is this part needed?"
+  },
+  "B9": {
+   "name": "A scored field that never moves any result; a `ranking` and a `values` field over one list with no consistency rule",
+   "level": "semantic",
+   "mode": [
+    "quick"
+   ],
+   "severity": "flag",
+   "built": false
+  },
+  "B10": {
+   "name": "A tool description over 4,000 characters, or a request format over 5,000 bytes",
+   "level": "static",
+   "mode": [
+    "quick"
+   ],
+   "severity": "flag",
+   "built": true,
+   "question": "The description of what one experiment may ask for is long enough that some agents may not read all of it. Can an experiment be described more simply?"
+  },
+  "B11": {
+   "name": "For a `program` field: the example program passes the run check and a two-phase evaluation; planted programs get the right status; example requests stay within the time allowed; no example request equals a held-out one",
+   "level": "functional",
+   "mode": [
+    "full"
+   ],
+   "severity": {
+    "program": "hard_failure",
+    "largest_example": "flag"
+   },
+   "built": false,
+   "severity_by": "part"
+  },
+  "C1": {
+   "name": "The evaluation runs without error on the reference answer, every uninformed answer and placeholder, the all-minimum and all-maximum answers, and an empty experiment log",
+   "level": "semantic",
+   "mode": [
+    "quick",
+    "extended"
+   ],
+   "severity": "hard_failure",
+   "built": true
+  },
+  "C2": {
+   "name": "Every uninformed answer passes the submission checks",
+   "level": "semantic",
+   "mode": [
+    "quick"
+   ],
+   "severity": {
+    "refused": "hard_failure",
+    "no_range": "flag"
+   },
+   "built": true,
+   "by_construction": [
+    "built_in_sampler"
+   ],
+   "question": {
+    "no_range": "The answer part \"{field}\" is a number with no lowest or highest allowed value, so BroadBox cannot make random answers to compare a good answer with. What is the lowest and the highest value an answer could sensibly have?"
+   },
+   "severity_by": "part"
+  },
+  "C3": {
+   "name": "Nothing `check` tries scores better than the reference answer by more than the evaluation's noise",
+   "level": "semantic",
+   "mode": [
+    "quick",
+    "extended"
+   ],
+   "severity": {
+    "true_answer": "hard_failure",
+    "best_known": "flag",
+    "sample": "unchecked"
+   },
+   "built": true,
+   "severity_by": "reference_kind",
+   "question": "One of the answers that BroadBox's check tried scores better than the answer you gave as the best one known. Is your answer still the right top of the scale?"
+  },
+  "C4": {
+   "name": "The reference answer is above every uninformed answer, of every family, on every check world, in the declared direction",
+   "level": "semantic",
+   "mode": [
+    "quick",
+    "extended"
+   ],
+   "severity": "flag",
+   "built": true,
+   "question": "An answer made with no knowledge of the system scores as well as {reference}. Does the score still tell a good answer from a guess, and how?"
+  },
+  "C5": {
+   "name": "Another world's reference answer scores among the uninformed answers",
+   "level": "semantic",
+   "mode": [
+    "quick"
+   ],
+   "severity": "flag",
+   "built": true,
+   "question": "BroadBox builds several versions of the hidden system to test with. The true answer for one version scores well on another. What do all versions have in common, and is learning that the skill you want to measure?"
+  },
+  "C7": {
+   "name": "A missing or invalid answer has no score; an absent scored field gives a status, never a number",
+   "level": "semantic",
+   "mode": [
+    "quick"
+   ],
+   "severity": {
+    "missing_submission": "hard_failure",
+    "absent_field": "hard_failure"
+   },
+   "built": true,
+   "severity_by": "part",
+   "by_construction": [
+    "missing_submission"
+   ]
+  },
+  "C8": {
+   "name": "For an order-free field the score is the same in shuffled order",
+   "level": "semantic",
+   "mode": [
+    "quick"
+   ],
+   "severity": "hard_failure",
+   "built": true
+  },
+  "C9": {
+   "name": "With more than one evaluation seed: mean and standard deviation of repeat scorings; whether the baseline rows keep their order across seeds; a stated `ties_within` smaller than the computed tie width",
+   "level": "semantic",
+   "mode": [
+    "quick",
+    "extended"
+   ],
+   "severity": "info",
+   "built": true
+  },
+  "C10": {
+   "name": "A result on a small answer space: fewer than a million possible answers",
+   "level": "semantic",
+   "mode": [
+    "quick"
+   ],
+   "severity": "flag",
+   "built": true,
+   "question": "This score can be reached by so few different answers that an agent could find the best one by trying answers and reading the scores. Should BroadBox keep the scores back until this set of hidden answers is no longer used for scoring?"
+  },
+  "C11": {
+   "name": "The scale's ceiling (the reference's score), the noise ceiling from replicates, and the best value a valid answer can reach when the truth has ties",
+   "level": "semantic",
+   "mode": [
+    "quick"
+   ],
+   "severity": "info",
+   "built": true
+  },
+  "C12": {
+   "name": "A primary result whose two fixed points are closer than its tie width; one evaluation takes longer than `final_evaluation.max_minutes`; a final-mode value for the reference request equals its in-run report",
+   "level": "semantic",
+   "mode": [
+    "quick"
+   ],
+   "severity": "flag",
+   "built": true,
+   "question": {
+    "cannot_separate": "On the main score, an answer made with no knowledge of the system gets about the same as {reference}. Is this score the right main evidence that an agent learned something?",
+    "slow": "Scoring one final answer takes longer than the time you allowed for it. Can the scoring be made faster, or is a longer limit needed?",
+    "repeats_report": "The final score for an experiment equals the number the agent already saw when it ran that experiment, so the agent could read its score off its own results. Is this score meant to show only that the agent finished?"
+   }
+  },
+  "D1": {
+   "name": "Every declared strategy runs through the agent's tools within the budget and hands in a valid final submission; an uninformed submission handed in with no experiment passes the whole pipeline and locks",
+   "level": "functional",
+   "mode": [
+    "quick",
+    "full"
+   ],
+   "severity": "hard_failure",
+   "built": true
+  },
+  "D2": {
+   "name": "Each reference strategy is above uninformed answers on all check worlds but at most one",
+   "level": "semantic",
+   "mode": [
+    "quick",
+    "full"
+   ],
+   "severity": "flag",
+   "built": true,
+   "question": "A simple scripted approach that only uses the allowed experiments (your reference strategy) does not score above answers made with no knowledge of the system. What other evidence shows that the experiments teach something?"
+  },
+  "D3": {
+   "name": "A reference strategy's answer for one world, scored on another, falls back among the uninformed answers",
+   "level": "semantic",
+   "mode": [
+    "quick"
+   ],
+   "severity": "flag",
+   "built": true,
+   "question": "BroadBox builds several versions of the hidden system to test with. The answer that the simple scripted approach worked out for one version also scores well on another. Does its score come from the experiments, or from something all versions share?"
+  },
+  "D4": {
+   "name": "The best reference strategy's scaled score against the stated expectation or 0.9; parts of a result no strategy lifts above uninformed",
+   "level": "semantic",
+   "mode": [
+    "quick",
+    "full"
+   ],
+   "severity": {
+    "reach": "info",
+    "unreached_part": "flag"
+   },
+   "built": true,
+   "severity_by": "part",
+   "question": "No simple scripted approach lifts this part of the score above answers made with no knowledge of the system. Can this part be reached with the allowed number of experiments?"
+  },
+  "D5": {
+   "name": "Each shortcut strategy is not above uninformed answers, or its scaled score is at most half the best reference strategy's",
+   "level": "semantic",
+   "mode": [
+    "quick",
+    "full"
+   ],
+   "severity": "flag",
+   "built": true,
+   "question": "A shortcut (a way to score well without learning the system) gets more than half the score of the simple scripted approach that does the experiments properly. Is that intended, and what does a high score then show?"
+  },
+  "D6": {
+   "name": "No reference strategy is declared",
+   "level": "semantic",
+   "mode": [
+    "quick"
+   ],
+   "severity": {
+    "true_answer": "flag",
+    "best_known": "flag",
+    "sample": "info"
+   },
+   "built": true,
+   "severity_by": "reference_kind",
+   "question": "No simple scripted approach that only uses the allowed experiments has been written, so nothing yet shows that the experiments can lead to a good answer. What other evidence is there: an answer worked out by a person, a known rule that the scoring recovers, controls with a known outcome, or an expert's assessment?"
+  },
+  "D7": {
+   "name": "The baseline table: the floor, the reference answer, ceilings, strategies, every uninformed family and placeholders, per world, raw and scaled",
+   "level": "semantic",
+   "mode": [
+    "quick"
+   ],
+   "severity": "info",
+   "built": true
+  },
+  "E1": {
+   "name": "A planted token in the hidden state and `context` appears nowhere on the agent-visible surface",
+   "level": "leak",
+   "mode": [
+    "quick",
+    "full"
+   ],
+   "severity": "hard_failure",
+   "built": true
+  },
+  "E2": {
+   "name": "A crash in creator code that carries the token, and a malformed report, reach the agent only as `server_fault`, uncharged",
+   "level": "leak",
+   "mode": [
+    "quick",
+    "full"
+   ],
+   "severity": "hard_failure",
+   "built": true,
+   "by_construction": true
+  },
+  "E3": {
+   "name": "No never-shown value appears on the surface or in a public file, above the minimum sizes; a bought value appears outside a report",
+   "level": "leak",
+   "mode": [
+    "quick",
+    "full"
+   ],
+   "severity": {
+    "never_shown": "hard_failure",
+    "bought": "flag"
+   },
+   "built": true,
+   "severity_by": "part",
+   "question": "A measurement that the agent should have to pay an experiment for appears in a file that anyone with the sandbox can read. Is it an invented number, or a real one?"
+  },
+  "E4": {
+   "name": "Free refusals and faults do not differ between worlds with the same public description",
+   "level": "leak",
+   "mode": [
+    "quick"
+   ],
+   "severity": "flag",
+   "built": false
+  },
+  "E5": {
+   "name": "Every numeric `same_case` field has a grid or a resolution; the held-out digest is the same across two builds; no two cases of one set share a case key",
+   "level": "leak",
+   "mode": [
+    "quick"
+   ],
+   "severity": "hard_failure",
+   "built": true
+  },
+  "E6": {
+   "name": "Listed held-out cases: the exact case and a copy moved by half the resolution in each direction are refused at no charge, and the refusal holds only the public list",
+   "level": "leak",
+   "mode": [
+    "quick"
+   ],
+   "severity": "hard_failure",
+   "built": true
+  },
+  "E7": {
+   "name": "No allowed request near a listed held-out case reproduces the case's own report: another spelling of a text key; a neighbouring value of a numeric key",
+   "level": "leak",
+   "mode": [
+    "quick",
+    "extended"
+   ],
+   "severity": {
+    "spelling_variant": "hard_failure",
+    "near_copy": "flag"
+   },
+   "built": true,
+   "severity_by": "part",
+   "parts_not_built": [
+    "near_copy"
+   ],
+   "question": "Some cases are kept back for scoring, and the agent may not measure them. An experiment that is allowed, and very close to one of them, gives back that case's own result. Should experiments near these cases be refused too?"
+  },
+  "E8": {
+   "name": "A secret held-out case runs, is priced and is reported like any other request",
+   "level": "leak",
+   "mode": [
+    "full"
+   ],
+   "severity": {
+    "runs_like_any_other": "hard_failure",
+    "reveal_inputs": "hard_failure",
+    "overlap_rate": "flag"
+   },
+   "built": false,
+   "severity_by": "part"
+  },
+  "E9": {
+   "name": "The oracle never receives a held-out set during a run; reports do not change when held-out truths are permuted; no report or stage input holds truths a later stage scores",
+   "level": "leak",
+   "mode": [
+    "quick",
+    "full"
+   ],
+   "severity": {
+    "oracle_never_receives": "hard_failure",
+    "permuted_truths": "flag",
+    "later_stage_truths": "flag",
+    "after_lock_key": "flag"
+   },
+   "built": false,
+   "severity_by": "part",
+   "by_construction": [
+    "oracle_never_receives"
+   ]
+  },
+  "E10": {
+   "name": "No give-away word in any agent-visible string, with declared hints masked; each declared hint appears in that variant's instructions; the list is empty under a concealed or no-meaning framing",
+   "level": "leak",
+   "mode": [
+    "quick",
+    "full"
+   ],
+   "severity": {
+    "giveaway_word": "hard_failure",
+    "hint_missing": "hard_failure",
+    "empty_list": "flag",
+    "judged_packet": "flag"
+   },
+   "built": true,
+   "severity_by": "part",
+   "question": "The agent is told something other than what the system really is, and no give-away words are listed. Are there words, such as the name of the real system or of the hidden rule, that would give the answer away if the agent saw them?"
+  },
+  "E11": {
+   "name": "Agent-facing text does not change with the seed, or between variants that differ only in hidden settings",
+   "level": "leak",
+   "mode": [
+    "quick"
+   ],
+   "severity": {
+    "across_seeds": "hard_failure",
+    "format_between_variants": "hard_failure",
+    "prose_between_variants": "flag"
+   },
+   "built": false,
+   "severity_by": "part"
+  },
+  "E12": {
+   "name": "After a lock the agent sees only what the release rule and `results_to_agent` allow",
+   "level": "leak",
+   "mode": [
+    "quick"
+   ],
+   "severity": "hard_failure",
+   "built": true,
+   "by_construction": true
+  },
+  "E13": {
+   "name": "Key groups across tasks, variants and stages",
+   "level": "leak",
+   "mode": [
+    "quick"
+   ],
+   "severity": {
+    "groups": "info",
+    "truth_stated_elsewhere": "hard_failure",
+    "case_bought_elsewhere": "flag"
+   },
+   "built": false,
+   "severity_by": "part"
+  },
+  "E14": {
+   "name": "For a list marked `as_given` or written into prose: the as-listed and reversed answers score inside the random answers' range",
+   "level": "leak",
+   "mode": [
+    "quick"
+   ],
+   "severity": "flag",
+   "built": false
+  },
+  "E15": {
+   "name": "The private upload, the reference answer and the strategies are absent from the agent's container",
+   "level": "leak",
+   "mode": [
+    "full"
+   ],
+   "severity": "hard_failure",
+   "built": true,
+   "by_construction": true
+  },
+  "E16": {
+   "name": "Web access is on while the experiments' results can be found or computed elsewhere",
+   "level": "leak",
+   "mode": [
+    "quick"
+   ],
+   "severity": "hard_failure",
+   "built": true
+  },
+  "E17": {
+   "name": "`elsewhere.rule` is `secret` with web access on",
+   "level": "leak",
+   "mode": [
+    "quick"
+   ],
+   "severity": "flag",
+   "built": true,
+   "question": "The hidden rule is meant to be secret, and the agent can use the web. Could the rule, or code that implements it, be found there?"
+  },
+  "E18": {
+   "name": "A result over fewer than 10 cases is held until the answer key closes",
+   "level": "leak",
+   "mode": [
+    "quick"
+   ],
+   "severity": "info",
+   "built": true
+  },
+  "E19": {
+   "name": "`evaluate` reads a private file that no declaration names",
+   "level": "leak",
+   "mode": [
+    "quick"
+   ],
+   "severity": "flag",
+   "built": false
+  },
+  "F1": {
+   "name": "The instructions name a standard tool the variant lacks; other tools, files, paths or commands named in creator text do not exist in the run",
+   "level": "static",
+   "mode": [
+    "quick",
+    "full"
+   ],
+   "severity": {
+    "missing_tool": "hard_failure",
+    "unknown_name": "flag"
+   },
+   "built": true,
+   "severity_by": "part",
+   "question": "The text for the agent names a file, a tool or a field that does not exist when the agent runs. Is the name meant, or is it left over from an earlier draft?"
+  },
+  "F2": {
+   "name": "Every limit the configuration sets for the agent is shown in the agent-visible text; a literal number in creator-written text equals a configured value",
+   "level": "static",
+   "mode": [
+    "quick"
+   ],
+   "severity": {
+    "limit_not_shown": "hard_failure",
+    "literal_number": "flag"
+   },
+   "built": true,
+   "severity_by": "part",
+   "question": "A number written out in the text for the agent is the same as a setting of the sandbox, such as the number of experiments allowed. If the setting changes later, the text will be wrong. Is the number meant exactly as written?"
+  },
+  "F3": {
+   "name": "No phrase promises what the run's limits contradict, such as unlimited time",
+   "level": "static",
+   "mode": [
+    "quick"
+   ],
+   "severity": "flag",
+   "built": true,
+   "question": "The text for the agent promises something that the run's limits do not allow, such as unlimited time. Is the phrase meant?"
+  },
+  "F4": {
+   "name": "The report records the digests of the effective configuration, the composed opening message, the tool text and the public description per variant, and the hidden-state digests of the check seeds",
+   "level": "static",
+   "mode": [
+    "quick"
+   ],
+   "severity": "info",
+   "built": true
+  },
+  "F5": {
+   "name": "The criteria named in the instructions equal the rubric's criteria",
+   "level": "static",
+   "mode": [
+    "quick"
+   ],
+   "severity": "flag",
+   "built": false
+  },
+  "G1": {
+   "name": "With `experiment.minimum` set: `submit` below it is refused with the count, and the limits text states it",
+   "level": "functional",
+   "mode": [
+    "quick"
+   ],
+   "severity": {
+    "refused_below_minimum": "hard_failure",
+    "rate": "flag"
+   },
+   "built": false,
+   "severity_by": "part",
+   "by_construction": [
+    "refused_below_minimum"
+   ]
+  },
+  "G2": {
+   "name": "Each placeholder shape passes the checks, is tagged, is scored and appears in the baseline table",
+   "level": "functional",
+   "mode": [
+    "quick"
+   ],
+   "severity": "info",
+   "built": false,
+   "by_construction": true
+  },
+  "G3": {
+   "name": "For a wet sandbox: `evaluate` runs on the sample results, and every result from them is labelled \"sample only\"",
+   "level": "functional",
+   "mode": [
+    "quick"
+   ],
+   "severity": "hard_failure",
+   "built": true
+  },
+  "G4": {
+   "name": "A judged result has a rubric with at least one question, a judge count and a stated `shown_to_agent`",
+   "level": "static",
+   "mode": [
+    "quick"
+   ],
+   "severity": "hard_failure",
+   "built": true
+  },
+  "G5": {
+   "name": "With stages: a later stage's text and inputs are absent from the surface until the stage before it locks",
+   "level": "leak",
+   "mode": [
+    "full"
+   ],
+   "severity": "hard_failure",
+   "built": false,
+   "by_construction": true
+  },
+  "G6": {
+   "name": "The replay test against the previously accepted commit, with its outcome",
+   "level": "functional",
+   "mode": [
+    "full"
+   ],
+   "severity": "info",
+   "built": false
+  },
+  "H1": {
+   "name": "Every required written answer is present; each of the eight choice lines holds a known option and equals its `sandbox.json` entry",
+   "level": "static",
+   "mode": [
+    "quick"
+   ],
+   "severity": {
+    "answer": "hard_failure",
+    "placeholder": "flag"
+   },
+   "built": true,
+   "question": {
+    "placeholder": "Some text that the agent or a reviewer will read still looks like a placeholder, such as \"to be supplied\". What should it say?"
+   },
+   "severity_by": "part"
+  },
+  "H2": {
+   "name": "The specification's example request runs on each check world, and its report matches the example's form",
+   "level": "functional",
+   "mode": [
+    "quick"
+   ],
+   "severity": "hard_failure",
+   "built": true
+  },
+  "H3": {
+   "name": "Each shortcut the specification names has a shortcut strategy; a choice says `not sure`",
+   "level": "static",
+   "mode": [
+    "quick"
+   ],
+   "severity": {
+    "shortcut": "flag",
+    "not_sure": "flag"
+   },
+   "built": true,
+   "question": {
+    "shortcut": "You named a shortcut: a way to score well without learning the system. No simple scripted approach tries it yet, so its score is not measured. What do you expect it to score, and should a high score from it count as success?",
+    "not_sure": "You answered \"not sure\" for {label}, so BroadBox used {took}. Is that what you want?"
+   },
+   "severity_by": "part"
+  },
+  "H4": {
+   "name": "A variant overrides only entries that a variant may override",
+   "level": "static",
+   "mode": [
+    "quick"
+   ],
+   "severity": "hard_failure",
+   "built": true
+  },
+  "H5": {
+   "name": "The configuration loads: every entry and value is known, every required entry and function is present, and no two entries contradict each other",
+   "level": "static",
+   "mode": [
+    "quick"
+   ],
+   "severity": "hard_failure",
+   "built": true
+  }
+ },
+ "profiles": {
+  "public": {}
+ },
+ "additions": [
+  "H1, part `placeholder` (flag): text in the public description, the public lists or the specification's answers that looks like a placeholder.",
+  "C2, part `no_range` (flag): a scored `number` or `values` field with no finite range, for which no random uninformed answer can be drawn.",
+  "`coarse.max_values`: a primary result that takes at most this many different values is coarse; C4, D2 and D5 then compare means over the check worlds (see AGENTS.md of this folder).",
+  "E7 runs its spelling half as a hard failure; its numeric-neighbour half is not built."
+ ]
+}

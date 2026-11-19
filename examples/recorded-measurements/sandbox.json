@@ -1,0 +1,43 @@
+{
+  "name": "drug-response-replay",
+  "authors": ["A. Scientist", "B. Colleague"],
+  "oracle": {
+    "kind": "replay",
+    "replay": {
+      "table": "private:viability.csv",
+      "key_columns": ["compound", "dose"],
+      "value_columns": ["viability"],
+      "replicate_column": "well",
+      "group_column": "target_class",
+      "descriptions": {"compound": "Compound to measure.", "dose": "Dose in micromolar.", "viability": "Fraction of cells alive, one number per replicate well."}
+    }
+  },
+  "budget": 60,
+  "held_out": {
+    "held_out_compounds": {
+      "mode": "listed", "kind": "new_entity",
+      "cases": {"pick": 10}, "same_case": ["compound"]
+    }
+  },
+  "final_submission": {
+    "fields": {
+      "predictions": {
+        "type": "values",
+        "keys": ["public:held_out_compounds", "public:dose"],
+        "min": 0, "max": 1.5,
+        "description": "Predicted viability (fraction of cells alive) for each held-out compound at each dose."
+      },
+      "claims": {
+        "type": "text", "max_chars": 4000, "role": "reviewed",
+        "description": "Short claims about the patterns you found."
+      }
+    }
+  },
+  "results": [
+    {"name": "potency_rank_correlation", "direction": "higher", "measure": "rank_correlation",
+     "per": "compound",
+     "meaning": "How well the predictions rank the held-out compounds by potency (mean viability over the doses)."},
+    {"name": "mean_abs_error", "direction": "lower", "measure": "mean_abs_error",
+     "meaning": "Average error of the predicted viability over every held-out compound and dose."}
+  ]
+}

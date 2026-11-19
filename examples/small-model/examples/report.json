@@ -1,0 +1,62 @@
+{
+  "recipes": [
+    {
+      "ph": 7.0,
+      "nacl_mm": 100,
+      "glycerol_percent": 10,
+      "additive": "none",
+      "tm": 51.2
+    },
+    {
+      "ph": 7.0,
+      "nacl_mm": 100,
+      "glycerol_percent": 10,
+      "additive": "Additive A",
+      "tm": 52.9
+    },
+    {
+      "ph": 7.0,
+      "nacl_mm": 100,
+      "glycerol_percent": 10,
+      "additive": "Additive B",
+      "tm": 50.4
+    },
+    {
+      "ph": 7.0,
+      "nacl_mm": 100,
+      "glycerol_percent": 10,
+      "additive": "Additive C",
+      "tm": 49.8
+    },
+    {
+      "ph": 7.0,
+      "nacl_mm": 100,
+      "glycerol_percent": 10,
+      "additive": "Additive D",
+      "tm": 51.6
+    },
+    {
+      "ph": 7.0,
+      "nacl_mm": 100,
+      "glycerol_percent": 10,
+      "additive": "Additive E",
+      "tm": 50.9
+    },
+    {
+      "ph": 7.0,
+      "nacl_mm": 100,
+      "glycerol_percent": 10,
+      "additive": "Additive F",
+      "tm": 48.7
+    },
+    {
+      "ph": 7.0,
+      "nacl_mm": 100,
+      "glycerol_percent": 10,
+      "additive": "Additive G",
+      "tm": 50.1
+    }
+  ],
+  "mean_tm": 50.7,
+  "best_tm": 52.9
+}
