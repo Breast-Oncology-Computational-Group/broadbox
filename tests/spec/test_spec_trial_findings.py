@@ -13,9 +13,10 @@ def test_the_full_framing_label_with_its_meaning():
     raw = raw_config(RECORDED)
     raw["framing"] = {"origin": "invented_modelled", "context": "real_names"}
     text = review_sheet(None, sandbox_of(RECORDED, raw)).paragraph
-    assert ("Framing label: no physical meaning; told the real thing, with real names (invented, modelled on a "
-            "real field). No physical meaning means the system is invented, so nothing the agent learns is a fact "
-            "about the real world.") in text
+    assert ("BroadBox's label for this framing (fixed wording): no physical meaning; told the real thing, with "
+            "real names (invented, modelled on a real field). No physical meaning means the system is invented, so "
+            "nothing the agent learns is a fact about the real world, even where its rules are modelled on real "
+            "biology.") in text
 
 
 def test_a_result_over_the_mechanism_is_compared_with_the_hidden_truth():
@@ -42,7 +43,8 @@ def test_a_listed_set_from_a_private_file_says_how_many_what_kind_and_that_the_a
     text = review_sheet(None, sandbox_of(RECORDED, raw), facts=facts).paragraph
     assert ("Held out (cases kept back for scoring, whose true values the agent never sees): 6 cases in the set "
             "held_out_37C, each a new condition of things the agent can otherwise measure, listed by the team in "
-            "private/held_37C.json; the agent is told which cases they are;") in text
+            "private/held_37C.json; the agent is told which they are, and the requests it could make for them are "
+            "refused, at no cost") in text
     assert "a number of cases" not in text
 
 

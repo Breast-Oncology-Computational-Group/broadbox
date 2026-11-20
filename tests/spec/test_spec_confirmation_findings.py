@@ -34,7 +34,7 @@ def test_combinations_without_a_measurement_are_not_called_never_measured():
     facts = ReviewFacts(table=TableSummary(key_counts={"compound": 40, "dose": 8}, combinations_never_measured=3))
     text = review_sheet(None, sandbox_of(RECORDED), facts=facts).paragraph
     assert "3 combinations have no measurement in the table" in text
-    assert "never measured" not in text.split("Not used:")[0]
+    assert "never measured" not in text.split("Options BroadBox has that your sandbox does not use:")[0]
 
 
 def test_a_model_generated_truth_with_the_sandboxs_own_evaluate():

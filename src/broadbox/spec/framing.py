@@ -57,12 +57,16 @@ def framing_label(origin: str | None, context: str | None) -> str | None:
 
 
 SUMMARY_MEANING = {
+    # "It may already know some of it" read as if the agent had seen the scientist's results (rehearsals of
+    # 2026-11-20), and "invented" worried a scientist whose rules follow real kinetics.
     "real_physical_known": "the system is real and the agent is told what it is, so what it learns is about the "
-                           "real world, and it may already know some of it",
+                           "real world, and it may know some of it from published work before it starts. It has "
+                           "never seen data you have not published",
     "real_physical_concealed": "the system is real, but the agent is not told what it is, so it cannot simply "
                                "recall what is known about it",
     "real_pattern": "the pattern is real but is not a physical system",
-    "invented": "the system is invented, so nothing the agent learns is a fact about the real world",
+    "invented": "the system is invented, so nothing the agent learns is a fact about the real world, even where its "
+                "rules are modelled on real biology",
 }
 
 

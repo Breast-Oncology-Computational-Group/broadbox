@@ -31,8 +31,10 @@ def test_a_flag_without_a_note_is_counted_and_the_status_names_it(sandbox):
     assert by_id(result)["E10"]["status"] == "flag" and "note" not in by_id(result)["E10"]
     assert result.report["counts"]["flag"] == 1 and result.report["counts"]["flags_without_note"] == 1
     assert result.report["readiness"]["flags_without_note"] == 1
-    assert result.text.splitlines()[-1] == "Not ready for review: 1 flag without a note."
-    assert "No note yet. Write the scientist's own words in `check_notes`" in " ".join(result.text.split())
+    assert " ".join(result.text.split()).endswith("Not ready for review: 1 flag without a note. "
+                                                  + result.readiness["plain"])
+    assert "No note yet. Write the note the scientist confirmed in `check_notes`" in " ".join(result.text.split())
+    assert "record only what they confirm or correct" in " ".join(result.text.split())
     assert result.exit_code == 0          # a flag never blocks
 
 
@@ -46,7 +48,7 @@ def test_a_note_answers_its_flag_and_check_writes_the_measured_values_once(sandb
     assert result.report["counts"]["flag"] == 1 and result.report["counts"]["flags_without_note"] == 0
     assert result.readiness["status"] == ONCE_FULL
     assert result.readiness["status"] in " ".join(result.text.split())
-    assert "Flags with a note: 1 of 1." in result.text
+    assert "Questions for you (flags): 1, answered." in " ".join(result.text.split())
     assert f"Note: \"{E10_NOTE['note']}\"" in " ".join(result.text.split())
     # `check` wrote `measured`, and nothing else in the file changed.
     written = notes_of(folder)[0]
@@ -64,20 +66,25 @@ def test_a_noted_flag_is_new_again_when_its_measured_values_change(sandbox):
     result = check(folder)
     assert by_id(result)["E10"]["note_state"] == "changed"
     assert result.report["counts"]["flags_without_note"] == 1
-    assert result.text.splitlines()[-1] == "Not ready for review: 1 flag without a note."
+    assert " ".join(result.text.split()).endswith("Not ready for review: 1 flag without a note. "
+                                                  + result.readiness["plain"])
     assert "The measured values changed since this note was written" in " ".join(result.text.split())
     assert notes_of(folder)[0]["measured"]["framing"] == "Concealed physical meaning"   # never rewritten
 
 
-def test_a_note_never_answers_a_hard_failure_or_changes_a_status(sandbox):
+def test_a_note_on_a_hard_failure_is_an_exception_request_and_never_changes_a_status(sandbox):
+    # Since 2026-11-20 a note on a hard failure is an exception request (see test_check_exception_requests.py).
     folder = sandbox("nutrient-effects")
     edit(folder / "SPECIFICATION.md", "Budget: 8", "Budget: 9")
     add_notes(folder, [{"test": "H1", "variant": None, "note": "The budget is meant."}, E10_NOTE])
     result = check(folder)
     assert by_id(result)["H1"]["status"] == "hard_failure" and result.exit_code == 1
-    assert "measured" not in notes_of(folder)[0]
-    assert "The note on H1 matches no flag of this run." in result.text
-    assert result.text.splitlines()[-1] == "Not ready for review: 1 hard failure."
+    assert by_id(result)["H1"]["exception_request"] is True and by_id(result)["H1"]["note_state"] == "answered"
+    assert "measured" in notes_of(folder)[0]
+    assert result.report["unused_notes"] == []
+    assert result.readiness["status"].startswith("Waiting for the core team: 1 hard failure with an exception "
+                                                 "request; 1 flag, with a note;")
+    assert result.readiness["status"] in " ".join(result.text.split())
 
 
 def test_a_note_for_one_variant_answers_that_variant_only(sandbox):

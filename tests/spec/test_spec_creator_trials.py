@@ -70,7 +70,8 @@ def test_a_listed_set_from_a_private_file_gives_its_count_and_its_file():
         held_out_counts={"held_out_sources": 5})).paragraph.split())
     assert ("Held out (cases kept back for scoring, whose true values the agent never sees): 5 cases in the set "
             "held_out_sources, each a whole compound the agent can never measure, listed by the team in "
-            "private/held_out_cases.json; the agent is told which cases they are;") in text
+            "private/held_out_cases.json; the agent is told which they are, and the requests it could make for them "
+            "are refused, at no cost") in text
     # Without a count the words are about the count, never "not measured".
     bare = " ".join(review_sheet(None, sandbox).paragraph.split())
     assert "Held out (cases kept back for scoring, whose true values the agent never sees): cases (how many is not " \
@@ -172,7 +173,7 @@ def test_the_status_without_docker_says_what_the_full_test_is_and_who_runs_it():
     status = ready_status(hard_failures=0, flags=1, full_mode=False)
     assert status == ONCE_FULL == (
         "Ready for review once BroadBox's full test passes on the submitted version: after you submit, BroadBox "
-        "itself runs these checks again inside a sealed copy of the sandbox (`broadbox check --full`).")
+        "itself runs these checks again inside a sealed copy of the sandbox.")
     assert ready_status(hard_failures=0, flags=1, flags_without_note=1, full_mode=False) == (
         "Not ready for review: 1 flag without a note.")
 
@@ -246,27 +247,32 @@ def test_drafted_answers_are_listed_once_for_the_variant_they_belong_to():
                                                        "The system."
 
 
-def test_random_answers_are_shown_with_their_average_and_which_kind_the_sheet_quotes():
-    # Trial 8: the table showed two random rows (0.29 and 0.34), the sheet quoted 0.34 with no word on why, and
-    # "0.00" for a yes-or-no result read as "guessing scores zero".
+def test_random_answers_are_shown_with_their_average_and_the_bar_an_answer_must_beat():
+    # Trial 8: "0.00" for a yes-or-no result read as "guessing scores zero". The rehearsals of 2026-11-20: the bar
+    # "one time in twenty reaches 0.34" needed a second explanation, and the scale came last. Which kind of random
+    # answer the sheet quotes, and why, is in part 3 of `check`'s report, beside the tables.
     from broadbox.spec import MainResultScores
 
-    scores = MainResultScores(
-        uninformed=0.0, uninformed_answer="all zeros", reference_answer=1.0, random_p95=0.34, random_mean=0.03,
-        random_meaning="the true values themselves, shuffled among the cases",
-        random_others=[("each value drawn at random between the lowest and the highest value the answer format "
-                        "allows", 0.29)])
+    scores = MainResultScores(uninformed=0.0, uninformed_answer="all zeros", reference_answer=1.0, random_p95=0.34,
+                              random_mean=0.03)
     text = review_sheet(read_specification(RECORDED), sandbox_of(RECORDED),
                         facts=ReviewFacts(scores=scores)).paragraph
     assert sheet_line(text, "Random answers") == (
-        "Random answers (the true values themselves, shuffled among the cases) score 0.03 on average; they reach "
-        "0.34 one time in twenty. The other kind of random answer, each value drawn at random between the lowest "
-        "and the highest value the answer format allows, reaches 0.29 one time in twenty. The sheet quotes the "
-        "harder of the two to beat, because an answer must beat both to count as better than guessing.")
-    assert sheet_line(text, "How to read these numbers") == (
-        "How to read these numbers: 1.00 is the reference answer's score and 0.00 is the uninformed baseline's; a "
-        "score between them shows how far an answer got from knowing nothing toward the reference answer, and a "
-        "score below 0.00 is worse than that uninformed baseline.")
+        "Random answers: 0.03 on average; one time in twenty they reach 0.34. An answer must beat 0.34 to count as "
+        "better than guessing.")
+    assert sheet_line(text, "Scores on the main result") == (
+        "Scores on the main result, potency rank correlation: 1.00 is the reference answer and 0.00 the best answer "
+        "made with no knowledge; 0.50 is halfway, and below 0.00 is worse than knowing nothing.")
+    lines = [ln.strip() for ln in text.splitlines()]
+    assert lines.index(sheet_line(text, "Scores on the main result")) < lines.index(sheet_line(text, "Random answers"))
+    # A yes-or-no result gives how often random answers are right.
+    yes_no = MainResultScores(uninformed=0.0, reference_answer=1.0, random_p95=0.67, random_mean=0.25, yes_no=True,
+                              random_over_worlds=3, random_how_often="about one time in 6")
+    text = review_sheet(read_specification(RECORDED), sandbox_of(RECORDED),
+                        facts=ReviewFacts(scores=yes_no)).paragraph
+    assert sheet_line(text, "Random answers") == (
+        "Random answers: right 0.25 of the time on average; their average over the 3 check worlds reaches 0.67 about "
+        "one time in 6. An answer must beat 0.67 to count as better than guessing.")
 
 
 def test_results_kept_back_in_a_sandbox_that_draws_its_system_for_each_run_wait_for_the_round_to_end():

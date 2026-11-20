@@ -106,7 +106,7 @@ repository owner; it is not copied here.
    one-shot design) is not applicable. An integrity flag (reliance on anything beyond the allowed experiments
    and public information) is reported apart from the reasoning scores, and neither is ever combined with a
    quantitative result or with the other. This replaces the eight yes/no questions N1 to N8 of contract 10.14.
-   The draft is `review/notebook-rubric.toml`, for Arya to edit.
+   The draft is `review/notebook-rubric.toml`.
 6. **Judged evaluation sits beside the oracle and is built in this version.** People who judge are part of the
    evaluation, never the oracle: in a wet sandbox the lab is the oracle, and a panel may judge a design before
    the lab's results exist. A result with `method: judged` and its rubric file (criteria, answers, number of

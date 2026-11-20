@@ -6,7 +6,7 @@ from broadbox import private_file
 
 CHOICES = ("ph", "nacl_mm", "glycerol_percent", "additive")
 
-# The model is loaded once, when this file is imported (contract 6.2). Its weights are private.
+# The model is loaded once, when this file is imported. Its weights are private.
 _model = np.load(private_file("model.npz"))
 LEVELS = [list(_model[name]) for name in CHOICES]  # the values of each choice the model was trained on
 WEIGHTS, INTERCEPT = _model["weights"], float(_model["intercept"])
@@ -27,7 +27,7 @@ def oracle(request, hidden, context):
     if context.mode == "experiment":
         # An experiment reads each recipe like one well: the prediction plus replicate noise, drawn per recipe,
         # so the k-th reading of a recipe is the same in every run. The final-mode call after the lock reports
-        # the prediction itself, so the published number is never a report the agent saw (contract 10.1).
+        # the prediction itself, so the published number is never a report the agent saw.
         tm = tm + [context.rng(recipe).normal(0, NOISE_SD) for recipe in recipes]
     return {
         "recipes": [{**recipe, "tm": round(float(t), 2)} for recipe, t in zip(recipes, tm)],

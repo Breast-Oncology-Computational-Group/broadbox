@@ -21,7 +21,7 @@ def measured_viability(rows, design):
 def evaluate(hidden, submission, context):
     measured = measured_viability(lab_results(hidden), submission["design"])
     if measured is None:
-        # Never a number for a design the lab did not measure (contract 14.5).
+        # Never a number for a design the lab did not measure.
         return {"measured_viability": not_comparable("not_measured"),
                 "prediction_error": not_comparable("not_measured")}
     return {"measured_viability": measured,

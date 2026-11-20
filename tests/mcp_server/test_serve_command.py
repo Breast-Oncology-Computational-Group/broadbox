@@ -125,12 +125,19 @@ def test_serve_prints_what_a_creator_needs_and_a_whole_session_ends_on_the_lock(
     assert sorted(p.name for p in agent_dir.iterdir()) == ["lab"]
     assert served.line("Opening message:").endswith(str(run_dir / "opening-message.txt"))
     assert "so the agent does not start among your sandbox's files" in text and "Warning" not in text
-    assert "skip this trial and let BroadBox's own runs, which will not let the agent see your files, be the first agent" in text
+    assert "skip the trial; when BroadBox runs agents itself, they will not see your files" in text
+    # The scientist's steps come first, right after the line that names the run (rehearsals of 2026-11-20).
+    steps = served.lines.index("To start the trial (the one step the scientist does by hand):")
+    assert steps == 2 and served.lines[steps + 2] == f"  2. Paste: cd {agent_dir}"
+    assert served.lines[steps + 4].endswith(f"give it the whole text of {run_dir / 'opening-message.txt'} as its "
+                                            "first message.")
+    assert steps < served.lines.index(served.line("Address:"))
     assert "This sandbox has several" not in text and "agent-view" not in text
     assert served.url.startswith("http://127.0.0.1:") and served.url.endswith("/mcp")
     assert served.credential.startswith("bbx_") and len(served.credential) >= 30
     for expected in ("claude mcp add-json lab", "codex -c 'mcp_servers.lab.url=", '"type":"remote"',
-                     "broadbox call --bridge", "opening-message.txt", "is not isolated", "never an official score",
+                     "broadbox call --bridge", "opening-message.txt", "is not walled off", "never an official score",
+                     "one-time password for this run",
                      "The agent gets 6 tools"):
         assert expected in text, expected
     assert "—" not in text
@@ -152,10 +159,15 @@ def test_serve_prints_what_a_creator_needs_and_a_whole_session_ends_on_the_lock(
 
     assert served.finish() == 0
     text = "\n".join(served.lines)
-    for expected in ("The agent locked its final submission.", "Experiments charged: 1.", "Refused calls: 1.",
-                     "  run_experiment: invalid_request, 1 time", "Final answer: locked by the agent",
-                     "  potency_rank_correlation: scored, ", "  mean_abs_error: scored, ", "Reasoning record"):
+    for expected in ("The agent handed in its final answer.", "Experiments used: 1 of 60.",
+                     "Refused requests: 1, none counted against the budget.",
+                     "  run_experiment: invalid_request (the request did not fit the request format), 1 time",
+                     "Final answer: the agent handed it in at ", ", after checking it once.",
+                     "Results (raw scores, not scaled;", "Reasoning record"):
         assert expected in text, expected
+    for name in ("potency rank correlation", "mean abs error"):      # each scored, with its number
+        line = served.line(f"  {name}: ")
+        float(line.split(": ", 1)[1])
     record = json.loads((run_dir / "run.json").read_text())
     assert record["purpose"] == "creator_local" and record["agent_identity_source"] == "self_reported"
     assert record["world"]["entrant_view"] == "creator"
@@ -180,7 +192,7 @@ def test_ctrl_c_ends_the_run_and_collects_the_last_checked_answer(serve):
     served.call("check_submission", answer())
     assert served.stop(signal.SIGINT) == 0
     text = "\n".join(served.lines)
-    assert "You stopped the run." in text and "Experiments charged: 0." in text
+    assert "You stopped the run." in text and "Experiments used: 0 of 60." in text
     assert "The last answer the agent checked was collected at the end of the run." in text
     record = json.loads((served.run_dir / "run.json").read_text())
     assert record["outcome"]["end"]["reason"] == "cancelled"
@@ -193,7 +205,7 @@ def test_the_run_ends_by_itself_when_its_time_limit_passes(serve):
     assert served.finish(timeout=60) == 0
     text = "\n".join(served.lines)
     assert "The time limit passed." in text and "Final answer: none." in text
-    assert "  potency_rank_correlation: missing" in text
+    assert "  potency rank correlation: no score (missing" in text
     record = json.loads((served.run_dir / "run.json").read_text())
     assert record["outcome"]["end"]["reason"] == "time_limit"
 
@@ -223,7 +235,7 @@ def test_an_interrupted_run_is_listed_and_served_again_with_its_experiments(serv
     code, content, _ = again.call("status", {})
     assert code == 0 and content["budget"]["experiments_run"] == 1 and content["notebook_entries"] == 1
     assert again.stop() == 0
-    assert "Experiments charged: 1." in "\n".join(again.lines)
+    assert "Experiments used: 1 of 60." in "\n".join(again.lines)
     ended = subprocess.run([str(BROADBOX), "serve", "--resume", str(run_dir)], capture_output=True, text=True,
                            timeout=60)
     assert ended.returncode == 1 and "already ended" in ended.stdout

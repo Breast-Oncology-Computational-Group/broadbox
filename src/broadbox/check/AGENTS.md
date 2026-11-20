@@ -14,11 +14,11 @@ with no knowledge of the system does not. Its report opens with the review sheet
 
 | Command | What it does | Exit status |
 |---|---|---|
-| `broadbox check [folder]` | Quick mode: imports the creator's functions and runs the real box server in this process, on the public check seeds, for every task and variant | 0 no hard failure and no error; 1 a hard failure; 2 an `error` and no hard failure (13.1 rule 8) |
+| `broadbox check [folder]` | Quick mode: imports the creator's functions and runs the real box server in this process, on the public check seeds, for every task and variant | 0 no hard failure and no error; 1 a hard failure, also one with an exception request (below); 2 an `error` and no hard failure (13.1 rule 8) |
 | `broadbox check --full [folder]` | Full mode through the sandbox's image. Without Docker it prints one sentence and tests nothing | 3 when Docker is not available |
 | `broadbox check --full --backend worker [folder]` | For maintainers: full mode's test set through the runtime's `worker` backend. Labelled "worker process, no container" | as quick mode |
 | `--json`, `--no-write` | Print the JSON report; write nothing into the folder | |
-| `broadbox pack [folder] [--out DIR]` | Runs `check` (full with Docker, else quick, and says which), stops with the report on a hard failure, writes the two archives, prints digests, the ready status and the lines for the form | 1 when not packed |
+| `broadbox pack [folder] [--out DIR]` | Runs `check` (full with Docker, else quick, and says which), stops with the report on a hard failure that has no exception request, writes the two archives, prints digests, the ready status and the lines for the form | 1 when not packed; 0 when packed, also with exception requests; 2 when packed beside an `error` |
 
 ## Files
 
@@ -33,7 +33,7 @@ with no knowledge of the system does not. Its report opens with the review sheet
 | `semantic.py` | The baseline tables, C1 to C5, C8 to C12, D2 to D7, the two gates, human-designed baselines |
 | `uninformed.py`, `generate.py`, `scoring.py` | Uninformed answers per field type; values from a JSON Schema; scoring, the floor, "above uninformed", the scaled score |
 | `leak.py` | The agent-visible surface, E1, E3, E10 (words), E15 |
-| `drafts.py`, `jsonedit.py`, `notes.py` | What `check` writes: drafts, and the `measured` values of notes |
+| `drafts.py`, `jsonedit.py`, `notes.py` | What `check` writes: drafts, and the `measured` values of notes. `notes.attach` attaches notes to flags and, as exception requests, to hard failures |
 | `sheet.py`, `report.py` | The facts of the review sheet; the JSON report and the readable report |
 | `../pack.py`, `../commands/check.py`, `../commands/pack.py` | The archives; the two commands |
 
@@ -50,8 +50,8 @@ with no knowledge of the system does not. Its report opens with the review sheet
 3. Sandbox-level tests (G4, H1, H3), then the instruction drafts, then for each variant: the static tests, the
    functional tests, the strategies (D1), the semantic tests, the held-out tests, the crash paths, the surface
    and the leak tests.
-4. Attach `check_notes`, write `measured`, give every test of the policy a status (`_fill`), build the review
-   sheets and the two reports.
+4. Attach `check_notes` to flags and hard failures, write `measured`, give every test of the policy a status
+   (`_fill`), build the review sheets and the two reports.
 
 Each group of tests runs inside `_guard`. An exception there is `check`'s own failure: the tests of the group
 end as `error`, the traceback goes to `.broadbox/check-faults.log`, and the report says it is BroadBox's problem.
@@ -85,7 +85,7 @@ end as `error`, the traceback goes to `.broadbox/check-faults.log`, and the repo
 | `experiment.report_schema` (5.4: "`check` drafts it from the example report ... and writes it into the file") | `sandbox.json`, one member added to the top-level `experiment` object by `jsonedit.insert_member`; the rest of the file keeps its text | The entry is absent for every variant that needs it, and the example report gives one form for all | Changes an entry that exists. With variants that need different formats nothing is written, and a sentence says so |
 | The instruction file (5.4, 12.4, 15.3 step 3, 15.4 rule 9) | The path of each variant's `instructions` entry, from `text.default_instructions` | The file is absent and every variant that names it gets the same text; or the file still is `check`'s own draft and the specification now gives another text | Touches a file a creator wrote or changed. Variants that share an absent file and need different text get drafts in `.broadbox/drafts/instructions-<variant>.md` |
 | The example final submission (an addition, below) | `examples/submission.json`; `examples/<variant>/submission.json` for each variant when their answers have other keys | The file is absent, and placeholder values pass the box server's submission checks on every check world | Touches a file a creator wrote or changed. A type it cannot fill in (`json`, `table`, `file`, `program`) leaves the file absent, and a note and B1 say why |
-| `measured` of a note (13.8) | `sandbox.json`, one member added to the note | The first time the note stands beside its flag | Rewrites `measured` |
+| `measured` of a note (13.8) | `sandbox.json`, one member added to the note | The first time the note stands beside its flag or hard failure | Rewrites `measured` |
 | What the agent will read (an addition, below) | `.broadbox/agent-view/<variant>/opening-message.txt` and `describe.txt`, every section in full | Every run that writes | Leaves a runner's value as a raw variable: each is `[set by the runner: <name>]`. Shortens a section |
 
 `.broadbox/drafts.json` holds the digest of each instruction file and each example final submission as `check`
@@ -102,14 +102,16 @@ changes the file it is the creator's and is never rewritten.
 
 ## Statuses, counts and the ready status
 
-- Statuses are 13.2's, plus `not_run` for a test this version does not build (an addition). It is listed under
-  its own heading, "Not run in this version of BroadBox", and never counted as a pass.
+- Statuses are 13.2's, plus `not_run` for a test this version does not build (an addition). Under its own
+  heading, "Not run in this version of BroadBox", one line gives their number and ids, says they never count as
+  a pass, and points at `not_run_in_this_version` in the JSON report for their names.
 - **The unit of every count is a test.** A test's status is the worst status among its findings over every
   variant, so the counts sum to the number of tests in the policy file (77), as in 13.8's worked example. `readiness.flags` is the number of tests whose
   status is `flag`; such a test is answered when every one of its flag findings has an answered note.
 - A note matches a flag by `test` and by `variant` (`null` covers every variant). A noted flag whose measured
   values moved by more than 2% of their size (`notes.TOLERANCE`) is "changed": it is printed with its old note,
-  counts as without a note, and the report says to ask again and delete the note's `measured`.
+  counts as without a note, and the report says to ask again and delete the note's `measured`. A note on a hard
+  failure is an exception request (next section).
 - A flag's `measured` holds only values that are the same in quick and in full mode: the numbers of the first
   check world that shows the flag, and no count that grows with the number of check worlds. A note written
   after a quick run must still answer the flag in BroadBox's full run, which builds 5 worlds.
@@ -117,12 +119,16 @@ changes the file it is the creator's and is never rewritten.
 - `readiness.full_mode` is true only for a run with Docker. A worker-backend run prints the status of a run
   without Docker (`spec.ready.ONCE_FULL`) like quick mode: "Ready for review once BroadBox's full test passes on
   the submitted version: after you submit, BroadBox itself runs these checks again inside a sealed copy of the
-  sandbox (`broadbox check --full`)."
+  sandbox."
 - That is the contract's sentence plus one clause on what the full test is and who runs it (creator trials of
-  2026-11-20; `spec/AGENTS.md` item 21). One sentence follows it (`report.PLAIN_ONCE_FULL`,
-  `readiness.plain`): the quick check found nothing that blocks submission, and the full test needs nothing
-  more from the team. The line is longer than the report's width, so the readable report wraps it; compare
-  flattened text in tests.
+  2026-11-20; `spec/AGENTS.md` item 21). It names no command: the assistant reads it out.
+- **Every status is followed by one "In plain words" line** (`spec.ready.plain_status`, `readiness.plain`, never
+  None), which `check` and `pack` both print under it, and the assistant relays (rehearsals of 2026-11-20; see
+  "Plain words" below). Above the status, one counts line in words a scientist knows (`report.counts_line`,
+  printed by `check` and `pack`): "Problems that block submission (hard failures): 0. Questions for you (flags):
+  2, both answered. Lines you answered "not sure", left at BroadBox's standard setting: 0." The status keeps
+  15.7's counts and wording. These lines are longer than the report's width, so the readable report wraps them;
+  compare flattened text in tests.
 - **With any `error` the status never says ready.** `broadbox.spec.ready_status` knows no errors, so
   `report.build_report` rewrites its line: "Not ready for review: ...; 1 test failed inside BroadBox itself
   (A5). That is BroadBox's to fix, and nothing in the sandbox causes it. Send `.broadbox/check-report.json` to
@@ -135,6 +141,63 @@ changes the file it is the creator's and is never rewritten.
   part 4.
 - A sentence names its check world in brackets, "(seed 2)". The one fixed world's label is `fixed`, which in
   brackets read as "already fixed"; `outcome.name_world` leaves it out of every message and reason.
+
+## Exception requests on hard failures (decision of 2026-11-20)
+
+`check` is code that reasons over nothing, so at the hackathon it may fail a sound sandbox that is outside what
+it foresaw. Losing a submission costs more than collecting one the core team then rejects. So every hard failure
+may carry an exception request, and two hard failures became flags. Contract 13.7 and 15.8 ("stops on a hard
+failure") say otherwise; this section wins. Tests: `tests/check/test_check_exception_requests.py`,
+`test_ready_status_with_exception_requests` in `tests/spec/test_spec_statement_review.py`, and the exception
+tests at the end of `tests/pack/test_pack_archives.py`.
+
+- **What a request is.** A note in `check_notes` whose `test` (and `variant`) matches a hard failure: the
+  scientist and their assistant hold that `check` is wrong for this sandbox, or met a case it did not foresee.
+  `notes.attach` attaches it as it attaches a note to a flag (`Finding.note`, `note_state`). One note covers every
+  hard failure and flag of its test in its variant. A note with no words is the reader's own H5 failure, so it
+  never reaches `attach`. Notes on reviewer questions (`V` plus digits) stay skipped. A note matching no flag
+  and no hard failure is listed as unused: "The note on A3 matches no flag or hard failure of this run."
+- **Its `measured` is the failure's part and place**, `{"part": ..., "where": ...}` with line numbers taken out
+  (`notes._measured`), never the hard failure's measured values: many are counts that grow with the number of
+  check worlds (A3's `worlds`, H2's `worlds_with_another_form`, C3's `answers_better`) or timings (A11's
+  `slowest_s`), and a request confirmed after a quick run must still hold when `pack` runs full mode with
+  Docker. A request whose hard failures move to another place or part, or gain or lose one, is "changed": it is
+  printed with its note and "This hard failure changed since the request was written, so the request counts as
+  none", and it counts as no request until the note's `measured` is deleted and `check` writes it again. Where a
+  note covers several findings with the same variant and part (H1 often has several), each keeps its own value,
+  in report order.
+- **`sandbox.json` that does not load holds no request** (`run.config_broken`, or no `sandbox.json`): its
+  `check_notes` are not read. Part 1 then says so (`report.NOT_LOADED_LEAD`) and prints no request lines.
+- **Part 1** is headed "1. Hard failures: fix each one, or ask the core team for an exception"
+  (`report.PART_1`). With a hard failure it opens with `report.HARD_FAILURES_LEAD`: fix it if you can; if
+  `check` is wrong for this sandbox or did not foresee it, draft a note that says why, show it to the scientist,
+  record it only once they confirm it (with the JSON form); the core team then decides, before it reviews the
+  sandbox. Under each hard failure: `Exception requested: "<note>"`, the changed sentence, or "No exception
+  requested." (with the JSON form when the request must name one variant).
+- **Counts.** `counts.hard_failures_with_request`, `counts.hard_failures_without_request`, and the same two in
+  `readiness`. The unit is a test: a test whose status is `hard_failure` has a request when every one of its
+  hard-failure findings, and every flag finding it also raised, has a note that still holds. Each hard-failure
+  finding in the JSON carries `exception_request` (true or false). The counts line says "Problems that block
+  submission (hard failures): 2, 1 with a request for an exception."
+- **The ready status** (`spec.ready_status(..., hard_failures_without_request=...)`). A hard failure without a
+  request keeps "Not ready for review": "1 hard failure" while none has a request, "1 hard failure without an
+  exception request" once some do. When every hard failure has a request and nothing else is missing, the status
+  is `spec.ready.WAITING` plus the usual counts, in quick and in full mode: "Waiting for the core team: 1 hard
+  failure with an exception request; 1 flag, with a note; 0 defaults taken without a decision." Its plain line
+  (`spec.ready.plain_status`, `readiness.plain`) says the problem would normally block submission, that it has
+  the scientist's request for an exception, that they can submit and the core team decides first; in a run
+  without Docker it adds that BroadBox also repeats the checks after submission. An `error` still turns the
+  status into "Not ready for review".
+- **Exit status.** `check` exits with 1 whenever a hard failure exists, requested or not: only the core team can
+  accept a request. `pack` refuses only while a hard failure has no request ("Not packed: 1 hard failure. Fix
+  what part 1 lists. Where `check` is wrong for this sandbox or did not foresee its case, record an exception
+  request as part 1 says, once the scientist has confirmed it. Then run `broadbox pack` again."). With requests
+  on all of them it writes the archives and exits with 0 (2 beside an `error`), since its 1 means "not packed".
+  `pack`'s own refusals (a link or a copy of a private file, `pack.collect`) have no exception.
+- **E16 and B8 part `consent_field` are flags** (policy `additions`). Whether the agent gets web access is the
+  sandbox designer's decision, so E16 asks whether the agent may look results up. B8 matches field names by
+  words such as `release`, so `drug_release` matched; its fix now says to keep a field that means something else
+  and record that in the note, and its question asks whether the part means something else.
 
 ## Tests built in this version (59 of 77)
 
@@ -177,7 +240,8 @@ sandbox with a listed set.
    adds that the pick follows the sandbox's `name`, so the list changed when the name changed.
 5. **The status `not_run`**, and the JSON fields `backend`, `not_run_in_this_version`, `written_by_check`,
    `notices`, `unused_notes`, `seconds`, and per test `name`, `level`, `where`, `question`, `note_state`,
-   `findings`.
+   `findings`; per hard failure `exception_request`; `counts` and `readiness` `hard_failures_with_request` and
+   `hard_failures_without_request` (exception requests, above).
 6. **Policy keys** beside 13.3's: `sampling.minimum_draws`, `generated_requests`, `draw_seconds`; thresholds
    `scan.min_plain_number_run`, `answer.typed_limit_bytes`, `tool.max_description_chars`,
    `request.max_schema_bytes`, `report.inline_limit_chars`, `coarse.max_values`; per test `built`, `question`
@@ -209,6 +273,29 @@ sandbox with a listed set.
     for a coarse result, `baselines.<result>.pooled`; since 2026-11-20 `facts.builtin_not_played`, a random
     family's `mean`, and the pooled entry's `chance_at_p95`, `chance_all_right`, `random_mean`, `yes_no` and
     `needed`.
+11. **E3, parts `in_code` and `example_values` (flags, 2026-11-20).** Both can match by chance, so both ask and
+    never block. Tests: `tests/check/test_check_e3_code_and_examples.py`.
+    - **`in_code`.** `leak._public_files` reads the Python files outside `private/` and `local/` too (public
+      code: `sandbox.py`, `public.py`, `prepare_table.py`, `strategies/`, which counts as visible to the agent)
+      and marks them `code`. In code E3 looks for runs of numbers of every class, text values of the reference
+      answer and the held-out truths, and sentences of private text files. A finding there is part `in_code`
+      with the file, line and source, never `never_shown` or `bought`. Text values of the rest of the hidden
+      state and of private data files are not looked for in code, as in prose: code names the categories the
+      data holds in order to read or filter it (`wet-design`'s comment quotes a combination that is a cell of
+      its sample results; the yeast trial's `prepare_table.py` drops rows whose notes say "blank control"). A
+      public `.py` that is a link to, or a whole copy of, a private file stays a hard failure (`_private_copies`,
+      part `never_shown`). A single constant (a noise level, a range) is no run and is not looked for.
+    - **`example_values`** (`leak.example_values`). In a sandbox with one fixed hidden system, each number of the
+      example report and of the report cell of the specification's Example line is compared, at E3's
+      significant digits, with the real report of the example request: `oracle`'s on the fixed world in the
+      mode H2 calls it; also in final mode where the evaluation is the oracle's report on a request (a model may
+      report there without the run's noise); and, for a recorded table, every replicate row of the condition
+      (`repeats: fresh` reads one at a time). Numbers of the request (and of the Example line's request cell),
+      of the public description and of the declared public lists (`declared_public`), and 0 and 1, are left
+      out. The finding says how many numbers match and where, never which. A file (or the Example line) that
+      another E3 finding of the variant already names is left out. Skipped with `instances`: an example cannot
+      show a hidden system drawn per run. An in-run reading of a noisy oracle is a draw of `check`'s own world,
+      so a noisy reading copied from another run is not found; a number the oracle reports without noise is.
 
 ## Found by an adversarial review (2026-11-18), and what answers each
 
@@ -299,11 +386,15 @@ are kept as fixtures in `tests/check/fixtures/`; the tests are in `tests/check/t
 `pack` asks "who permitted sharing the data with BroadBox" where the private upload holds a file other than
 `HIDDEN.md` and `variants.json` (measurements, a model, a reference answer), and it ends with one sentence on
 what to do with the archives (`commands.pack.what_to_do`), which follows the ready status. Not ready: do not
-upload these archives, resolve what the status names (for each flag without a note, ask the scientist its
-question, then change the sandbox or write the answer as its note; for a test that failed inside BroadBox, send
-the report to BroadBox), then run `pack` again. Ready, or ready once the full test passes, with a private
-archive: upload only once the scientist has said yes to sharing it. With no private archive: upload. The
-submission form's link is not decided; the sentence points at `SETUP.md`.
+upload these archives, resolve what the status names (for each flag without a note, draft a note, show it to the
+scientist, then change the sandbox or record the note they confirmed; for a test that failed inside BroadBox,
+send the report to BroadBox), then run `pack` again, and upload only when its status starts with "Ready for
+review" or "Waiting for the core team". Ready, or ready once the full test passes, with a private archive: upload
+only once the scientist has said yes to sharing it. With no private archive: upload. Waiting for the core team:
+the same, "as usual", then "The core team decides on the exception request before it reviews the sandbox." Every
+upload sentence starts "nothing has been sent", names the block "Lines to paste into the form", and ends "The
+form does not exist yet; its link will be in `SETUP.md`.": `SETUP.md` holds only a placeholder, so it used to
+say falsely that `SETUP.md` says where the form is.
 
 ## Found by two confirmation trials (2026-11-19)
 
@@ -397,7 +488,8 @@ A yeast growth table with two answer tables and a key to real names that had to 
      yes-or-no result although some random answers are right, so each table's header gives "random answers
      average ..." and each random row its average (`scoring.Family.stats` has `mean`).
    - Where a main result has two kinds of random answer, its row that the review sheet quotes (the 95th
-     percentile harder to beat) says so, and the sheet names the other kind and why the harder one is quoted.
+     percentile harder to beat) says so, and "How to read the tables" says why the harder one is quoted. The
+     sheet itself gives only the average and the bar (rehearsals of 2026-11-20).
    - **"One time in twenty" was wrong for a coarse result.** On 3 check worlds with one random answer in four
      right, the 95th percentile of a random answer's average is 2 of 3, which happens about one time in 6, and
      3 of 3 about one time in 64. `Pooled` keeps each kind's exact distribution (`dists`) and the JSON pooled
@@ -413,6 +505,40 @@ A yeast growth table with two answer tables and a key to real names that had to 
      with `instances` the key is the submission round's (contract 9.7, `per_world_set`), so it says the results
      are shown once that round ends; the review sheet says the same (`ReviewFacts.held_per_round`).
    - The ties paragraph of the final-evaluation statement is one plain sentence (`spec/AGENTS.md` item 22).
+
+## Plain words, from six rehearsals with simulated scientists (2026-11-20)
+
+The assistant relays what `check` and `pack` print, often word for word. These were the words that confused.
+Tests: the strings are pinned in `tests/check/test_check_report.py`, `test_check_usability_trials.py`,
+`test_check_exception_requests.py`, `tests/pack/test_pack_archives.py` and `tests/spec/`.
+
+- **The status and its plain line**: see "Statuses, counts and the ready status". `plain_status` gives one
+  sentence per thing still missing (problems that block, questions without a confirmed answer, a test that
+  broke inside BroadBox), then "Do not submit yet."; for a status that lets the sandbox go, what it means and,
+  without Docker, that BroadBox repeats the checks after submission.
+- **Part 2** is headed "2. Flags: questions for the scientist, whose confirmed answers go to the core team"
+  (`report.PART_2`) and opens with `report.FLAGS_LEAD`: a flag needs an answer and never a fix; once it has a
+  note the scientist confirmed, it does not block. Each flag entry starts with "Ask the scientist", before
+  "Where", "Found" and "What to do"; the test's id and formal name stay as the block's first line. The old lead,
+  "A flag never blocks submission", sat beside "Not ready for review: 1 flag without a note".
+- **The review sheet's heading** is `report.SHEET_HEADING`: "Your sandbox as BroadBox understood it (the review
+  sheet). If it describes your sandbox, say "yes, this is my sandbox"; if not, say what is wrong." The
+  statement's heading is `spec.review.STATEMENT_HEADING`, with an "In short" line under it
+  (`spec/AGENTS.md` item 24).
+- **Part 3**: the replicates row is "your replicates against each other", remark "about the best any answer can
+  expect" (C11's line says the same); a placeholder row's remark is "BroadBox labels it a placeholder" (it was
+  "tagged"); D4's reach line names BroadBox's standard target for a sensible program (0.90) and says it is only
+  information.
+- **The policy's questions** for A5, A13, C5, D2, D3, D5 and E3 (`bought`): "versions" meant both check worlds
+  and variants, so C5 and D3 say "BroadBox draws several hidden systems the way a run draws one"; D2, D3 and D5
+  say "a short program that plays your sandbox sensibly" where they said "scripted approach" or "your reference
+  strategy". D4, D6 and H3 keep "simple scripted approach".
+- **`check --full` without Docker** (`commands.check.NO_DOCKER`) and `pack`'s quick-mode line both say the quick
+  test is enough to submit and BroadBox runs the full test itself.
+- **`pack`**: the counts line, the status and its plain line, as at the end of `check`'s report. The plain line
+  is no longer among the lines for the form, which hold the status alone. The form's heading says what the lines
+  are (each archive's name and digest, a fingerprint that shows the file arrived unchanged); the scientist adds
+  "any AI company whose models should not run this sandbox" (it was "any model provider the team declines").
 
 ## Where the contract is silent or contradicts itself
 
@@ -452,7 +578,7 @@ A yeast growth table with two answer tables and a key to real names that had to 
     on, and reports a public path that is a link to, or a copy of, a private file. In public prose files (`.md`,
     `.txt`) it looks only for runs of numbers and for text values of the reference answer and the held-out
     truths: a specification may use the same word or sentence as `private/HIDDEN.md` without giving anything
-    away.
+    away. Python files are public code, read as addition 11 says (part `in_code`).
 12. **E3's run of numbers.** "A run of 4 or more numbers compared at 4 significant digits" matches four zeros
     anywhere. A run of four counts only with three different values of which two are not small whole numbers;
     a run of small whole numbers counts at 8 (`scan.min_plain_number_run`), or when it is the whole of a shorter
@@ -469,7 +595,8 @@ A yeast growth table with two answer tables and a key to real names that had to 
 15. **C7's creator part.** An exception from `evaluate` on an absent scored field passes: C7 fails only when a
     number comes back. It is skipped where the kit or the oracle's report is the evaluation.
 16. **Exit status 3** for `check --full` without Docker: 13.1 rule 8 covers test outcomes only.
-17. **`pack` and an `error`.** 15.8 stops on a hard failure. With an `error` and no hard failure the archives
+17. **`pack` and an `error`.** 15.8 stops on a hard failure (since 2026-11-20, only on one without an exception
+    request; see "Exception requests on hard failures"). With an `error` and no hard failure the archives
     are written, the status says not ready, and the closing line says to send the report to BroadBox and not
     to upload yet (it said to send the report with the archives until 2026-11-20).
 18. **A coarse result.** 13.5: the percentile test "reads the same on a coarse result as on a fine one". It

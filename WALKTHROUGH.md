@@ -1,15 +1,15 @@
 # What building a sandbox looks like
 
 In a science sandbox, an AI agent runs a limited number of experiments on a hidden system, and its final answer
-is scored against a truth it never sees. The one-pager (`GUIDE.md`) says how you build one, and this page shows
+is evaluated using known rules, withheld evidence, or new experiments, none of which it sees. The one-pager (`GUIDE.md`) says how you build one, and this page shows
 one session.
 
 The session was a rehearsal of this starter. An AI played the scientist, a yeast physiologist with an
 unpublished growth screen, and her data were invented for the rehearsal. The excerpts quote that session
 exactly, and a "…" marks each cut.
 
-The **specification** is the file of the scientist's answers. It counts as public, so it is written as if the
-agent could read it.
+The **specification** is the short file that holds the scientist's answers, in her words. It counts as public,
+so it is written as if the agent could read it.
 
 ## The first question
 
@@ -29,7 +29,7 @@ table. …
 ## What is sensitive
 
 The assistant copies the data file into the sandbox's hidden folder, which the agent never sees. It asks before
-it reads any values.
+it reads any values, because what it reads goes to the company that runs its model.
 
 **Assistant:** … So far I have read only the column names … Before I read any values: what in the file is
 sensitive? … Anything I read goes to the company that runs my model, so I ask first.
@@ -55,13 +55,14 @@ salt level. …
 **Assistant:** … BroadBox's word for those carbon sources is "held out": kept back for scoring, so the agent
 never sees their results, and its answer is compared with them. …
 
-The assistant warns that if whole carbon sources are held out, their class average may be the best answer anyone
-could give. The scientist chooses a middle option: the agent may measure each held-out source at 3 settings.
+The assistant warns that if whole carbon sources are held out and the agent knows only each one's class, the
+class average may be the best answer anyone could give, and no experiment could beat it. The scientist chooses
+a middle option: the agent may measure each held-out source at 3 settings, and its other settings are kept back.
 
 ## Scores before you commit
 
-Before anything is fixed, the assistant builds a draft and runs the checks, BroadBox's automatic tests. They
-score three kinds of answer side by side.
+Before anything is fixed, the assistant builds a draft and runs the checks, BroadBox's automatic tests, which
+use no AI. They score three kinds of answer side by side, on one scale.
 
 **Assistant:** … The "scaled" column puts 1.00 at the true answer and 0.00 at the best an answer made with no
 knowledge gets. … the true answer: 1.00 … the class average at each setting (BroadBox's built-in sensible
@@ -70,15 +71,17 @@ approach, using 24 experiments): 0.84 … your lazy answer, one average for ever
 **Scientist:** An 0.84 for the class average is too easy. I wanted this hard but fair, and a ranking that mostly
 follows class doesn't test whether the AI learned Y7's own behaviour. …
 
-With only sugars held out, the class average falls to 0.00. A short program the assistant writes, with no AI
-model, scores 0.98, and it still scores 0.98 at the final budget of 16 experiments. She later added a smaller
-held-out set of two non-fermentable sources, so the assistant wrote the scoring code; a sandbox with one table
-of answers needs none.
+With only sugars held out, the class average falls to 0.00, the score of an answer made with no knowledge. A
+short program the assistant writes, with no AI model, plays the sandbox sensibly and scores 0.98, still 0.98 at
+the final budget of 16 experiments. She later held out a second, smaller set, from two non-fermentable
+sources. BroadBox's built-in scoring handles one set of held-out cases, so the assistant wrote scoring code for
+the two; a sandbox with one set needs none.
 
 ## Catching a give-away
 
-The assistant checks each public line for give-aways, such as the strain code "Y7" in her question and "like
-glycerol" in another line. Then she drafts the line on why the experiments are informative.
+The assistant checks each public line for give-aways, words that hand the agent a real name or a hint she did
+not choose, such as the strain code "Y7" in her question and "like glycerol" in another line. Then she drafts
+the line on why the experiments are informative.
 
 **Scientist:** Carbon sources in the same class tend to behave similarly, though not every source follows its
 class. …
@@ -95,7 +98,8 @@ temperature matters. The assistant says so, and the scientist accepts it.
 ## The review sheet
 
 The report from the checks opens with the review sheet, the sandbox as BroadBox understood it in plain words,
-and the assistant takes the scientist through it. Below is part of the sheet for the finished sandbox.
+and the assistant takes the scientist through it, explaining any term she has not met. Below is part of the
+sheet for the finished sandbox.
 
 ```
 What BroadBox understood (the review sheet: the scientist reads it and confirms "yes, this is my sandbox")
@@ -117,23 +121,28 @@ What BroadBox understood (the review sheet: the scientist reads it and confirms 
 
 ## Checking and packing
 
-`check` runs the automatic tests and prints a status, in which hard failures block submission and flags are
-questions for the scientist. `pack` runs them again and writes the two files to submit, each an archive (one
-compressed file that holds many).
+In a sandbox built now, after that yes, a second AI that did not build the sandbox reads it over and lists
+problems, which the assistant fixes or brings to the scientist; this rehearsal came before that step existed.
+`check`, the automatic tests, ends with a status line. It counts hard failures, which block submission unless
+the scientist confirms a request for an exception, and
+flags, which are questions for the scientist and need her confirmed answer. `pack` runs the tests again and
+writes the two files to submit, each an archive (one compressed file that holds many).
 
 **Assistant:** I've packaged your sandbox. The package step reran the test and printed: "77 tests: 47 passed, 0
 hard failures, 0 flags ... Ready for review once BroadBox's full test passes on the submitted version". It wrote
 two files in your sandbox folder, a public archive and a private archive, … Do not upload yet: you haven't said
 yes to sending the hidden files, and who at BroadBox can read them is not written down yet. …
 
-The full test means BroadBox runs the same checks again, in a sealed copy, after you submit. `pack` prints the
-same rule under the heading "Before you upload". The starter does not yet say who at BroadBox reads a private
-archive, how long it is kept, or how to have it deleted. The submission form does not exist yet.
+The full test is the same checks, which BroadBox runs again itself on what you submit, in a sealed copy of the
+sandbox; it needs nothing from you. Under the heading "Before you upload", `pack` also says that nothing is
+uploaded until the scientist says yes to sending the hidden files. The starter does not yet say who at BroadBox
+reads a private archive, how long it is kept, or how to have it deleted. The submission form does not exist
+yet.
 
 ## What you end up with
 
 The sandbox's folder, `sandboxes/yeast-growth/`, holds the files below. A sandbox built now also has `local/`,
-for what never leaves the scientist's computer.
+for what never leaves the scientist's computer, and `reviewer-answers.json`, the second AI's answers.
 
 - `SPECIFICATION.md`: the scientist's file, her answers in plain words.
 - `instructions.md`: the task text the agent reads first, approved by the scientist.

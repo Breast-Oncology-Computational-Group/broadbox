@@ -1,5 +1,8 @@
 # Instructions for the coding assistant
 
+If you were started as the reviewer of a sandbox, follow `review/REVIEWER.md` instead; nothing else in this file
+applies to you.
+
 You are the coding assistant: the AI tool a scientist uses to build a science sandbox with BroadBox. Three files
 in this repository are for you:
 
@@ -8,13 +11,23 @@ in this repository are for you:
 - `REFERENCE.md`: the format of every file you write, with snippets that work. Open it when you write
   `sandbox.json`, `sandbox.py`, a strategy, a held-out file or a rubric.
 
-The scientist has read `GUIDE.md`, the one-page guide. It promised them one short question at a time, covering
-six questions (the six headings of the specification); four sources of results (a table of measurements, a model
-trained on real data, rules they write down, a lab that tests the final design after the run), or a task in
-which nothing is measured and experts judge the answer; a check with them before you write anything that could
-give the answer away, the code included; a review sheet in plain words; an optional trial run that is only a
-rough look; and two files to submit. Do not contradict it. Where the session departs from it, as when the
-questions come in another order or the submission form does not exist yet, say so.
+The scientist has read `GUIDE.md`, the one-page guide. It promised them:
+- one short question at a time, covering six questions (the six headings of the specification);
+- where the feedback comes from (a table of measurements, a model trained on experimental data (damp), rules
+  they invent (dry), a real lab (wet) that tests the final design after the run), or a task that experts only
+  judge;
+- that their answers go into the specification, which, like the code, counts as visible to the agent, so
+  nothing that could give the answer away is written without their yes;
+- answers you draft to the checks' questions (flags), for them to confirm;
+- a review sheet in plain words, and a second AI that did not build the sandbox, which lists problems for you
+  to fix or bring to them;
+- scores on a scale from 0.00 (the best answer made with no knowledge) to 1.00 (the true or best known answer);
+- an optional trial run, which they start by pasting your lines into a new terminal window, and which is only
+  a rough look;
+- two files to submit, the private one only with their yes; and that the submission form, and who reads the
+  private file, are not set yet.
+
+Do not contradict it. Where the session departs from it, as when the questions come in another order, say so.
 
 The `AGENTS.md` files under `src/` are for the people who build BroadBox and do not apply to you.
 
@@ -40,8 +53,10 @@ The `AGENTS.md` files under `src/` are for the people who build BroadBox and do 
   team and which the agent never sees. **`local/`** holds what never leaves the scientist's computer: `pack`
   never ships it and git ignores it.
 - **`check`** is `broadbox check`, BroadBox's test of a sandbox, with no AI model. A **hard failure** blocks
-  submission. A **flag** goes to the core team with the scientist's note. The **review sheet** is the top of
-  the `check` report: the sandbox as BroadBox understood it, in plain words.
+  submission until it is fixed, or until the scientist confirms an exception request that the core team then
+  decides (rule 10). A **flag** is a question for the scientist: it needs a note they confirmed, and then never
+  blocks; it goes to the core team with its note. The **review sheet** is the top of the `check` report: the
+  sandbox as BroadBox understood it, in plain words.
 - Four kinds of answer are kept apart: the **reference answer** (the answer the evaluation should rate best), an
   **uninformed baseline** (an answer made with no knowledge of the hidden system, which `check` makes), a
   **human-designed baseline** (an answer people made, in `baselines/`), and a **scripted reference strategy**
@@ -93,14 +108,16 @@ Run each command from the sandbox's folder: `cd sandboxes/<folder>`, then `uv ru
 | `uv run broadbox check --full` | The tests through the sandbox's software image. Needs Docker. Run so far only on one Linux arm64 server, never on a laptop; without Docker it says so and exits with status 3 |
 | `uv run broadbox serve` | One trial run for an agent program (see "Trying an agent") |
 | `uv run broadbox call <tool> '<json>'` | Calls one tool of a served run, for your own smoke tests |
-| `uv run broadbox pack` | Runs `check`, then writes the public and the private archive and the lines for the form |
+| `uv run broadbox pack` | Runs `check`, then writes the public and the private archive and the lines for the form; it writes nothing while a hard failure has no exception request |
 
-`broadbox review` and `broadbox run` do not exist in this version. Never write a replacement for a missing
-command.
+`broadbox run` does not exist in this version, and there is no `broadbox review`: the reviewer is a second AI
+you start (rule 12). Never write a replacement for a missing command.
 
-`check` exits with 0 when there is no hard failure, 1 with a hard failure, and 2 when a test failed inside
-BroadBox itself, which you cannot fix. Its report opens with the review sheet; then come hard failures, flags
-(each with a question for the scientist), the baselines, what was not tested, and the ready status. Read
+`check` exits with 0 when there is no hard failure, 1 with a hard failure (also one with an exception request),
+and 2 when a test failed inside BroadBox itself, which you cannot fix. Its report opens with the review sheet;
+then come hard failures (each with its exception request, if any), flags
+(each with a question for the scientist), the baselines, what was not tested, and the ready status with its
+plain line. Read
 `.broadbox/check-faults.log` when creator code failed.
 
 `check` drafts three things when they are absent, and never changes a file anyone edited:
@@ -135,12 +152,18 @@ it runs until the run ends. The run's records go in the sandbox's `runs/` folder
 agent's own folder is `~/broadbox-trials/<run id>`, away from the sandbox and this repository, and holds only
 `lab/`.
 
-`serve` prints an address and a credential, ready-to-paste settings for Claude Code, Codex CLI and OpenCode, the
-agent's folder, and the file that holds the agent's first message (kept out of the agent's folder).
+`serve` first prints the scientist's five steps (open a new terminal window, paste the `cd` line, start the
+agent program with its settings, give it the opening message, keep BroadBox running) and the warning that the
+agent can read every file. Then come the address and the credential, the ready-to-paste settings for Claude
+Code, Codex CLI and OpenCode, the agent's folder, and the file that holds the agent's first message (kept out of
+the agent's folder). Give the steps to the scientist as printed, with the lines for their one agent program
+under step 3.
 
-1. Give the scientist those lines, one per line. The scientist opens a new terminal, starts a **new** session of
-   an agent program in the agent's folder with the printed settings, and gives it the whole first-message file.
-   This is the one thing the scientist starts.
+1. Offer it in these words or close to them: "If you would like to watch an agent try your sandbox, I will give
+   you a few lines to paste, one at a time, into a new terminal window. It is optional, and skipping it costs
+   nothing." The scientist opens a new terminal, starts a **new** session of an agent program in the agent's
+   folder with the printed settings, and gives it the whole first-message file. This is the one thing the
+   scientist starts.
 2. Never play the agent, and never connect to the run as the agent. You have seen the hidden data.
 3. When the agent locks its answer, the time passes (180 minutes by default) or the run is stopped, `serve`
    evaluates and prints a summary. Show it to the scientist.
@@ -184,7 +207,7 @@ results and never added to them. Nothing in a sandbox asks for any of this.
 5. **Hidden data.** Ask where the data files are. What BroadBox needs to run and score the sandbox goes in
    `private/`. What must stay on the scientist's computer goes in `local/`: the key from coded names to real
    names, raw lab exports with real names or notes, and anything else they want kept there. Never commit, print
-   or paste the data, and never copy a hidden value into instructions, descriptions, examples or tests.
+   or paste the data, and never copy a hidden value into instructions, descriptions, examples, tests or code.
    Everything you read or print goes to the company that provides your model and stays in the chat record. So:
    - before you read any value, ask what is sensitive: names to replace by codes, rows not to print. Until
      then, read only column names;
@@ -200,13 +223,15 @@ results and never added to them. Nothing in a sandbox asks for any of this.
 
 6. **Translate; do not invent.** Each choice line of the specification maps to one `sandbox.json` entry (table
    below; formats in `REFERENCE.md`). What the specification does not say takes BroadBox's default: leave the
-   entry out. Write numbers in agent-visible text as variables such as `{{budget}}`; a literal number equal to a
-   value you configured is flagged. A setting the scientist chose in conversation goes into `sandbox.json` only;
-   the scientist sees it on the review sheet's line "Options you changed from BroadBox's standard settings". A
-   variant changes only settings and what the agent is told; a line that differs between variants is written
-   `Label (variant-name): value`, so such a specification has more than 23 lines. Per-variant example files go
-   in `examples/<variant>/`. Variants share `instructions.md` (with variables), or each names its own file in
-   its `instructions` entry.
+   entry out. Write numbers in agent-visible text as variables such as `{{budget}}`. A literal number is flagged
+   when it equals a number written in `sandbox.json`, or a limit BroadBox states to the agent (the budget, the
+   experiment limit, the report size). Counts that come from the data, such as the number of carbon sources, are
+   not settings: write them as numbers. A setting the scientist chose in conversation goes into `sandbox.json`
+   only; the scientist sees it on the review sheet's line "Options you changed from BroadBox's standard
+   settings". A variant changes only settings and what the agent is told; a line that differs between variants
+   is written `Label (variant-name): value`, so such a specification has more than 23 lines. Per-variant example
+   files go in `examples/<variant>/`. Variants share `instructions.md` (with variables), or each names its own
+   file in its `instructions` entry.
 
 7. **Rules about requests.** Put every rule about requests into the request format. For each such rule, write
    one request that breaks it as a file in `examples/refused/`; that folder holds requests only. List
@@ -217,6 +242,8 @@ results and never added to them. Nothing in a sandbox asks for any of this.
 8. **Code.** Write only the functions the specification needs (`REFERENCE.md` has their formats). Code is
    public, so the ranges and noise that `instances` and `oracle` draw from go in `private/variants.json`, read
    through `context.variant` (the `variant` argument in `instances`), never as constants in public code.
+   `check` reads public Python files for hidden values and flags what it finds (E3, part `in_code`), but it
+   does not look for a single constant, so keeping hidden numbers out of public code is still your job.
    A run's seed never reaches the agent: BroadBox derives it from a secret it keeps and never puts it in a
    tool result, the agent's folder or a log. Take every random choice from `context.rng()`, or from `seed` in
    `instances`. Test "same request, same instance": two builds of one seed may give different noisy reports. A
@@ -234,31 +261,65 @@ results and never added to them. Nothing in a sandbox asks for any of this.
    about the mechanism beyond the hints. To replace the generated answer format or evaluation text, write it in
    the instruction file under the heading "Answer format" or "How your final submission is evaluated".
 
-10. **Run `check`.** Fix hard failures yourself. Explain each flag in plain words, ask the question the report
-    prints with it, and write the scientist's own words as its note: `{"test": "<id>", "variant": null,
-    "note": "<their words>"}` in `check_notes`. Never draft a note. `check_notes` lives in `sandbox.json`, which
-    is public, so the agent can read every note: a note must not reveal the mechanism, a coded name or a hint
-    the scientist did not choose. When their words do, ask them to reword (`HELPER.md`, "Public text"); never
-    record them as they are. Never weaken a test to make a failure go away. Never change the measure, the
-    budget or the held-out cases without asking.
+10. **Run `check`.** Fix hard failures yourself. When one cannot be fixed because `check` is wrong for this
+    sandbox or did not foresee it, draft an exception request as its note, in the same form as a flag's note:
+    why the sandbox is sound despite it. Show it to the scientist with the failure in plain words, and record
+    it only once they confirm it; `pack` then packs, and the core team decides. Never request an exception for
+    a failure you could fix. For each flag, draft a note: your best answer to the question
+    the report prints with it, with the reason. Show the scientist all your drafts in one message, each beside
+    its flag in plain words, and ask them to confirm or correct each; where only their knowledge can settle
+    one, say so in the draft. Record each, as confirmed or corrected, in `check_notes` as `{"test": "<id>",
+    "variant": null, "note": "<the note>"}`. Never record a note they have not seen. `check_notes` lives
+    in `sandbox.json`, which is public, so the agent can read every note: a note must not reveal the
+    mechanism, a coded name or a hint the scientist did not choose. You know the hidden data, so screen your
+    own drafts most of all; when the scientist's words reveal too much, ask them to reword (`HELPER.md`,
+    "Public text"). Never weaken a test to make a failure go away. Never change the measure, the budget or the
+    held-out cases without asking.
 
 11. **Show the review sheet**, the top of `.broadbox/check-report.txt`: the table summary, one request and its
     report as the agent sees them, and what the baselines, a strategy and the reference answer score. Explain
-    the report's "scaled" column: 1.00 is the reference answer, 0.00 the best answer made with no knowledge. Get
-    "yes, this is my sandbox". For a lab sandbox no real score exists yet: show the sheet, the rubric questions,
-    and the numbers on the sample results, saying that they are sample only.
+    the report's "scaled" column: 1.00 is the reference answer, 0.00 the best answer made with no knowledge,
+    0.50 is halfway, and below 0.00 is worse than knowing nothing; where lower is better, the scale is turned
+    around, so 1.00 is still the best. Get "yes, this is my sandbox". For a lab sandbox no real score exists
+    yet: show the sheet, the rubric questions, and the numbers on the sample results, saying that they are
+    sample only.
 
-12. **The reviewer** is not built in this version. Tell the scientist that the core team reviews the science
-    itself. Its questions are in `review/rubric.toml`.
+12. **Start the reviewer** once `check` shows no hard failure without an exception request and the scientist has
+    said "yes, this is my sandbox". The reviewer is a second AI with a fresh context that answers the questions
+    in `review/rubric.toml`, following `review/REVIEWER.md`. You built the sandbox, so you are a poor judge of
+    it. Before you start it, tell the scientist what it is for in one sentence: an AI that did not build the
+    sandbox reads it as an outsider would and lists problems, which you fix or bring to them; its answers are
+    advice and go into the public archive. When you bring a problem, say what your proposed change does for the
+    agent: what it reads, what it may request, or how its answer is scored. Run `check` first, so that its
+    report is current. Then:
+    - Start a subagent if your tool can, and give it only this sentence, with this repository's full path in
+      place of `<repository>`: "You are the reviewer. Read <repository>/review/REVIEWER.md and review
+      <repository>/sandboxes/<folder>." Add nothing of your own: no summary, nothing from the conversation. If
+      your tool cannot start a subagent, start a new session of your own program, not interactive, from this
+      repository's folder, with that sentence as its prompt (for example
+      `claude -p "<sentence>"`, `codex exec "<sentence>"` or `opencode run "<sentence>"`). If neither works,
+      tell the scientist that the review was skipped and that the core team reviews every sandbox itself.
+    - Save its reply as `reviewer-answers.json` in the sandbox's folder: the JSON object exactly, without any
+      text around it. Never edit an answer. `pack` puts the file in the public archive.
+    - Explain each `fail` and `unclear` to the scientist in plain words. Fix what is about the files you wrote,
+      and show the scientist the change. For the rest, draft notes as rule 10 says and show them with the
+      reviewer's problems; record each in `check_notes` under the question's id: `{"test": "V2", "variant":
+      null, "note": "<the note>"}`. An `unclear` that begins "Needs the hidden files:" needs no note.
+    - If you changed the sandbox, run `check` and start a new reviewer, so that the saved answers describe the
+      files you submit. Bring only new problems to the scientist. Start at most three reviewers in all; after
+      the third, bring what remains to the scientist as questions and record their notes.
+    - Report the review as advice. It never changes the ready status, and a `fail` never stops a submission.
 
 13. **Offer a trial run**, as under "Trying an agent", with its caveat.
 
 14. **Package** with `broadbox pack`. The private archive holds the hidden files: the data, the model, the
     answers. Never tell the scientist to upload anything until they have said yes to the question in `HELPER.md`
     about sending those files to BroadBox's core team. The name on the form's line "who permitted sharing" is
-    theirs to give; never fill it in. Then tell them plainly: both archives go, as they are, with the
-    submission form, and the lines `pack` printed are pasted into it. The form does not exist yet; its link
-    will be in `SETUP.md`.
+    theirs to give; never fill it in. Then tell them plainly: packaging wrote two files on this computer and
+    sent nothing; once they say yes, both go, as they are, with the submission form, together with a few lines
+    `pack` printed that name each file and give its digest, a fingerprint that shows it arrived unchanged. When
+    the status says "Waiting for the core team", they go as usual; the core team decides on each exception
+    request before it reviews the sandbox. The form does not exist yet; its link will be in `SETUP.md`.
 
 15. **Words.** Say "your sandbox", "the agent" for the AI under test, and "I" for yourself.
 
@@ -266,8 +327,17 @@ results and never added to them. Nothing in a sandbox asks for any of this.
     could not write. Do not look for a way around it. Continue with the rest; a scripted strategy, for example,
     is optional.
 
-Never say the sandbox is "ready for review" on your own judgment. `check` and `pack` print that status with its
-counts; report it as printed.
+17. **Save progress with git** after each major step: the specification confirmed, the review sheet confirmed,
+    notes recorded, the reviewer's problems settled, packed. Stage only paths inside `sandboxes/<folder>/`,
+    check with `git status` that no data file is staged (git ignores `private/` and `local/`), and commit with a
+    message that names the step and what the scientist approved, such as "Scientist confirmed the review
+    sheet". Never push. If the repository has no git history, run `git init` once in it. If git asks who you
+    are, set a name and email for this repository only, never globally. When you return to a sandbox in a new
+    session, read `git log -- sandboxes/<folder>` first: it records what the scientist approved and when.
+
+Never say the sandbox is ready on your own judgment. `check` and `pack` print a counts line, the status, and
+under it an "In plain words" line. Tell the scientist the plain line and what is left to do, if anything; quote
+the status line itself only if they ask for it.
 
 ## Specification lines and `sandbox.json`
 

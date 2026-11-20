@@ -104,7 +104,7 @@
    },
    "built": true,
    "severity_by": "part",
-   "question": "The result of an experiment does not change when this list is sent in another order. Does the order of the items in the list mean anything?"
+   "question": "One experiment takes a list, and its result is the same whatever order the items come in. Should the order matter?"
   },
   "A6": {
    "name": "Only a stored, valid report is charged; every invalid example and malformed request is refused at no charge; refused calls count toward no limit",
@@ -180,7 +180,7 @@
    ],
    "severity": "flag",
    "built": true,
-   "question": "The code that answers experiments seems to draw random numbers from a source that BroadBox does not control. Is that meant, and does the same experiment still give the same result in every run?"
+   "question": "The code that answers experiments seems to make its own random numbers, which BroadBox cannot repeat. When BroadBox replays a run, should every experiment give the same result again?"
   },
   "A14": {
    "name": "With `experiment.one_at_a_time`, a second example request sent while a slow first one runs is refused, free, with `experiment_running`, and accepted once the first is stored",
@@ -274,12 +274,15 @@
     "quick"
    ],
    "severity": {
-    "consent_field": "hard_failure",
+    "consent_field": "flag",
     "identity_field": "flag"
    },
    "built": true,
    "severity_by": "part",
-   "question": "One part of the final answer asks the agent which AI model it is, for a contact, or how long it took. BroadBox records these itself. Is this part needed?"
+   "question": {
+    "consent_field": "One part of the final answer has a name that sounds like publishing, visibility, release or consent. BroadBox settles those when a run starts, so an answer never asks for them. Does this part mean something else, such as how a drug is released?",
+    "identity_field": "One part of the final answer asks the agent which AI model it is, for a contact, or how long it took. BroadBox records these itself. Is this part needed?"
+   }
   },
   "B9": {
    "name": "A scored field that never moves any result; a `ranking` and a `values` field over one list with no consistency rule",
@@ -377,7 +380,7 @@
    ],
    "severity": "flag",
    "built": true,
-   "question": "BroadBox builds several versions of the hidden system to test with. The true answer for one version scores well on another. What do all versions have in common, and is learning that the skill you want to measure?"
+   "question": "To test your sandbox, BroadBox draws several hidden systems the way a run draws one. The true answer for one of them also scores well on another. What do they all have in common, and is learning that the skill you want to measure?"
   },
   "C7": {
    "name": "A missing or invalid answer has no score; an absent scored field gives a status, never a number",
@@ -466,7 +469,7 @@
    ],
    "severity": "flag",
    "built": true,
-   "question": "A simple scripted approach that only uses the allowed experiments (your reference strategy) does not score above answers made with no knowledge of the system. What other evidence shows that the experiments teach something?"
+   "question": "A short program that plays your sandbox sensibly, using only the allowed experiments, scores no better than answers made with no knowledge of the system. What other evidence shows that the experiments teach something?"
   },
   "D3": {
    "name": "A reference strategy's answer for one world, scored on another, falls back among the uninformed answers",
@@ -476,7 +479,7 @@
    ],
    "severity": "flag",
    "built": true,
-   "question": "BroadBox builds several versions of the hidden system to test with. The answer that the simple scripted approach worked out for one version also scores well on another. Does its score come from the experiments, or from something all versions share?"
+   "question": "To test your sandbox, BroadBox draws several hidden systems the way a run draws one. The answer that a short program worked out for one of these hidden systems also scores well on another. Does its score come from the experiments, or from something all of them share?"
   },
   "D4": {
    "name": "The best reference strategy's scaled score against the stated expectation or 0.9; parts of a result no strategy lifts above uninformed",
@@ -502,7 +505,7 @@
    ],
    "severity": "flag",
    "built": true,
-   "question": "A shortcut (a way to score well without learning the system) gets more than half the score of the simple scripted approach that does the experiments properly. Is that intended, and what does a high score then show?"
+   "question": "A shortcut (a way to score well without learning the system) gets more than half the score of a short program that runs the experiments sensibly. Is that intended, and what does a high score then show?"
   },
   "D6": {
    "name": "No reference strategy is declared",
@@ -558,11 +561,17 @@
    ],
    "severity": {
     "never_shown": "hard_failure",
-    "bought": "flag"
+    "bought": "flag",
+    "in_code": "flag",
+    "example_values": "flag"
    },
    "built": true,
    "severity_by": "part",
-   "question": "A measurement that the agent should have to pay an experiment for appears in a file that anyone with the sandbox can read. Is it an invented number, or a real one?"
+   "question": {
+    "bought": "A measurement the agent should have to spend an experiment on appears in a file that the agent may read, as anyone with the sandbox can. Is it an invented number, or a real one?",
+    "in_code": "Some values written in the sandbox's code (its Python files) also appear in the hidden data, which only BroadBox's team receives. Anyone with the sandbox's code can read them, and so may the agent. Are these values meant to be public, and if so, why? If not, should they move into the private folder (the folder of hidden files) so that the code reads them from there?",
+    "example_values": "Some numbers in the example (the Example line of the specification, or the example result file) are the same as the result that your hidden data or model gives for that same experiment. The example is shown to everyone who reads the sandbox, including the agent, so it should use invented numbers. Are these numbers real measurements?"
+   }
   },
   "E4": {
    "name": "Free refusals and faults do not differ between worlds with the same public description",
@@ -722,8 +731,9 @@
    "mode": [
     "quick"
    ],
-   "severity": "hard_failure",
-   "built": true
+   "severity": "flag",
+   "built": true,
+   "question": "The agent can use the web, and what an experiment returns can be found or worked out elsewhere, from published results or a known model. Is it intended that the agent may look results up instead of running the experiments?"
   },
   "E17": {
    "name": "`elsewhere.rule` is `secret` with web access on",
@@ -941,6 +951,10 @@
   "H1, part `placeholder` (flag): text in the public description, the public lists or the specification's answers that looks like a placeholder.",
   "C2, part `no_range` (flag): a scored `number` or `values` field with no finite range, for which no random uninformed answer can be drawn.",
   "`coarse.max_values`: a primary result that takes at most this many different values is coarse; C4, D2 and D5 then compare means over the check worlds (see AGENTS.md of this folder).",
-  "E7 runs its spelling half as a hard failure; its numeric-neighbour half is not built."
+  "E7 runs its spelling half as a hard failure; its numeric-neighbour half is not built.",
+  "E16 is a flag (13.7 gives a hard failure): whether the agent gets web access is the sandbox designer's decision.",
+  "B8, part `consent_field`, is a flag (13.7 gives a hard failure): it matches field names by words such as `release`, which a field like `drug_release` also holds.",
+  "E3, part `in_code` (flag): a hidden value in a Python file of the sandbox outside `private/` and `local/`.",
+  "E3, part `example_values` (flag): in a sandbox with one fixed hidden system, numbers of the example report or of the specification's Example line that equal the real report of the example request."
  ]
 }

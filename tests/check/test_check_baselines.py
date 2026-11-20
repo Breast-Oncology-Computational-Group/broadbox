@@ -190,8 +190,7 @@ def test_a_human_designed_baseline_is_scored_and_shown_and_changes_no_test(sandb
     assert "human-designed baseline three by hand 0.40" in text
     assert "The human-designed baseline three by hand was made by A. Scientist" in text
     assert "`baselines/broken.json` was not scored" in text
-    assert ("the human-designed baseline (an answer a person designed) three by hand 0.40"
-            in result.report["review_sheet"])
+    assert "three by hand, an answer a person designed: 0.40." in result.report["review_sheet"]
 
 
 def test_human_designed_baselines_are_other_evidence_where_no_reference_strategy_is_written(sandbox):

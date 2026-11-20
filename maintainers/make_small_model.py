@@ -89,7 +89,7 @@ def write_examples(levels):
     middle = {c: v[len(v) // 2] for c, v in lists.items()} | {"additive": "none"}
     request = {"recipes": [{**middle, "additive": a} for a in lists["additive"]]}
     write_json(EXAMPLES / "request.json", request, indent=2)
-    # Invented numbers: only the form of a report matters (contract 4.3).
+    # Invented numbers: only the form of a report matters.
     tm = [51.2, 52.9, 50.4, 49.8, 51.6, 50.9, 48.7, 50.1]
     write_json(EXAMPLES / "report.json", {
         "recipes": [{**r, "tm": t} for r, t in zip(request["recipes"], tm)],

@@ -21,7 +21,8 @@ Implements contract v3 section 4 (with 3.4, 3.5, 13.7 H1/H3, 13.8, 15.7) and the
 | `one_round_kind(variant)`, `one_round_label(variant)`, `one_round_short(variant)`, `DESIGN_LABEL`, `PREDICTION_LABEL`, `JUDGED_LABEL`, `judged_only(variant)` | 3.5, 10.1, 10.12; `oracle.kind: none` |
 | `review_sheet(spec, sandbox, variant=None, facts=None, *, rubrics=None) -> ReviewSheet` | 4.9: `.paragraph`, `.held_out_lines`, `.statement`, `.text` |
 | `ReviewFacts`, `MainResultScores`, `TableSummary` | What `check` measures (`held_out_counts`, `held_results` and the rest). Every field optional; an absent fact prints "not measured yet" |
-| `ready_status(*, hard_failures, flags, flags_without_note=0, defaults_without_decision=0, full_mode=True, reviewer_fails=None, reviewer_fails_without_note=0, reviewer_unanswered=0) -> str` | 15.7; `ready.ONCE_FULL`, `ready.NOT_READY` (the prefix `pack` tests) |
+| `ready_status(*, hard_failures, flags, flags_without_note=0, defaults_without_decision=0, full_mode=True, reviewer_fails=None, reviewer_fails_without_note=0, reviewer_unanswered=0, hard_failures_without_request=None) -> str` | 15.7; `ready.ONCE_FULL`, `ready.NOT_READY` and `ready.WAITING` (the prefixes `pack` tests); item 23 |
+| `plain_status(*, hard_failures, flags, flags_without_note=0, full_mode=True, reviewer_fails=None, reviewer_fails_without_note=0, reviewer_unanswered=0, hard_failures_without_request=None, errors=0) -> str` | The "In plain words" line under every status; `errors` counts tests that failed inside BroadBox; item 24 |
 | `format_number(x)`, `join_and(items)` | Exact numbers in plain decimal form; "a, b and c". `broadbox.text` uses them |
 | `LINES`, `BY_ID`, `LineSpec` | The 23-line catalogue (`template.py`): ids, labels, aliases, prompts, options with their values |
 
@@ -81,7 +82,8 @@ Line ids: `A1.name`, `A1.authors`, `B5`, `A2`, `A12`, `A3`, `B1`, `B6`, `B7`, `A
     lines are written in the third person and used unchanged in the agent's evaluation part. Line 10 says the
     standard review reads the notebook and the experiment log together (change 4), and describes a judged
     result from its rubric (judges, count, questions, whether the agent sees the criteria; change 6).
-11. **Review sheet terms.** The scores sentence keeps the four terms apart: uninformed baseline, scripted
+11. **Review sheet terms.** The scores keep the four kinds of answer apart (since 2026-11-20 in plain names,
+    item 24): uninformed baseline, scripted
     reference strategy, human-designed baseline, reference answer; with no scripted reference strategy it says
     one "is encouraged, never required" (change 7). Result names are shown with spaces for underscores. The
     "Not used" list is BroadBox's set of section 4.6 settings at their default; the two worked examples (4.9
@@ -116,16 +118,16 @@ Line ids: `A1.name`, `A1.authors`, `B5`, `A2`, `A12`, `A3`, `B1`, `B6`, `B7`, `A
     access; 3. experiments: the example request, budget, repeats, a one-round label; 4. the final submission;
     5. evaluation: held-out cases and their list, results, and what an uninformed baseline, the scripted
     reference strategy, a human-designed baseline and the reference answer score; 6. how we know it works: the
-    scientist's A11 answer and the note when no scripted reference strategy exists). Then "Settings not at their
-    default", "Not used", "Defaults taken without a decision" and "Answers drafted by your assistant", each on its
-    own line, then the final-evaluation statement. Groups 1 and 6 quote A2 and A11 so that no heading is empty.
-    `ReviewSheet` has `groups`, `closing`, `statement`, `.lines`, `.paragraph` (the lines as text, the name kept
-    for `check`) and `.text`; `held_out_lines` is now always empty. `check`'s readable report wraps each line
-    on its own (`src/broadbox/check/report.py`).
+    scientist's A11 answer and the note when no scripted reference strategy exists). Then the closing lines (item
+    19), each on its own line, then the final-evaluation statement. Groups 1 and 6 quote A2 and A11 so that no
+    heading is empty. `ReviewSheet` has `groups`, `closing`, `statement`, `statement_lead` (item 24), `.lines`,
+    `.paragraph` (the lines as text, the name kept for `check`) and `.text`; `held_out_lines` is now always
+    empty. A fact line that starts with two spaces is a sub-line (the scores of item 24). `check`'s readable
+    report wraps each line on its own, keeping its indent (`src/broadbox/check/report.py`).
 19. **Usability trials of 2026-11-18.**
     - The review sheet prints the full framing label of 3.4 (summary label, what the agent is told, and
       "(invented, modelled on a real field)" where it applies), then what the summary label means in plain words
-      (`framing_meaning`).
+      (`framing_meaning`; both reworded in item 24).
     - A result whose `over` is the mechanism is "compared with the hidden truth of this system"; the word
       "mechanism" appears only where the creator wrote it.
     - Where no built-in `measure` names how a result is computed, the statement says "the sandbox's own scoring
@@ -135,7 +137,8 @@ Line ids: `A1.name`, `A1.authors`, `B5`, `A2`, `A12`, `A3`, `B1`, `B6`, `B7`, `A
       team in private/held_out_cases.json"), what kind they are and that the agent is told which. Without a
       count it says "cases (how many is not counted yet)": "not measured yet" read as if the cases had no
       measurement.
-    - The closing lines are "Settings you changed from the standard", "Not used", "You answered "not sure" here,
+    - The closing lines are "Settings you changed from the standard", "Not used" (since 2026-11-20 "Options
+      BroadBox has that your sandbox does not use"), "You answered "not sure" here,
       so BroadBox chose: ..." (with what was chosen) and "Still at BroadBox's standard setting (its line in your
       specification says "(default)", or there is no line for it): ..." (web access, nothing held out, repeats,
       never-measured requests, hints, results after the lock, public release), so nothing looks decided behind
@@ -144,8 +147,9 @@ Line ids: `A1.name`, `A1.authors`, `B5`, `A2`, `A12`, `A3`, `B1`, `B6`, `B7`, `A
       been asked about and still carry "(default)" (creator trials of 2026-11-20). "Web access: off." is no
       longer a line of group 2.
     - The first use of "held out", "uninformed baseline", "scripted reference strategy", "human-designed
-      baseline" and "reference answer" carries its meaning in the same line, and the scores line is followed by
-      how to read the numbers (the reference answer's score and what an answer with no knowledge gets).
+      baseline" and "reference answer" carries its meaning in the same line. Since 2026-11-20 the measured scores
+      use plain names for the four kinds of answer and say how to read the scale first (item 24); the line for
+      scores not measured yet keeps the four terms with their meanings.
 20. **Confirmation trials of 2026-11-19.**
     - The budget line mentions the "not sure" rule only when the Budget line itself says `not sure`.
     - A share that is not a simple fraction reads "30 of the 5,760 the agent could ask for (about 0.5%)": one
@@ -177,10 +181,10 @@ Line ids: `A1.name`, `A1.authors`, `B5`, `A2`, `A12`, `A3`, `B1`, `B6`, `B7`, `A
       the blank line; `check` names the number to write (`check/AGENTS.md`).
     - **The ready status without Docker** is contract 15.7's sentence plus one clause on what the full test is
       and who runs it: "Ready for review once BroadBox's full test passes on the submitted version: after you
-      submit, BroadBox itself runs these checks again inside a sealed copy of the sandbox (`broadbox check
-      --full`)." A deliberate difference from 15.7's wording: scientists who read the bare sentence asked
-      what test it is and who runs it (15.8, "What happens next", and 13.1 rule 5 say BroadBox reruns `check`
-      in full mode on every submitted version).
+      submit, BroadBox itself runs these checks again inside a sealed copy of the sandbox." A deliberate
+      difference from 15.7's wording: scientists who read the bare sentence asked what test it is and who runs it
+      (15.8, "What happens next", and 13.1 rule 5 say BroadBox reruns `check` in full mode on every submitted
+      version). It named the command `broadbox check --full` in brackets until the rehearsals of 2026-11-20.
 22. **The third round of creator trials, 2026-11-20** (tests: the end of `tests/spec/test_spec_creator_trials.py`).
     - **Whose words.** The Question and "Why the experiments are informative" lines say "drafted by your
       assistant and confirmed by you" when the line carries the confirmed-draft mark, "in your words" otherwise
@@ -189,14 +193,11 @@ Line ids: `A1.name`, `A1.authors`, `B5`, `A2`, `A12`, `A3`, `B1`, `B6`, `B7`, `A
       says the specification has none; "no specification was read" is said only when there is none.
     - **Drafted answers are listed per variant**, each label once: a line written per variant appeared once for
       each variant ("The system, The system").
-    - **The scores.** The main-result sentence ends with the reference answer (and, on a coarse result, that each
-      number is an average over the check worlds). Then one line on random answers: what kind they are, their
-      average, what one in twenty reaches (on a coarse result, how often their average reaches it), and where
-      there are two kinds the other kind's bar and that the harder one is quoted because an answer must beat both
-      (`MainResultScores.random_mean`, `random_meaning`, `random_others`, `random_over_worlds`,
+    - **The scores** (reworded on 2026-11-20, item 24). One line on random answers: their average, what one in
+      twenty reaches (on a coarse result, how often their average reaches it), and that an answer must beat it to
+      count as better than guessing (`MainResultScores.random_mean`, `yes_no`, `random_over_worlds`,
       `random_how_often`, `averaged`). Then `few_worlds`, `check`'s sentence on a yes-or-no result over few check
-      worlds. "How to read these numbers" now calls the low end "the uninformed baseline's" score and says a
-      score beyond it is worse than that baseline.
+      worlds. Which kind of random answer is quoted, and why, is in part 3 of `check`'s report.
     - **Kept back per round.** With `ReviewFacts.held_per_round` (a sandbox with `instances`) a result kept back
       "rests on fewer than 10 compared values" (or cases, when it is over a held-out set) and is "kept back until
       the submission round ends, since everyone who enters a round plays the same hidden systems" (contract 9.7,
@@ -212,3 +213,45 @@ Line ids: `A1.name`, `A1.authors`, `B5`, `A2`, `A12`, `A3`, `B1`, `B6`, `B7`, `A
       ("Scoring is exact: the same final submission always gets the same score.", or the mean of N scorings and
       the tie width), never of a judged result, then the rank tie rule where a rank measure is used. The
       statement keeps ten lines.
+23. **Exception requests on hard failures** (decision of 2026-11-20, an addition to 15.7; `check/AGENTS.md`,
+    "Exception requests on hard failures"). `hard_failures_without_request` counts the hard failures that have
+    no exception request (a note the scientist confirmed); None means every one. Such a hard failure keeps
+    "Not ready for review": "1 hard failure" while none has a request, "1 hard failure without an exception
+    request" once some do. When every hard failure has a request and nothing else is missing, the status is
+    `WAITING` plus the usual counts, in quick and in full mode: "Waiting for the core team: 1 hard failure with
+    an exception request; 2 flags, both with notes; 0 defaults taken without a decision." ("2 hard failures,
+    both with exception requests", "3 ..., all with exception requests"). Tests:
+    `test_ready_status_with_exception_requests` in `tests/spec/test_spec_statement_review.py`.
+24. **Plain words, from six rehearsals with simulated scientists (2026-11-20).** The assistant relays the sheet
+    and the status, and these were the words that confused.
+    - **`plain_status`** gives the line under every status ("In plain words: ..."), from the counts
+      `ready_status` takes plus `errors`. Not ready: one sentence per thing missing (problems that block
+      submission, with what the assistant does about them; questions from the checks that need an answer the
+      scientist confirms, and that an answer is enough; the second AI's problems; a test that broke inside
+      BroadBox), then "Do not submit yet." Waiting for the core team: the problems would normally block, each has
+      the scientist's request for an exception, they can submit, and the core team decides first. Ready: nothing
+      found blocks submission, and every question has a confirmed answer (or none was raised). Without Docker
+      both add that BroadBox repeats the checks after submission, which needs nothing from the scientist. The
+      status itself names no command (`ONCE_FULL`).
+    - **The scores** are a block: "Scores on the main result, <name>[, where lower is better]: <reference> is the
+      reference answer and <floor> the best answer made with no knowledge; <halfway> is halfway, and below (or
+      above) <floor> is worse than knowing nothing." Then one sub-line each: the reference answer, the scripted
+      reference strategy as "a short program built into BroadBox (or written for this sandbox) that plays the
+      sandbox sensibly, with no AI", a human-designed baseline, the best answer made with no knowledge, and
+      random answers (on a yes-or-no result, "right 0.25 of the time on average"). The numbers are the results'
+      own scores, so the scale names them rather than fixing 1.00 and 0.00; the report's "scaled" column is
+      where 1.00 and 0.00 are fixed. It replaces one sentence of about 70 words that defined three terms in
+      brackets, with "How to read these numbers" last.
+    - **Where the feedback comes from** says what each kind does (`review.KIND_ON_SHEET`): "recorded
+      measurements; each experiment looks up your table (BroadBox's kind: replay)". The template's prompt keeps
+      `template.KIND_TAGS`.
+    - **The framing label** is "BroadBox's label for this framing (fixed wording): ...", so the assistant can say
+      it is not the scientist's answer. `framing.SUMMARY_MEANING`: a known real system "may know some of it from
+      published work before it starts. It has never seen data you have not published"; an invented one teaches
+      nothing about the real world "even where its rules are modelled on real biology".
+    - **Smaller lines**: "Lists the agent sees, named as in the files: ..."; a listed held-out set says "the agent
+      is told which they are, and the 80 requests it could make for them are refused, at no cost"; "Not used"
+      is "Options BroadBox has that your sandbox does not use". The statement is headed "How the agent's final
+      answer is scored (the agent reads this text too)" (`review.STATEMENT_HEADING`), with one line above it
+      (`ReviewSheet.statement_lead`, not part of the ten lines the agent reads): "In short: the answer the agent
+      hands in is scored once, on <the result it ranks by>; <the others> are shown beside it."

@@ -15,7 +15,8 @@ and lower case is that folder too, and a run folder is left out under any name. 
 fixed times and owners, so the same files give the same digest.
 
 `pack` looks for whole copies. Hidden values pasted into another public file are test E3's to find, and
-`broadbox pack` runs `check` first and stops on its hard failures.
+`broadbox pack` runs `check` first and stops on its hard failures that have no exception request. The checks in
+this file have no exception: a link or a copy that would carry a private file always stops the packing.
 """
 
 from __future__ import annotations

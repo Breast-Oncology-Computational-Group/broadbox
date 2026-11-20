@@ -311,7 +311,7 @@ CASES = [
          "F1", "flag", ("data/plates.csv", "instructions.md")),
     Case("a computable model with web access on (case 16)", "small-model",
          "`web_access` is on while `elsewhere.reports` is `computable`", web_access_with_computable_reports,
-         "E16", "hard_failure", ("computable", "web_access")),
+         "E16", "flag", ("computable", "web_access", "on purpose")),
     Case("the Evaluation answer is missing (case 21)", "recorded-measurements",
          "the specification has no Evaluation line", evaluation_answer_missing,
          "H1", "hard_failure", ("Evaluation", "missing")),
@@ -343,7 +343,8 @@ def test_the_named_test_catches_the_planted_defect(case, tmp_path):
     assert result.exit_code == (1 if case.status == "hard_failure" or "hard_failure" in statuses(result).values()
                                 else 0)
     printed = result.text
-    section = "1. Must be fixed before submission" if case.status == "hard_failure" else "2. Flags for the core team"
+    section = "1. Hard failures: fix each one, or ask the core team for an exception" if case.status == "hard_failure" else \
+        "2. Flags: questions for the scientist, whose confirmed answers go to the core team"
     assert f"  {case.test}" in printed[printed.index(section):]
 
 

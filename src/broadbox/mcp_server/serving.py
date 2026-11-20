@@ -11,6 +11,7 @@ import dataclasses
 import json
 import os
 import secrets
+import shlex
 import shutil
 import signal
 import sys
@@ -21,7 +22,7 @@ from broadbox.config import read_rubric, read_sandbox
 from broadbox.runtime import RuntimeOpenError, WorldError, open_runtime
 from broadbox.server import RunOpenError, open_run, reopen_run
 from broadbox.server.server import new_run_id
-from broadbox.spec import read_specification
+from broadbox.spec import format_number, read_specification
 from broadbox.text import NO_SPEND_CAP, RunLimits, compose_opening_message, read_instructions_file
 
 from .client import CREDENTIAL_ENV, URL_ENV
@@ -43,12 +44,23 @@ def identity(agent_dir: Path) -> dict:
                        "agent_dir": str(agent_dir)}}
 
 
-NOT_ISOLATED = ("An agent connected this way is not isolated. It runs on your machine and can read your files, "
-                "including this sandbox's private data. This run is your own trial: it is labelled as a "
-                "creator's run on its own sandbox, self-reported, and it is never an official score. In "
-                "practice the agent can open your unpublished data and pass it to its model provider; if that is "
-                "not acceptable, skip this trial and let BroadBox's own runs, which will not let the agent see your "
-                "files, be the first agent your sandbox meets.")
+# "Isolated", "self-reported" and "model provider" meant nothing to the scientists who read this (rehearsals of
+# 2026-11-20). The run record still says `agent_identity_source: self_reported` and `agent_isolated: false`.
+NOT_ISOLATED = ("This agent is not walled off. It runs on your computer and can open any of your files, this "
+                "sandbox's hidden answers included, and send what it reads to the company that runs its model. So "
+                "this trial is only your own rough look, never an official score. If that is not acceptable, stop "
+                "now with Ctrl-C and skip the trial; when BroadBox runs agents itself, they will not see your files.")
+CODE_WORDS = {
+    "invalid_request": "the request did not fit the request format",
+    "held_out": "the request named a case kept back for scoring",
+    "over_budget": "not enough budget was left",
+    "limit_reached": "the experiment limit was reached",
+    "experiments_closed": "this sandbox has no experiments",
+    "notebook_required": "the notebook entry that must come first was missing",
+    "invalid_submission": "the answer did not fit the answer format",
+    "run_closed": "the run had already ended",
+    "server_fault": "something failed while answering it",
+}
 AGENT_VIEW = Path(".broadbox") / "agent-view"   # written by `broadbox check`: what the agent reads, without a run
 PROBLEMS_SHOWN = 10
 
@@ -304,19 +316,34 @@ def connection_text(served: Served, url: str, credential: str, *, repo: Path, we
     tools = ", ".join(box.tools)
     wall = ((box.run_record().get("environment") or {}).get("limits") or {}).get("wall_clock_s")
     minutes = None if wall is None else wall / 60
+    first = (f"give it the whole text of {served.run_dir / RESUME_FILE} as its next message" if served.resumed
+             else f"give it the whole text of {served.opening_path} as its first message")
+    ends = "when the agent hands in its final answer, " + (
+        f"when its {minutes:g} minutes have passed, " if minutes is not None else "") + "or when BroadBox is stopped"
     lines = [
         ("BroadBox has resumed run " if served.resumed else "BroadBox is serving run ") + f"{box.run_id} of the "
         f"sandbox {box.rt.sandbox.name} (task {box.variant.task}, variant {box.variant.name})."
         + (f" {served.choice}" if served.choice else ""),
+        "",
+        # The scientist's steps first: they used to be spread over 40 lines (rehearsals of 2026-11-20).
+        "To start the trial (the one step the scientist does by hand):",
+        "  1. Open a new terminal window.",
+        f"  2. Paste: cd {shlex.quote(str(served.agent_dir))}",
+        "  3. Start your agent program there with its settings below: for Claude Code or Codex CLI, paste its lines "
+        "one at a time; for OpenCode, first save its settings in that folder as opencode.jsonc.",
+        f"  4. When the program is ready, {first}.",
+        f"  5. Keep BroadBox running. The run ends {ends} with Ctrl-C.",
+        "",
+        NOT_ISOLATED,
+        "",
         f"The agent gets {len(box.tools)} tools from the MCP server named lab: {tools}.",
         "",
         f"Address:     {url}",
         f"Credential:  {credential}",
-        "The agent program sends the credential as the header \"Authorization: Bearer <credential>\". It works only "
-        "for this run and only while this command runs. Keep it to yourself.",
+        "The credential is a one-time password for this run; it stops working when the run ends. Do not share it.",
         "",
         f"Agent's folder: {served.agent_dir}",
-        "Start the agent program there. It holds only lab/, where every report and the notebook are saved as files.",
+        "It holds only lab/, where every report and the notebook are saved as files.",
         "It is apart from your sandbox so the agent does not start among your sandbox's files.",
     ]
     warning = placement_warning(served.agent_dir, served.sandbox_dir)
@@ -339,6 +366,7 @@ def connection_text(served: Served, url: str, credential: str, *, repo: Path, we
         "An agent program that can only start a local server process can use the stdio bridge instead. Command:",
         f"  uv run --project {repo} broadbox call --bridge",
         f"  with the environment {URL_ENV}={url} and {CREDENTIAL_ENV}={credential}",
+        "Each of these settings sends the credential as the header \"Authorization: Bearer <credential>\".",
         "",
     ]
     if served.resumed:
@@ -358,15 +386,13 @@ def connection_text(served: Served, url: str, credential: str, *, repo: Path, we
         f"Run folder: {served.run_dir}",
         "It holds the records and the hidden world under host/. The agent never needs it.",
         "",
-        NOT_ISOLATED,
-        "",
     ]
     if not web_access:
         lines += ["This sandbox does not allow the web, and the opening message says so. Nothing here enforces it. "
                   "The settings above turn off each program's own web tools, but the agent's shell can still "
                   "reach the web.", ""]
     lines += [
-        "The run ends when the agent locks its final submission, when "
+        "The run ends when the agent hands in its final answer, when "
         + (f"its time limit of {minutes:g} minutes passes" if minutes is not None else "you stop it")
         + ", or when you press Ctrl-C.",
     ]
@@ -374,7 +400,7 @@ def connection_text(served: Served, url: str, credential: str, *, repo: Path, we
 
 
 END_WORDS = {
-    "agent_finished": "The agent locked its final submission.",
+    "agent_finished": "The agent handed in its final answer.",
     "time_limit": "The time limit passed.",
     "cancelled": "You stopped the run.",
     "sandbox_error": "The sandbox's own code kept failing, so the run stopped.",
@@ -399,43 +425,50 @@ def summary_text(served: Served, evaluation: dict | None, *, evaluation_error: s
     charged = experiments.get("charged", 0)
     spent = experiments.get("credits_spent")
     left = experiments.get("credits_left")
-    line = f"Experiments charged: {charged}."
-    if spent is not None and str(spent) != str(charged):
+    priced = spent is not None and str(spent) != str(charged)
+    budget = box.variant.budget
+    line = f"Experiments used: {charged}" + (f" of {format_number(budget)}" if budget and not priced else "") + "."
+    if priced:
         line += f" Credits spent: {spent}. Credits left: {left}."
     if experiments.get("repeats"):
-        line += f" Free repeats: {experiments['repeats']}."
+        line += f" Repeated requests answered free: {experiments['repeats']}."
     lines.append(line)
     refused = box.refused_calls()
     if refused:
-        lines.append(f"Refused calls: {sum(r['count'] for r in refused)}. None of them was charged.")
-        lines += [f"  {r['tool']}: {r['code']}, {r['count']} time" + ("s" if r["count"] != 1 else "")
-                  for r in refused]
+        lines.append(f"Refused requests: {sum(r['count'] for r in refused)}, none counted against the budget.")
+        lines += [f"  {r['tool']}: {r['code']}" + (f" ({CODE_WORDS[r['code']]})" if r["code"] in CODE_WORDS else "")
+                  + f", {r['count']} time" + ("s" if r["count"] != 1 else "") for r in refused]
     else:
-        lines.append("Refused calls: none.")
+        lines.append("Refused requests: none.")
     source = final.get("source")
     if source == "agent_submitted":
         checks = final.get("checks", 0)
-        lines.append(f"Final answer: locked by the agent at {final.get('locked_at')}, after {checks} "
-                     + ("check." if checks == 1 else "checks."))
+        times = {0: "without checking it first", 1: "after checking it once", 2: "after checking it twice"}.get(
+            checks, f"after checking it {checks} times")
+        lines.append(f"Final answer: the agent handed it in at {_clock(final.get('locked_at'))}, {times}.")
     elif source == "platform_collected":
         validity = "It passed the answer checks." if final.get("validity") == "valid" else \
             "It failed the answer checks, so it gets no number."
-        lines.append("Final answer: none was locked. The last answer the agent checked was collected at the end "
-                     f"of the run. {validity}")
+        lines.append("Final answer: the agent did not hand one in. The last answer the agent checked was collected "
+                     f"at the end of the run. {validity}")
     else:
-        lines.append("Final answer: none. The agent locked no answer and checked none, so nothing was "
+        lines.append("Final answer: none. The agent handed in no answer and checked none, so nothing was "
                      "collected.")
     if evaluation_error:
         lines.append(f"The evaluation could not run: {evaluation_error}")
     elif evaluation is not None:
-        lines.append("Results:")
+        lines.append("Results (raw scores, not scaled; the score tables in the report of BroadBox's test show where "
+                     "such scores fall):")
         for name, result in (evaluation.get("results") or {}).items():
             status = result.get("status")
-            text = f"  {name}: {status}"
-            if "value" in result:
-                text += f", {_number(result['value'])}"
-            if result.get("reason") and status != "scored":
-                text += " (" + str(result["reason"]).replace("`", "") + ")"
+            text = f"  {name.replace('_', ' ')}: "
+            if status == "scored" and "value" in result:
+                text += _number(result["value"])
+            else:
+                text += f"no score ({str(status).replace('_', ' ')}"
+                if result.get("reason"):
+                    text += ": " + str(result["reason"]).replace("`", "")
+                text += ")"
             lines.append(text)
         if not evaluation.get("results"):
             lines.append("  This task declares no results.")
@@ -443,9 +476,20 @@ def summary_text(served: Served, evaluation: dict | None, *, evaluation_error: s
         f"Reasoning record (notebook and experiments in one timeline): {run_dir / 'reasoning.md'}",
         f"Run record: {run_dir / 'run.json'}",
         f"Lab folder: {served.lab_dir}",
-        "This was your own trial on your own sandbox. It is self-reported and never an official score.",
+        "This was your own trial. The agent could read your files, so its score proves little and is never an "
+        "official one.",
     ]
     return "\n".join(lines)
+
+
+def _clock(stamp) -> str:
+    """A record's UTC stamp as this computer's local time of day, "14:32"."""
+    from broadbox.server.clock import parse_stamp
+
+    try:
+        return parse_stamp(stamp).astimezone().strftime("%H:%M")
+    except (TypeError, ValueError):
+        return str(stamp)
 
 
 # --- the loop ----------------------------------------------------------------------------------------------------
@@ -479,7 +523,7 @@ def serve(served: Served, *, host="127.0.0.1", port=0, repo: Path, out=sys.stdou
     try:
         while True:
             if box.state != "open":
-                print("\nThe agent locked its final submission. Closing the run.", file=out, flush=True)
+                print("\nThe agent handed in its final answer. Closing the run.", file=out, flush=True)
                 time.sleep(1.0)   # the reply to submit is on its way out
                 break
             if box.time_is_up():

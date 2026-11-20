@@ -1,17 +1,18 @@
 """The report of `broadbox check` (contract 13.8): the JSON report with fixed fields, and the readable report
 a coding assistant reads and relays.
 
-The readable report opens with the review sheet, which the scientist confirms. Then: what must be fixed, the
-flags with each flag's question for the scientist, the two gates and the baseline table, what was not tested,
-the tests this version of BroadBox does not run, and the ready status with its counts.
+The readable report opens with the review sheet, which the scientist confirms. Then: the hard failures, each with
+its exception request if there is one, the flags with each flag's question for the scientist, the two gates and
+the baseline table, what was not tested, the tests this version of BroadBox does not run, and the ready status
+with its counts.
 """
 
 from __future__ import annotations
 
 import textwrap
 
-from broadbox.spec import ready_status
-from broadbox.spec.ready import ONCE_FULL
+from broadbox.spec import plain_status, ready_status
+from broadbox.spec.review import STATEMENT_HEADING
 
 from .context import Run
 from .notes import answered
@@ -23,9 +24,51 @@ from .uninformed import family_label, family_meaning
 
 WIDTH = 112
 REPORT_VERSION = 1
-# The status sentence names a test that BroadBox runs after submission. This sentence follows it.
-PLAIN_ONCE_FULL = ("In plain words: the quick check found nothing that blocks submission, and the full test needs "
-                   "nothing more from you.")
+SHEET_HEADING = ("Your sandbox as BroadBox understood it (the review sheet). If it describes your sandbox, say \"yes, "
+                 "this is my sandbox\"; if not, say what is wrong.")
+PART_1 = "1. Hard failures: fix each one, or ask the core team for an exception"
+PART_2 = "2. Flags: questions for the scientist, whose confirmed answers go to the core team"
+# "A flag never blocks" beside "Not ready for review: 1 flag without a note" confused scientists (rehearsals).
+FLAGS_LEAD = ("A flag needs an answer; a fix is never required. Once it has a note the scientist confirmed, it does "
+              "not block submission. Draft a note for each one with your best answer to its question, show all the "
+              "drafts to the scientist with each flag in plain words, and record only what they confirm or correct.")
+# Part 1's opening, printed when there is a hard failure.
+HARD_FAILURES_LEAD = (
+    "A hard failure blocks submission until it is fixed or has an exception request. Fix it if you can. If `check` "
+    "is wrong for this sandbox, or met a case it did not foresee, draft a note that says why, show it to the "
+    "scientist, and record it only once they confirm it, in `check_notes` of `sandbox.json` as {\"test\": \"<id>\", "
+    "\"variant\": null, \"note\": \"...\"}. That note is the exception request. The core team then decides on it, "
+    "before it reviews the sandbox.")
+NOT_LOADED_LEAD = ("A hard failure blocks submission until it is fixed or has an exception request. `sandbox.json` "
+                   "does not load yet, so `check` cannot read an exception request from it: fix what stops it "
+                   "loading first.")
+
+
+def _how_many(n: int, k: int, words: str, none: str = "") -> str:
+    """", both answered" and the like: how many of n have what `words` names; `none` when no one has."""
+    if not n:
+        return ""
+    if not k:
+        return f", {none}" if none else ""
+    if k == n:
+        return f", {'' if n == 1 else 'both ' if n == 2 else 'all '}{words}"
+    return f", {k} {words}"
+
+
+def counts_line(readiness: dict) -> str:
+    """The counts under the status, in words a scientist knows (rehearsals of 2026-11-20: "defaults taken without
+    a decision" meant nothing to them). `check` and `pack` both print it."""
+    hard, flags = readiness["hard_failures"], readiness["flags"]
+    requested = readiness.get("hard_failures_with_request") or 0
+    noted = flags - readiness["flags_without_note"]
+    return (f"Problems that block submission (hard failures): {hard}"
+            f"{_how_many(hard, requested, 'with a request for an exception')}. "
+            f"Questions for you (flags): {flags}"
+            f"{_how_many(flags, noted, 'answered', 'not answered yet' if flags == 1 else 'none answered yet')}. "
+            f"Lines you answered \"not sure\", left at BroadBox's standard setting: "
+            f"{readiness['defaults_without_decision']}.")
+
+
 MODE_WORDS = {("quick", "inline"): "quick mode", ("full", "docker"): "full mode",
               ("full", "worker"): "full mode's tests (worker process, no container)"}
 
@@ -80,14 +123,23 @@ def build_report(run: Run, sheets: dict, *, commit, dirty, unused_notes, seconds
     unanswered = sorted({f.test for f in rec.findings if f.status == FLAG and not answered(f)
                          and overall[f.test] == FLAG})
     counts["flags_without_note"] = len(unanswered)
+    # A test whose status is a hard failure has an exception request when every one of its hard failures, and
+    # every flag it also raised, has a note that still holds.
+    unrequested = sorted({f.test for f in rec.findings if f.status in (HARD_FAILURE, FLAG) and not answered(f)
+                          and overall[f.test] == HARD_FAILURE})
+    counts["hard_failures_without_request"] = len(unrequested)
+    counts["hard_failures_with_request"] = counts[HARD_FAILURE] - len(unrequested)
     not_sure = 0
     for spec in (run.spec or {}).values() if isinstance(run.spec, dict) else ():
         not_sure += len(spec.not_sure)
     full = run.mode == "full" and run.backend == "docker"
-    readiness = {"full_mode": full, "hard_failures": counts[HARD_FAILURE], "flags": counts[FLAG],
+    readiness = {"full_mode": full, "hard_failures": counts[HARD_FAILURE],
+                 "hard_failures_with_request": counts["hard_failures_with_request"],
+                 "hard_failures_without_request": len(unrequested), "flags": counts[FLAG],
                  "flags_without_note": len(unanswered), "defaults_without_decision": not_sure,
                  "errors": counts[ERROR]}
-    readiness["status"] = ready_status(hard_failures=counts[HARD_FAILURE], flags=counts[FLAG],
+    readiness["status"] = ready_status(hard_failures=counts[HARD_FAILURE],
+                                       hard_failures_without_request=len(unrequested), flags=counts[FLAG],
                                        flags_without_note=len(unanswered), defaults_without_decision=not_sure,
                                        full_mode=full)
     broken = [t for t, status in overall.items() if status == ERROR]
@@ -98,7 +150,9 @@ def build_report(run: Run, sheets: dict, *, commit, dirty, unused_notes, seconds
         readiness["status"] = (f"{lead}{before}{len(broken)} test{'s' if len(broken) != 1 else ''} failed inside "
                                f"BroadBox itself ({', '.join(broken)}). That is BroadBox's to fix, and nothing in "
                                "the sandbox causes it. Send `.broadbox/check-report.json` to BroadBox.")
-    readiness["plain"] = PLAIN_ONCE_FULL if readiness["status"] == ONCE_FULL else None
+    readiness["plain"] = plain_status(hard_failures=counts[HARD_FAILURE],
+                                      hard_failures_without_request=len(unrequested), flags=counts[FLAG],
+                                      flags_without_note=len(unanswered), full_mode=full, errors=len(broken))
     variants = []
     for vr in run.variants:
         found = _variant_findings(run, vr)
@@ -264,6 +318,10 @@ def _entry_lines(run: Run, group: list, *, flag: bool) -> list[str]:
     pad, first = 8, "    - "
     scope = _scope(run, group).strip()
     lines = []
+    if flag and f.question:
+        # The plain question comes first: it is what the assistant drafts an answer to and brings to the scientist.
+        lines.append(_wrap(f"Ask the scientist: \"{f.question}\"", pad, first=first))
+        first = "      "
     if f.where:
         lines.append(_wrap(f"Where: {f.where}" + (f" {scope}" if scope else ""), pad, first=first))
         first = "      "
@@ -276,8 +334,6 @@ def _entry_lines(run: Run, group: list, *, flag: bool) -> list[str]:
     if f.fix:
         lines.append(_wrap(("What to do: " if flag else "Fix: ") + f.fix, pad, first=first))
     if flag:
-        if f.question:
-            lines.append(_wrap(f"Ask the scientist: \"{f.question}\"", pad, first="      "))
         states = {x.note_state for x in group}
         noted = [x for x in group if x.note is not None]
         if noted and len(noted) == len(group) and states == {"answered"}:
@@ -290,12 +346,41 @@ def _entry_lines(run: Run, group: list, *, flag: bool) -> list[str]:
         else:
             missing = [x.variant for x in group if x.note is None and x.variant]
             which = f" for {', '.join(missing)}" if noted and missing else ""
-            lines.append(_wrap(f"No note yet{which}. Write the scientist's own words in `check_notes` of "
+            lines.append(_wrap(f"No note yet{which}. Write the note the scientist confirmed in `check_notes` of "
                                f"`sandbox.json`: {{\"test\": \"{f.test}\", \"variant\": "
                                + (f"\"{f.variant}\"" if f.variant and run.several_variants
                                   and len({x.variant for x in group}) < len(run.variants) else "null")
                                + ", \"note\": \"...\"}.", pad, first="      "))
+    elif _holds_notes(run):
+        lines += _request_lines(run, group, pad)
     return lines
+
+
+def _holds_notes(run: Run) -> bool:
+    """`sandbox.json` loaded, so its `check_notes` were read. A file that does not load holds no request."""
+    return run.sandbox is not None and not run.config_broken
+
+
+def _request_lines(run: Run, group: list, pad: int) -> list[str]:
+    """Under a hard failure: whether an exception is requested, with the note."""
+    states = {x.note_state for x in group}
+    noted = [x for x in group if x.note is not None]
+    if noted and len(noted) == len(group) and states == {"answered"}:
+        return [_wrap(f"Exception requested: \"{noted[0].note.get('note')}\"", pad, first="      ")]
+    if noted and "changed" in states:
+        return [_wrap(f"Exception requested: \"{noted[0].note.get('note')}\"", pad, first="      "),
+                _wrap("This hard failure changed since the request was written, so the request counts as none. "
+                      "Show the scientist the hard failure again, update the note if they still ask for the "
+                      "exception, and delete the note's `measured` entry in `sandbox.json`; `check` writes it "
+                      "again.", pad, first="      ")]
+    missing = [x.variant for x in group if x.note is None and x.variant]
+    which = f" for {', '.join(missing)}" if noted and missing else ""
+    if group[0].variant and run.several_variants and len({x.variant for x in group}) < len(run.variants):
+        # A request for one variant names it; the opening of part 1 gives the form for every variant.
+        return [_wrap(f"No exception requested{which}. A request for this variant would be {{\"test\": "
+                      f"\"{group[0].test}\", \"variant\": \"{group[0].variant}\", \"note\": \"...\"}}.", pad,
+                      first="      ")]
+    return [_wrap(f"No exception requested{which}.", pad, first="      ")]
 
 
 def _gate_detail(run: Run, vr, gate: str) -> str:
@@ -397,7 +482,8 @@ def _table(vr, name: str, b: dict, w: dict) -> list[str]:
     if w["ceilings"].get("replicates"):
         lo, hi = w["ceilings"]["replicates"]
         digits = 3 if _score(lo) == _score(hi) and lo != hi else 2
-        lines.append(_row("ceiling from replicates", f"{lo:.{digits}f} to {hi:.{digits}f}", ""))
+        lines.append(_row("your replicates against each other", f"{lo:.{digits}f} to {hi:.{digits}f}", "",
+                          "about the best any answer can expect"))
     role_words = {"reference": "scripted reference strategy", "shortcut": "scripted shortcut strategy",
                   "uninformed": "scripted uninformed strategy"}
     for kind in ("reference", "shortcut", "uninformed"):
@@ -444,7 +530,7 @@ def _table(vr, name: str, b: dict, w: dict) -> list[str]:
             unscored[f.get("status")] = unscored.get(f.get("status"), 0) + 1
             continue
         lines.append(_row("placeholder, " + f["words"], _score(f["score"]), _score(f["scaled"]),
-                          mark(f["score"]) + "tagged"))
+                          mark(f["score"]) + "BroadBox labels it a placeholder"))
     for status, n in unscored.items():
         why = " (the sample results hold no measurement of them)" if w.get("sample_only") else ""
         lines.append(_wrap(f"{n} fixed uninformed answer{'s' if n != 1 else ''} got the status "
@@ -628,8 +714,7 @@ def render_text(run: Run, report: dict, sheets: dict) -> str:
         out.append(_wrap(f"Note: {line}", 2, first=""))
 
     # The review sheet.
-    out += ["", "What BroadBox understood (the review sheet: the scientist reads it and confirms \"yes, this is my "
-                "sandbox\")"]
+    out += ["", _wrap(SHEET_HEADING, 0)]
     printed = None
     for vr in run.variants:
         sheet = sheets.get(vr.key)
@@ -647,9 +732,11 @@ def render_text(run: Run, report: dict, sheets: dict) -> str:
         for line in sheet.held_out_lines:
             out.append(_wrap(line, 2))
         if printed is not None and sheet.statement == printed[1]:
-            out.append(_wrap(f"The final-evaluation statement is the same as for variant {printed[0]}.", 2))
+            out.append(_wrap(f"{STATEMENT_HEADING}: the same as for variant {printed[0]}.", 2))
         else:
-            out.append("  The final-evaluation statement:")
+            out.append(_wrap(f"{STATEMENT_HEADING}:", 4, first="  "))
+            if sheet.statement_lead:
+                out.append(_wrap(sheet.statement_lead, 4, first="  "))
             for line in sheet.statement:
                 out.append(_wrap(line, 5, first="  "))
             printed = printed or (vr.name, sheet.statement)
@@ -659,9 +746,13 @@ def render_text(run: Run, report: dict, sheets: dict) -> str:
 
     # Part 1.
     hard = [f for f in rec.findings if f.status == HARD_FAILURE]
-    out += ["", "1. Must be fixed before submission"]
+    out += ["", PART_1]
     if not hard:
         out.append("  No hard failures.")
+    elif _holds_notes(run):
+        out.append(_wrap(HARD_FAILURES_LEAD, 2))
+    else:
+        out.append(_wrap(NOT_LOADED_LEAD, 2))
     out += _entries(run, hard, flag=False)
     errors = [f for f in rec.findings if f.status == ERROR]
     if errors:
@@ -674,13 +765,11 @@ def render_text(run: Run, report: dict, sheets: dict) -> str:
 
     # Part 2.
     flags = [f for f in rec.findings if f.status == FLAG]
-    out += ["", "2. Flags for the core team"]
+    out += ["", PART_2]
     if not flags:
         out.append("  No flags.")
     else:
-        out.append(_wrap("A flag never blocks submission. Explain each one to the scientist in plain words, ask "
-                         "its question, and write the scientist's own words down as its note. Never draft a note "
-                         "yourself.", 2))
+        out.append(_wrap(FLAGS_LEAD, 2))
     out += _entries(run, flags, flag=True)
     for line in report.get("unused_notes") or ():
         out.append(_wrap(line, 2))
@@ -751,9 +840,13 @@ def render_text(run: Run, report: dict, sheets: dict) -> str:
     # Tests this version does not run.
     missing = report["not_run_in_this_version"]
     if missing:
-        out += ["", "Not run in this version of BroadBox (never counted as a pass)"]
-        for t in missing:
-            out.append(_wrap(t["name"], 7, first=f"  {t['id']:<5}"))
+        # One line with the ids: their 18 formal names made the report long and told the scientist nothing.
+        n = len(missing)
+        out += ["", "Not run in this version of BroadBox",
+                _wrap(f"{n} test{'s are' if n != 1 else ' is'} not built in this version and never count"
+                      f"{'' if n != 1 else 's'} as a pass: " + ", ".join(t["id"] for t in missing) + ". What each "
+                      "one tests is in `.broadbox/check-report.json`, under `not_run_in_this_version`.", 4,
+                      first="  ")]
 
     # Counts and the ready status.
     out.append("")
@@ -761,9 +854,7 @@ def render_text(run: Run, report: dict, sheets: dict) -> str:
                f"failure{'s' if counts[HARD_FAILURE] != 1 else ''}, {counts[FLAG]} flag{'s' if counts[FLAG] != 1 else ''}"
                f", {counts[SKIPPED]} skipped, {counts[UNCHECKED]} unchecked, {counts[ERROR]} "
                f"error{'s' if counts[ERROR] != 1 else ''}, {counts[NOT_RUN]} not run in this version.")
-    noted = readiness["flags"] - readiness["flags_without_note"]
-    out.append(f"Flags with a note: {noted} of {readiness['flags']}. Defaults taken without a decision: "
-               f"{readiness['defaults_without_decision']}.")
+    out.append(_wrap(counts_line(readiness), 0))
     out.append(_wrap(readiness["status"], 0))
     if readiness.get("plain"):
         out.append(_wrap(readiness["plain"], 0))

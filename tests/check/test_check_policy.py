@@ -68,6 +68,9 @@ def test_severity_follows_the_part_or_the_kind_of_reference_answer():
     assert policy.test("C3").severity_for(reference_kind="sample") == "unchecked"
     assert policy.test("A5").severity_for("repeats") == "hard_failure"
     assert policy.test("A5").severity_for("permuted_list") == "flag"
+    # E3: a hidden value in code and a real number in the example can match by chance, so they only ask.
+    assert policy.test("E3").severity_for("never_shown") == "hard_failure"
+    assert {policy.test("E3").severity_for(p) for p in ("bought", "in_code", "example_values")} == {"flag"}
     assert policy.test("E2").is_by_construction() and policy.test("A6").is_by_construction("charging")
     assert not policy.test("A6").is_by_construction("invalid_examples")
 
@@ -89,7 +92,6 @@ def test_every_test_that_can_flag_has_a_fixed_question_for_the_scientist():
 UNDEFINED = ("reference answer", "reference strategy", "scripted", "answer key", "held-out", "held out",
              "framing", "oracle", "uninformed", "`", "sandbox.json", "check world", "hidden instance",
              "public file", "validator", "evaluate")
-EXPLAINED = {"D2": ("reference strategy",)}       # "(your reference strategy)" follows its explanation
 
 
 def test_every_question_for_the_scientist_stands_on_its_own_in_plain_words():
@@ -101,10 +103,6 @@ def test_every_question_for_the_scientist_stands_on_its_own_in_plain_words():
             seen += 1
             low = question.lower()
             for word in UNDEFINED:
-                if word in EXPLAINED.get(test_id, ()):
-                    assert "a simple scripted approach that only uses the allowed experiments (your reference " \
-                           "strategy)" in low
-                    continue
                 if word == "scripted":
                     assert "scripted" not in low or "simple scripted approach" in low, (test_id, question)
                     continue

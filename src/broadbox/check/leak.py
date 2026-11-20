@@ -4,7 +4,10 @@ agent's container).
 
 The surface is built by playing a run through the real box server on a copy of each check world that carries a
 random token in its hidden state and in `context`, and collecting every string and file an agent could receive.
-E3 also reads the sandbox's public files, since a hidden value copied into one is public from then on.
+E3 also reads the sandbox's public files, since a hidden value copied into one is public from then on. Its
+Python files are public code: a hidden value there is a flag (part `in_code`). In a sandbox with one fixed hidden
+system, E3 also compares the example report and the specification's Example line with the real report of the
+example request (part `example_values`, a flag).
 
 E3 finds whole values only. Rounded, transformed or partial copies pass it, and the report says so.
 """
@@ -19,14 +22,16 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from broadbox.config import canonical_json, parse_json, read_rubric
-from broadbox.runtime import World
+from broadbox.runtime import Call, Report, World
+from broadbox.runtime.examples import example_path
 from broadbox.runtime.worlds import ARCHIVE_SUFFIXES, GENERATED_FOLDERS, hidden_digest
 from broadbox.server import open_run
 from broadbox.server.envelope import plain
+from broadbox.spec import join_and
 from broadbox.text import compose_opening_message, read_instructions_file
 
 from .context import CheckWorld, Run, VariantRun
-from .functional import ENTRY, RATIONALE, near_misses, valid_requests
+from .functional import ENTRY, RATIONALE, _mode, near_misses, valid_requests
 from .scoring import evaluation_secret
 
 TOKEN_KEY = "broadbox_check_token"
@@ -507,8 +512,11 @@ def _interface_values(vr: VariantRun, world) -> tuple[set, list]:
 
 
 def _public_files(run: Run) -> list:
-    """The sandbox's public files that hold text: everything outside `private/` and `local/`, without code and
-    without what `broadbox` commands write. `local/` is never submitted, so it is neither public nor private."""
+    """The sandbox's public files that hold text: everything outside `private/` and `local/`, without what
+    `broadbox` commands write. `local/` is never submitted, so it is neither public nor private.
+
+    Python files are public code (`sandbox.py`, `public.py`, `prepare_table.py`, `strategies/`), which counts as
+    visible to the agent. They are marked `code`: a hidden value found in one is E3's part `in_code`, a flag."""
     out = []
     for path in sorted(p for p in run.folder.rglob("*") if p.is_file()):
         rel = path.relative_to(run.folder)
@@ -516,7 +524,7 @@ def _public_files(run: Run) -> list:
         if parts[0].lower() in (PRIVATE, LOCAL) or parts[0] in (".git", ".venv", *GENERATED_FOLDERS) \
                 or "__pycache__" in parts:
             continue
-        if path.suffix in (".py", ".pyc", ".npz", ".npy", ".gz", ".zip", ".png", ".jpg", ".pdf") \
+        if path.suffix in (".pyc", ".npz", ".npy", ".gz", ".zip", ".png", ".jpg", ".pdf") \
                 or path.name.endswith(ARCHIVE_SUFFIXES) or path.name.startswith("."):
             continue
         try:
@@ -525,7 +533,8 @@ def _public_files(run: Run) -> list:
             text = path.read_text(encoding="utf-8")
         except (UnicodeDecodeError, OSError):
             continue
-        out.append({"where": rel.as_posix(), "text": text, "report": False, "file": True})
+        out.append({"where": rel.as_posix(), "text": text, "report": False, "file": True,
+                    "code": path.suffix == ".py"})
     return out
 
 
@@ -779,6 +788,7 @@ def never_shown(run: Run, vr: VariantRun) -> None:
         return None
 
     found = []      # (place, what was found there and where it comes from)
+    in_code = []    # the same, in a Python file: a flag (part `in_code`), never a hard failure
     for item, readings, flat in corpus:
         hit = None
         for runs in (strict, raw_held, loose):
@@ -793,9 +803,11 @@ def never_shown(run: Run, vr: VariantRun) -> None:
         # A public prose file may use the same word, or the same sentence, as a private one without giving
         # anything away: the specification is public and describes the system. So text values of the wider
         # hidden state and sentences of private text files are looked for in what the agent can receive and in
-        # public data files, and not in public prose.
+        # public data files, and not in public prose. Code is like prose for text values: it names the categories
+        # the private data holds in order to read or filter them ("blank control", "vehicle"), so only the text
+        # values of the reference answer and the held-out truths are looked for in it.
         prose = item.get("file") and item["where"].lower().endswith((".md", ".txt", ".rst"))
-        if hit is None and not prose:
+        if hit is None and not prose and not item.get("code"):
             got = text_hit(item, loose_strings)
             if got is not None:
                 hit = (got[0], f"a text value of {got[1]}")
@@ -804,14 +816,16 @@ def never_shown(run: Run, vr: VariantRun) -> None:
             if sentence is not None:
                 hit = (_place(item, None), f"a sentence of {sentences[sentence]}")
         if hit is not None:
-            found.append(hit)
+            (in_code if item.get("code") else found).append(hit)
     copies = _private_copies(run)
     blind = ("E3 finds whole values only: a run of numbers or a text copied as it is. Rounded, transformed or "
              "partial copies pass it.")
     vr.not_tested.append(blind) if blind not in vr.not_tested else None
     failed = False
+    named = []      # the places E3 reports, so that `example_values` does not report them again
     if found or copies:
         found = sorted(set(found))
+        named += [place for place, _ in found]
         bits = []
         if found:
             shown = [f"{place}: {what}" for place, what in found[:6]]
@@ -834,9 +848,11 @@ def never_shown(run: Run, vr: VariantRun) -> None:
                 continue
             got = number_hit(item, readings, raw_bought)
             if got is not None:
-                out_of_place.append((got[0], f"{got[1]} numbers in a row are those of {got[2]}"))
+                hit = (got[0], f"{got[1]} numbers in a row are those of {got[2]}")
+                (in_code if item.get("code") else out_of_place).append(hit)
         if out_of_place:
             out_of_place = sorted(set(out_of_place))
+            named += [place for place, _ in out_of_place]
             shown = [f"{place}: {what}" for place, what in out_of_place[:6]]
             more = f" The same holds in {len(out_of_place) - 6} more place(s)." if len(out_of_place) > 6 else ""
             rec.fail("E3", "Measurements that the agent should pay for appear outside a report. "
@@ -846,8 +862,109 @@ def never_shown(run: Run, vr: VariantRun) -> None:
                      part="bought", where=out_of_place[0][0],
                      measured={"places": [place for place, _ in out_of_place]}, **where)
             failed = True
+
+    # Hidden values in the sandbox's code. Code is public and counts as visible to the agent, but a value in it
+    # may be public on purpose (a constant of the field), so this is a flag that asks.
+    if in_code:
+        in_code = sorted(set(in_code))
+        shown = [f"{place}: {what}" for place, what in in_code[:6]]
+        more = f" The same holds in {len(in_code) - 6} more place(s)." if len(in_code) > 6 else ""
+        rec.fail("E3", "Python code outside `private/` holds values that are also in the hidden data (the files "
+                 "in `private/` and the hidden state). Anyone with the public files of the sandbox can read this "
+                 "code, so the agent may see it. " + ". ".join(shown) + "." + more,
+                 "If these values are hidden, move them into a file in `private/` and read that file with "
+                 "`private_file`; if they are public, write why in this flag's note.",
+                 part="in_code", where=in_code[0][0], measured={"places": [place for place, _ in in_code]},
+                 **where)
+        failed = True
+    if example_values(run, vr, named, digits):
+        failed = True
     if not failed:
         rec.passed("E3", measured={"surface_items": len(surface), "public_files": len(files)}, **where)
+
+
+_PLACE = re.compile(r"^(?P<file>.*?)(?:, (?:near )?line (?P<line>\d+))?$")
+
+
+def example_values(run: Run, vr: VariantRun, named: list, digits: int) -> bool:
+    """E3, part `example_values` (a flag): numbers of the example report and of the specification's Example
+    line that equal the real report of the example request. Both are public and should hold invented numbers.
+
+    Only a sandbox with one fixed hidden system is compared (a recorded table, a model or `public.json`); one
+    whose hidden system is drawn per run (`instances`) cannot leak a fixed system through its example. The real
+    report is `oracle`'s on the example request, in the mode `oracle_tests` calls it for H2. Where the
+    evaluation is the oracle's report on a request (`report_is_evaluation`), the box server also calls it in
+    final mode, which a model may answer without the run's noise, so that report counts too. For a recorded
+    table the real report also holds every replicate row of the condition, since a run with `repeats: fresh`
+    reads one of them. Numbers that the request or a public list holds, and 0 and 1, are left out. A file (or
+    the Example line) where E3 already found something (`named`) is left out too: that finding names it.
+    Returns whether it flagged."""
+    rt, ex = vr.rt, vr.examples
+    if rt.has_instances or not vr.sends_requests or "oracle" not in rt.functions or not vr.worlds \
+            or ex is None or not ex.requests:
+        return False
+    cw = vr.worlds[0]
+    modes = [_mode(vr)] + (["final"] if vr.interactive and vr.variant.report_is_evaluation else [])
+    real, public = set(), {0.0, 1.0}
+    for request in ex.requests:
+        request = plain(request)
+        public.update(flatten_numbers(request, [], digits))
+        for mode in modes:
+            out = rt.oracle(cw.world, request, Call(mode=mode))
+            if isinstance(out, Report):
+                real.update(flatten_numbers(plain(out.report), [], digits))
+        if rt.kit is not None:
+            for row in rt.kit.cells.get(rt.kit.cell_of(request)) or ():
+                real.update(r for r in (_round(row.get(c), digits) for c in rt.kit.value_columns) if r is not None)
+    for numbers in declared_public(vr, digits):
+        public |= numbers
+    public.update(flatten_numbers(plain(cw.world.public), [], digits))
+    real -= public
+    if not real:
+        return False
+    told = {(m.group("file"), int(m.group("line")) if m.group("line") else None)
+            for m in (_PLACE.match(place) for place in named)}
+
+    hits = []       # (place, how many numbers are the same, of how many compared)
+    if ex.report is not None:
+        rel = ex.path("report.json")
+        numbers = [x for x in flatten_numbers(plain(ex.report), [], digits) if x not in public]
+        same = [x for x in numbers if x in real]
+        if same and not any(file == rel for file, _ in told):
+            try:
+                text = example_path(run.folder, vr.name, "report.json").read_text(encoding="utf-8")
+                at = numbers_with_lines(text, digits)
+                lines = sorted({n for x, n in zip(at.values, at.lines) if x in same})
+            except (OSError, UnicodeDecodeError):
+                lines = []
+            where_lines = (f", line {lines[0]}" if len(lines) == 1 else
+                           f", lines {join_and([str(n) for n in lines])}" if 1 < len(lines) <= 3 else
+                           f", lines {lines[0]} to {lines[-1]}" if lines else "")
+            hits.append((rel + where_lines, len(same), len(numbers)))
+    spec = (run.spec or {}).get(vr.task) if isinstance(run.spec, dict) else None
+    ln = spec.line("A7", vr.name) if spec is not None else None
+    if ln is not None and len(ln.cells) == 2:
+        asked = set(text_numbers(ln.cells[0], digits))
+        numbers = [x for x in text_numbers(ln.cells[1], digits) if x not in public and x not in asked]
+        same = [x for x in numbers if x in real]
+        on_line = any(file == spec.file and line is not None and ln.line_number <= line <= ln.end_line
+                      for file, line in told)
+        if same and not on_line:
+            hits.append((f"{spec.file}, line {ln.line_number} (the Example line)", len(same), len(numbers)))
+    if not hits:
+        return False
+    shown = [f"{place}: " + ("its one number" if total == 1 else f"all {total} of its numbers" if n == total
+                             else f"{n} of its {total} numbers") for place, n, total in hits]
+    rec, where = run.rec, run.where(vr)
+    rec.fail("E3", "The example shows numbers that the hidden system itself reports for the example request, so "
+             "they may be real measurements. " + ". ".join(shown) + ". Numbers that the request or a public list "
+             "holds, and 0 and 1, are not compared.",
+             "In each place named, replace these numbers with invented ones of the same form; if they are "
+             "invented and equal a real value by chance, write that in this flag's note.",
+             part="example_values", where=hits[0][0].split(" (")[0],
+             measured={"places": [place for place, _, _ in hits], "same_numbers": sum(n for _, n, _ in hits)},
+             **where)
+    return True
 
 
 def _private_copies(run: Run) -> list[str]:

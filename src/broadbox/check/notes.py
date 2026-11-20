@@ -1,22 +1,26 @@
-"""Notes on flags (contract 13.8): `check_notes` in `sandbox.json`.
+"""Notes on flags (contract 13.8) and exception requests on hard failures: `check_notes` in `sandbox.json`.
 
-A note is `{test, variant, note, measured}`. The coding assistant writes the first three, in the scientist's
-words; `variant` is `null` when the note covers every variant. `check` writes `measured`, the flag's measured
-values, the first time it sees the note beside the flag. A flag with a note counts as answered. It is shown as
-new again only when its measured values differ from the note's `measured`. A note never changes a severity or
-a status.
+A note is `{test, variant, note, measured}`. The coding assistant writes the first three, as the scientist
+confirmed them; `variant` is `null` when the note covers every variant. `check` writes `measured` the first time
+it sees the note beside its findings. A note on a flag answers it. A note on a hard failure is an exception
+request: the scientist and their assistant hold that `check` is wrong for this sandbox, or met a case it did not
+foresee, and the core team decides. Either kind is shown as new again only when what it was written for changes.
+A note never changes a severity or a status.
 """
 
 from __future__ import annotations
 
+import re
+
 from .context import Run
 from .jsonedit import insert_member
-from .outcome import FLAG, clean
+from .outcome import FLAG, HARD_FAILURE, clean
 
 # Two numbers this close, relative to their size, are the same measured value. Scores of random uninformed
 # answers move a little with the number of draws that fit the time allowance; a note is asked for again only
 # when what was measured changed by more than that.
 TOLERANCE = 0.02
+NOTED = (FLAG, HARD_FAILURE)
 
 
 def _same(a, b) -> bool:
@@ -40,14 +44,40 @@ def _key(f) -> str:
     return ", ".join(bits)
 
 
+def _measured(f) -> dict:
+    """What a note records of one finding. For a flag, its measured values, which are the same in quick and in
+    full mode. For a hard failure, its part and place: many hard failures measure counts that grow with the
+    number of check worlds (3 in quick mode, 5 in full mode, which `pack` runs with Docker) or timings, and a
+    request confirmed after a quick run must still hold in full mode. Line numbers are left out of the place, so
+    an edit elsewhere in the file does not ask the scientist again."""
+    if f.status == FLAG:
+        return clean(f.measured or {})
+    out = {}
+    if f.part:
+        out["part"] = f.part
+    if f.where:
+        out["where"] = re.sub(r",?\s*(?:near )?line \d+", "", f.where)
+    return out
+
+
+def _now(found: list):
+    if len(found) == 1:
+        return _measured(found[0])
+    by_key: dict = {}
+    for f in found:
+        by_key.setdefault(_key(f), []).append(_measured(f))
+    # Several findings of one test in one variant (H1 often has several) keep each one, in report order.
+    return {k: v[0] if len(v) == 1 else v for k, v in by_key.items()}
+
+
 def attach(run: Run, write: bool = True) -> list[str]:
-    """Attach each note to its flag, decide whether the flag is answered, and write `measured` into
-    `sandbox.json` for a note that has none. Returns sentences about notes that match no flag."""
+    """Attach each note to its flags and hard failures, decide whether it still answers them, and write
+    `measured` into `sandbox.json` for a note that has none. Returns sentences about notes that match nothing."""
     raw = run.sandbox.raw.get("check_notes") if run.sandbox is not None else None
     notes = raw if isinstance(raw, list) else []
-    flags = [f for f in run.rec.findings if f.status == FLAG]
+    noted = [f for f in run.rec.findings if f.status in NOTED]
     by_note: dict[int, list] = {}
-    for f in flags:
+    for f in noted:
         best = None
         for i, note in enumerate(notes):
             if not isinstance(note, dict) or note.get("test") != f.test:
@@ -64,10 +94,7 @@ def attach(run: Run, write: bool = True) -> list[str]:
         note = notes[i]
         if not isinstance(note.get("note"), str) or not note["note"].strip():
             continue   # an entry with no words answers nothing
-        if len(found) == 1:
-            now = clean(found[0].measured or {})
-        else:
-            now = {_key(f): clean(f.measured or {}) for f in found}
+        now = _now(found)
         if "measured" not in note:
             state = "answered"
             to_write.append((i, now))
@@ -87,8 +114,8 @@ def attach(run: Run, write: bool = True) -> list[str]:
             if written:
                 path.write_text(text, encoding="utf-8")
                 run.drafts.append(f"Wrote the measured values beside {written} note(s) in `sandbox.json` "
-                                  "(`check_notes[].measured`). A noted flag is shown as new again only when "
-                                  "these values change.")
+                                  "(`check_notes[].measured`). A noted flag or hard failure is shown as new again "
+                                  "only when these values change.")
         except OSError:
             pass
     unused = []
@@ -97,9 +124,9 @@ def attach(run: Run, write: bool = True) -> list[str]:
             continue
         test = str(note.get("test"))
         if test[:1] == "V" and test[1:].isdigit():
-            continue   # a note on a reviewer's question (15.6); `broadbox review` reads it
+            continue   # a note on a reviewer's question (review/rubric.toml); the reviewer reads it
         variant = f", variant {note['variant']}" if note.get("variant") else ""
-        unused.append(f"The note on {test}{variant} matches no flag of this run.")
+        unused.append(f"The note on {test}{variant} matches no flag or hard failure of this run.")
     return unused
 
 
@@ -116,4 +143,5 @@ def _plain(value):
 
 
 def answered(f) -> bool:
+    """A flag with a note that still answers it, or a hard failure with an exception request that still holds."""
     return f.note is not None and f.note_state == "answered"

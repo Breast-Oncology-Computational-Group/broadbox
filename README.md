@@ -1,123 +1,71 @@
 # BroadBox sandbox starter
 
-This repository is where a scientist and their coding assistant start when they build a science sandbox for
-BroadBox. A science sandbox is a controlled setting in which an AI agent runs experiments within a budget to
-learn the rules of a hidden system, then hands in a final answer that is scored against hidden truth. The
-scientist writes the specification in plain words. The coding assistant writes everything else. BroadBox runs
-the agents and tests the sandbox.
+BroadBox is the Broad Institute's collection of science sandboxes. A science sandbox is a controlled setting in
+which an AI agent runs a limited number of experiments to learn how a hidden system works, then hands in a final
+answer that is evaluated using known rules, withheld evidence, or new experiments, none of which it sees. This
+repository is where a scientist and their AI coding
+assistant build one: the scientist brings the science and answers questions in plain words, and the assistant
+writes everything else.
 
-**Status: Version 0.1, work in progress.**
+**Version 0.1, work in progress.**
+
+## Start here
+
+1. Read `GUIDE.md`, one page on what you will be asked. `WALKTHROUGH.md` shows what a session looks like.
+2. Follow `SETUP.md` once, before the event.
+3. Open your coding assistant in this folder and tell it: "Read AGENTS.md and help me build my sandbox."
+
+To shape an idea before you install anything, attach `IDEA-HELPER.md` to any chat assistant.
 
 ## Who reads what
 
 | File | For | What it is |
 |---|---|---|
 | `GUIDE.md` | The scientist | The six questions on one page, with the box "Before you come" |
-| `WALKTHROUGH.md` | The scientist | One rehearsal session, from the first question to the two files submitted |
+| `WALKTHROUGH.md` | The scientist | One session, from the first question to the two files submitted |
 | `SETUP.md` | The scientist, once | Install steps, and the one sentence that starts any coding assistant |
 | `IDEA-HELPER.md` | The scientist, before the event | Everything needed to shape an idea with any chat assistant, in one file |
-| `AGENTS.md` | The coding assistant | Its instructions. The only instruction file for a creator's assistant |
+| `AGENTS.md` | The coding assistant | Its instructions |
 | `HELPER.md` | The coding assistant | How to interview the scientist |
-| `REFERENCE.md` | The coding assistant | The format of every file it writes, with snippets that a test keeps working |
+| `REFERENCE.md` | The coding assistant | The format of every file it writes |
 | `SPECIFICATION-TEMPLATE.md` | Both | The blank specification |
-| `review/rubric.toml` | Both | What the reviewer will ask, once it is built |
-| `review/notebook-rubric.toml` | Both | The draft rubric for the review of every agent's notebook |
+| `review/REVIEWER.md` | The reviewer | Instructions for a second AI that reviews a finished sandbox with a fresh eye |
+| `review/rubric.toml` | The reviewer, and anyone curious | The questions the reviewer answers |
+| `review/notebook-rubric.toml` | Anyone curious | The draft rubric for reviewing every agent's notebook |
 
 ## Layout
 
 ```
-AGENTS.md                  instructions for any coding assistant (the only instruction file)
+AGENTS.md                  instructions for any coding assistant
 GUIDE.md                   for the scientist: the six questions on one page
-WALKTHROUGH.md             for the scientist: what building one looks like, from a rehearsal
+WALKTHROUGH.md             for the scientist: what building one looks like
 HELPER.md                  how the coding assistant interviews the scientist
 REFERENCE.md               the formats of every file the coding assistant writes
 IDEA-HELPER.md             the same, complete in one file, for any chat assistant with nothing installed
 SETUP.md                   install steps, and one sentence that starts any assistant
 SPECIFICATION-TEMPLATE.md  the blank specification
-review/                    what the reviewer asks, and the draft notebook rubric
+review/                    the reviewer's instructions and questions, and the draft notebook rubric
 examples/
-  recorded-measurements/   recorded measurements; no code       the answer is a list of values
-  gene-network/            rules we wrote; two variants         the specimen is a change to the system
-  small-model/             a predictive model; one design       the model's report on the design is the evaluation
-  wet-design/              a real lab; one design, no results   a choice from a public list, scored on sample results
+  recorded-measurements/   a table of measurements; no code     the answer is a list of predicted values
+  gene-network/            rules we wrote; two sizes            experiments change it; the answer is its wiring
+  small-model/             a model trained on real data         one design, scored by the model
+  wet-design/              a real lab; no results yet           one design from a list, measured after the run
 sandboxes/                 your own sandbox goes here, copied from the closest example; its local/ folder
                            holds what never leaves your computer
 src/, tests/               BroadBox itself; never edited by a creator
 maintainers/               scripts for the people who maintain this repository
 ```
 
-`assistant-settings/`, the permission settings for each supported coding assistant, is planned and not yet in
-this repository. `IDEA-HELPER.md` is generated by `maintainers/build_idea_helper.py`; do not edit it by hand.
-
 ## Commands
 
-The coding assistant runs these from the sandbox's folder, as `uv run broadbox <command>`.
+The coding assistant runs these from the sandbox's folder, as `uv run broadbox <command>`. You never need to
+type them.
 
 | Command | What it does |
 |---|---|
-| `broadbox check` | The quick tests, with no AI model. The report opens with the review sheet |
-| `broadbox check --full` | The same tests through the sandbox's software image. Needs Docker |
-| `broadbox check --no-write` | The quick tests, writing nothing but Python's own caches: for comparing designs without overwriting drafts |
-| `broadbox serve` | Serves one trial run of the sandbox to an agent program the scientist starts in a folder away from the repository. No Docker |
-| `broadbox call` | Calls one tool of a served run, for smoke tests |
-| `broadbox pack` | Checks, then writes the two archives to submit: a public one, and a private one with `private/` only. `local/` goes into neither |
-
-## What works in version 0.1
-
-Checked on 20 November 2026 by running each command and the 1,102 automated tests.
-
-**Built and tested.**
-
-- `broadbox check` in quick mode. Each of the four examples ends with no hard failure.
-- `broadbox pack`: the public archive leaves out `private/`, `local/`, the report folder and trial runs. It says
-  not to upload while the sandbox is not ready, or before the scientist has agreed to share the private archive.
-- A sandbox's `local/` folder for what must never leave the scientist's computer, such as the key from coded
-  names to real names: `pack` leaves it out of both archives, git ignores it, and `check` treats it as neither
-  public nor private.
-- A provisional budget for the first scored draft, before the scientist answers the Budget line.
-- `broadbox serve` and `broadbox call`: a run served to an agent program over MCP, with the rationale required
-  on every experiment, the notebook rules, the lock and the evaluation at the end. A run was played through
-  `call`; no agent program has been run against it on this build machine.
-- Judged results with a rubric file, beside measured ones (the `wet-design` example), and a task in which
-  nothing is measured. A judged result stays pending, because judgments cannot be loaded yet.
-- Human-designed baselines in a sandbox's `baselines/` folder.
-- The replay kit's measures, including `within` (a measure computed inside each group, then averaged).
-- A model saved with another library, run with `uv run --with-requirements requirements.txt` (checked with a
-  scikit-learn pickle).
-- 59 of the 77 tests of `check`. The other 18 are listed in every report under "Not run in this version".
-
-**Run on one Linux machine.** Everything that needs Docker: `check --full`, the sandbox's image and its build
-from `requirements.txt`, and `pack`'s full-mode branch. These ran on a shared Linux server (arm64, Ubuntu 24.04,
-Docker Engine 29.2.1) on 19 November, and again on 20 November after that day's changes. On 20 November,
-`check --full` on the four examples ended with no hard failure and the status "Ready for review"
-(`gene-network` with two flags and `wet-design` with one, each carrying a note).
-Checked by hand on 19 November: the containers have no network, a read-only file system and
-no private file in the image; the held-out and reference files are absent while experiments run; a call past its
-time limit is stopped. A full check takes from about a minute to over 20 minutes per example, most of it one
-fresh container per scoring call. What ran and what broke is recorded in `src/broadbox/AGENTS.md`.
-
-Not run: Docker Desktop on macOS or Windows (WSL2), any amd64 machine, rootless Docker. Without Docker,
-`check --full` says so and tests nothing.
-
-**Not built.** The reviewer (`broadbox review` and its idea mode); `broadbox run`, `broadbox run --trial` and
-the overnight runner; file answers; stages; secret held-out sets; prices and a minimum number of experiments;
-structured notes on experiments; program answers; the lab path (lab batches and results that arrive later);
-slow experiments that reply before they finish (waiting with `status`, the list of finished experiments, one
-experiment at a time); a sandbox's own run time limit; loading judgments; grading of notebooks
-(`review/notebook-rubric.toml` is a draft); the permission settings in `assistant-settings/`. Settings for these
-are recognised and refused with "this entry is not available in this version". Until slow experiments are built,
-one experiment call waits for its result, so keep an experiment under about a minute or use the settings `serve`
-prints, which let the agent program wait 300 seconds.
-
-**Rehearsed with simulated scientists.** Between 18 and 20 November, ten rehearsals had one AI play a scientist
-and another AI play the coding assistant, using only this repository: recorded tables (twice with the same
-yeast growth screen, to compare before and after fixes), a predictive model, rules written as code, and a lab
-whose results arrive after the event, with colleagues judging the designs. Eight ended with a packaged sandbox.
-Each round's findings were fixed before the next, with a regression test for every code change.
-`WALKTHROUGH.md` follows one of them.
-
-**For the core team.** While the starter was built and tested, an AI coding assistant was stopped by its own
-safety system twice: once when it wrote code that optimises DNA sequences, and once in a rehearsal of a sandbox
-built on a model that predicts protein yield from bacterial culture conditions. Teams that build sequence-design
-or other biology sandboxes may meet the same stops. `AGENTS.md` tells an assistant to say what it could not
-write, not to look for a way around it, and to continue with the rest.
+| `broadbox check` | Tests the sandbox, with no AI model. The report opens with the review sheet, your sandbox described back in plain words |
+| `broadbox check --full` | The full test: the same tests inside a sealed copy of the sandbox (its software image). Needs Docker. BroadBox runs it itself on every submitted version |
+| `broadbox check --no-write` | The tests, writing nothing: for comparing designs without overwriting drafts |
+| `broadbox serve` | Serves one trial run of the sandbox to an agent program you start, in a folder away from the repository. No Docker |
+| `broadbox call` | Calls one tool of a served run, for the assistant's own tests |
+| `broadbox pack` | Checks, then writes the two files to submit: a public archive, and a private one with `private/` only. `local/` goes into neither |

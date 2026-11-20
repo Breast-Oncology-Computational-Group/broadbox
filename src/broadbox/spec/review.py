@@ -24,6 +24,8 @@ from .statement import final_evaluation_statement
 from .words import format_number, join_and
 
 NOT_MEASURED = "not measured yet"
+# The heading of the final-evaluation statement on the sheet: the agent reads the same ten lines.
+STATEMENT_HEADING = "How the agent's final answer is scored (the agent reads this text too)"
 
 
 @dataclass
@@ -53,8 +55,7 @@ class MainResultScores:
     random_p95: object = None                      # random answers reach this one time in twenty
     coarseness: str | None = None                  # "because only 10 compounds are held out"
     random_mean: object = None                     # what random answers score on average
-    random_meaning: str | None = None              # the kind of random answer quoted, in words
-    random_others: list = field(default_factory=list)  # [(another kind, in words; its 95th percentile)]
+    yes_no: bool = False                           # the main result is right (1) or wrong (0) on each check world
     random_over_worlds: int | None = None          # random_p95 is of an average over this many check worlds
     random_how_often: str | None = None            # how often that average is reached ("about one time in 6")
     averaged: str | None = None                    # "each number is an average over the 3 check worlds, ..."
@@ -94,6 +95,7 @@ class ReviewSheet:
     closing: list[str]
     statement: list[str]
     held_out_lines: list[str] = field(default_factory=list)
+    statement_lead: str = ""          # "In short: ...", printed above the statement on the sheet only
 
     @property
     def lines(self) -> list[str]:
@@ -110,7 +112,8 @@ class ReviewSheet:
 
     @property
     def text(self) -> str:
-        return self.paragraph + "\n\nThe final-evaluation statement:\n" + "\n".join(self.statement)
+        lead = self.statement_lead + "\n" if self.statement_lead else ""
+        return self.paragraph + f"\n\n{STATEMENT_HEADING}:\n" + lead + "\n".join(self.statement)
 
 
 def _score(x) -> str:
@@ -195,6 +198,15 @@ UNINFORMED = "an answer made with no knowledge of the hidden system"
 SCRIPTED = "a short program with no AI model that plays the sandbox"
 HUMAN = "an answer a person designed"
 REFERENCE = "the answer the evaluation should rate best"
+# What each kind of feedback does, for the sheet only: the template's prompt keeps `template.KIND_TAGS`. A
+# scientist could not tell what "(replay, in the damp track)" meant (rehearsals of 2026-11-20).
+KIND_ON_SHEET = {
+    "replay": "each experiment looks up your table (BroadBox's kind: replay)",
+    "damp": "the model answers each experiment (BroadBox's kind: damp)",
+    "dry": "the written rules answer each experiment (BroadBox's kind: dry)",
+    "wet": "the lab measures what the agent proposes (BroadBox's kind: wet)",
+    "none": "every result is judged",
+}
 
 
 def _chosen(ln, variant, facts) -> str:
@@ -216,28 +228,60 @@ def _chosen(ln, variant, facts) -> str:
 
 
 def _random_line(sc: MainResultScores) -> str:
-    """What random answers score on the main result: their average, the bar one in twenty reaches, and, where
-    there are two kinds of random answer, which bar is quoted and why (creator trials of 2026-11-20)."""
-    kind = f" ({sc.random_meaning})" if sc.random_meaning else ""
+    """What random answers score on the main result: their average first, then the bar an answer must beat to
+    count as better than guessing. Which kind of random answer is quoted, and why, is in part 3 of `check`'s
+    report beside the tables (rehearsals of 2026-11-20: "I couldn't say what 'one in twenty reaches 0.29'
+    means")."""
     bits = []
     if sc.random_mean is not None:
-        bits.append(f"score {_score(sc.random_mean)} on average")
+        bits.append(f"right {_score(sc.random_mean)} of the time on average" if sc.yes_no
+                    else f"{_score(sc.random_mean)} on average")
+    line = "Random answers: " + "; ".join(bits)
     if sc.random_p95 is not None:
+        bar = _score(sc.random_p95)
         if sc.random_over_worlds:
             many = "s" if sc.random_over_worlds != 1 else ""
-            bits.append(f"their average over the {sc.random_over_worlds} check world{many} reaches "
-                        f"{_score(sc.random_p95)} {sc.random_how_often or 'one time in twenty'}")
+            line += (f"{'; ' if bits else ''}their average over the {sc.random_over_worlds} check world{many} "
+                     f"reaches {bar} {sc.random_how_often or 'one time in twenty'}")
         else:
-            bits.append(f"{'they ' if bits else ''}reach {_score(sc.random_p95)} one time in twenty"
-                        + (f", {sc.coarseness}" if sc.coarseness else ""))
-    line = f"Random answers{kind} " + "; ".join(bits) + "."
-    often = "" if sc.random_over_worlds else " one time in twenty"
-    for words, m in sc.random_others:
-        line += f" The other kind of random answer, {words}, reaches {_score(m)}{often}."
-    if sc.random_others:
-        line += (" The sheet quotes the harder of the two to beat, because an answer must beat both to count as "
-                 "better than guessing.")
-    return line
+            line += f"{'; ' if bits else ''}one time in twenty they reach {bar}"
+        line += f"{', ' + sc.coarseness if sc.coarseness else ''}. An answer must beat {bar} to count as better " \
+                "than guessing"
+    return line + "."
+
+
+def _scores_lines(v, sc: MainResultScores) -> list[str]:
+    """The scores on the main result: how to read the scale first, then one score per line (rehearsals of
+    2026-11-20: five of six scientists stumbled on the scale when it came last, after one long sentence)."""
+    main = next((r for r in v.results if r.role == "primary"), None)
+    lower = main is not None and main.direction == "lower"
+    head = "Scores on the main result" + (f", {main.name.replace('_', ' ')}" if main is not None else "")
+    head += ", where lower is better" if lower else ""
+    if sc.reference_answer is not None and sc.uninformed is not None:
+        ref, lazy = float(sc.reference_answer), float(sc.uninformed)
+        head += (f": {_score(sc.reference_answer)} is the reference answer and {_score(sc.uninformed)} the best "
+                 "answer made with no knowledge")
+        if _score(sc.reference_answer) != _score(sc.uninformed):
+            side = "below" if ref > lazy else "above"
+            head += (f"; {_score((ref + lazy) / 2)} is halfway, and {side} {_score(sc.uninformed)} is worse than "
+                     "knowing nothing")
+    head += "."
+    if sc.averaged:
+        head += f" {sc.averaged[0].upper()}{sc.averaged[1:]}."
+    ref_kind = {"true_answer": "the true answer", "best_known": "the best known answer",
+                "sample": "the sample answer"}.get(sc.reference_answer_kind or "true_answer", "the reference answer")
+    rows = [f"The reference answer (here: {ref_kind}): {_score(sc.reference_answer)}."]
+    if sc.reference_strategy_name:
+        whose = "a short program built into BroadBox that plays the sandbox" if sc.reference_strategy_builtin else \
+            "a short program written for this sandbox that plays it"
+        rows.append(f"{sc.reference_strategy_name}, {whose} sensibly, with no AI: {_score(sc.reference_strategy)}.")
+    if sc.human_baseline_name:
+        rows.append(f"{sc.human_baseline_name}, {HUMAN}: {_score(sc.human_baseline)}.")
+    here = f" (here: {sc.uninformed_answer})" if sc.uninformed_answer else ""
+    rows.append(f"The best answer made with no knowledge{here}: {_score(sc.uninformed)}.")
+    if sc.random_p95 is not None or sc.random_mean is not None:
+        rows.append(_random_line(sc))
+    return [head] + ["  " + row for row in rows]
 
 
 def _left_as_template(spec, variant, line_id) -> bool:
@@ -362,7 +406,7 @@ def review_sheet(spec: Specification | None, sandbox, variant=None, facts: Revie
     # so that, for example, "a predictive model" and "an invented system" cannot be fused into one claim.
     kind = v.oracle.kind
     b1, b6, b7 = T.BY_ID["B1"], T.BY_ID["B6"], T.BY_ID["B7"]
-    tag = f" ({T.KIND_TAGS[kind]})" if kind in T.KIND_TAGS else ""
+    tag = f"; {KIND_ON_SHEET[kind]}" if kind in KIND_ON_SHEET else ""
     g[2].append(f"Where the feedback comes from: {T.option_text(b1, kind) or kind}{tag}.")
     if kind != "none":
         g[2].append(f"What the hidden system is: {T.option_text(b6, v.framing.origin) or 'not stated'}.")
@@ -371,7 +415,8 @@ def review_sheet(spec: Specification | None, sandbox, variant=None, facts: Revie
     meaning = framing_meaning(v.framing.origin, v.framing.context)
     if label:
         summary = summary_label(v.framing.origin, v.framing.context)
-        g[2].append(f"Framing label: {label[0].lower() + label[1:]}. {summary} means {meaning}.")
+        g[2].append(f"BroadBox's label for this framing (fixed wording): {label[0].lower() + label[1:]}. {summary} "
+                    f"means {meaning}.")
     if kind == "none":
         g[5].append(f"Every result is labelled \"{JUDGED_LABEL}\".")
     one_round = one_round_label(v)
@@ -381,7 +426,7 @@ def review_sheet(spec: Specification | None, sandbox, variant=None, facts: Revie
     if facts.public_lists:
         listed = [f"{name} ({format_number(len(items))} items)" if isinstance(items, (list, tuple)) else name
                   for name, items in facts.public_lists.items()]
-        g[2].append(f"The agent sees these public lists: {join_and(listed)}.")
+        g[2].append(f"Lists the agent sees, named as in the files: {join_and(listed)}.")
     else:
         g[2].append(f"The names and columns the agent sees: {NOT_MEASURED}.")
     if facts.example_request is not None and facts.example_report is not None:
@@ -429,14 +474,15 @@ def review_sheet(spec: Specification | None, sandbox, variant=None, facts: Revie
             who = "listed by the team in private/" + hs.cases[len("private:"):]
         else:
             who = "listed by the team"
-        told_words = "the agent is told which cases they are" if hs.mode == "listed" else \
-            "the agent is not told which cases they are"
-        refused = (f"{format_number(facts.refused_requests)} requests are refused"
-                   if facts.refused_requests is not None else f"how many requests are refused is {NOT_MEASURED}")
-        if hs.mode != "listed":
-            refused = "nothing is refused"
+        if hs.mode == "listed":
+            refused = (f"the {format_number(facts.refused_requests)} requests it could make for them are refused, "
+                       "at no cost" if facts.refused_requests is not None else
+                       f"the requests it could make for them are refused, at no cost (how many is {NOT_MEASURED})")
+            told = f"the agent is told which they are, and {refused}"
+        else:
+            told = "the agent is not told which cases they are; nothing is refused"
         label = f"Held out ({held_meaning})" if i == 0 else "Held out"
-        g[5].append(f"{label}: {count} in the set {hs.name}{what}, {who}; {told_words}; {refused}.")
+        g[5].append(f"{label}: {count} in the set {hs.name}{what}, {who}; {told}.")
         if cases:
             g[5].append(f"Held-out cases in {hs.name}: " + ", ".join(
                 c if isinstance(c, str) else _json(c) for c in cases) + ".")
@@ -462,37 +508,9 @@ def review_sheet(spec: Specification | None, sandbox, variant=None, facts: Revie
         g[5].append(f"On the main result, what an uninformed baseline ({UNINFORMED}), a scripted reference strategy "
                     f"({SCRIPTED}), the reference answer ({REFERENCE}) and random answers score: {NOT_MEASURED}.")
     else:
-        bits = []
-        lazy = f"an uninformed baseline ({UNINFORMED}" + (f"; here: {sc.uninformed_answer})" if sc.uninformed_answer
-                                                          else ")")
-        bits.append(f"{lazy} scores {_score(sc.uninformed)}")
-        if sc.reference_strategy_name:
-            which = "the built-in scripted reference strategy" if sc.reference_strategy_builtin else \
-                "the scripted reference strategy"
-            bits.append(f"{which} ({SCRIPTED}) {sc.reference_strategy_name} {_score(sc.reference_strategy)}")
-        if sc.human_baseline_name:
-            bits.append(f"the human-designed baseline ({HUMAN}) {sc.human_baseline_name} "
-                        f"{_score(sc.human_baseline)}")
-        ref = {"true_answer": "the true answer", "best_known": "the best known answer",
-               "sample": "the sample answer"}.get(sc.reference_answer_kind or "true_answer", "the reference answer")
-        bits.append(f"the reference answer ({REFERENCE}; here: {ref}) {_score(sc.reference_answer)}")
-        sentence = "On the main result " + join_and(bits)
-        if sc.averaged:
-            sentence += f"; {sc.averaged}"
-        g[5].append(sentence + ".")
-        if sc.random_p95 is not None or sc.random_mean is not None:
-            g[5].append(_random_line(sc))
+        g[5].extend(_scores_lines(v, sc))
         if sc.few_worlds:
             g[5].append(sc.few_worlds)
-        if sc.reference_answer is not None and sc.uninformed is not None:
-            ref, lazy = _score(sc.reference_answer), _score(sc.uninformed)
-            worse = ""
-            if ref != lazy:
-                side = "below" if float(sc.reference_answer) > float(sc.uninformed) else "above"
-                worse = f", and a score {side} {lazy} is worse than that uninformed baseline"
-            g[5].append(f"How to read these numbers: {ref} is the reference answer's score and {lazy} is the "
-                        "uninformed baseline's; a score between them shows how far an answer got from knowing nothing "
-                        f"toward the reference answer{worse}.")
         if not sc.reference_strategy_name:
             g[6].append("No scripted reference strategy was written; one is encouraged, never required.")
 
@@ -539,7 +557,7 @@ def review_sheet(spec: Specification | None, sandbox, variant=None, facts: Revie
     closing.append("Options you changed from BroadBox's standard settings (your answers above are not counted "
                    "here): " + ("; ".join(used) if used else "none") + ".")
     if unused:
-        closing.append("Not used: " + ", ".join(unused) + ".")
+        closing.append("Options BroadBox has that your sandbox does not use: " + ", ".join(unused) + ".")
 
     if facts.defaults_without_decision is not None:
         undecided = list(facts.defaults_without_decision)
@@ -559,4 +577,25 @@ def review_sheet(spec: Specification | None, sandbox, variant=None, facts: Revie
                    + (", ".join(drafted) if drafted else "none") + ".")
 
     groups = [(f"{n}. {T.HEADINGS[n]}", [x for x in g[n] if x]) for n in range(1, 7)]
-    return ReviewSheet(groups=groups, closing=closing, statement=final_evaluation_statement(v, rubrics=rubrics))
+    return ReviewSheet(groups=groups, closing=closing, statement=final_evaluation_statement(v, rubrics=rubrics),
+                       statement_lead=_statement_lead(v))
+
+
+def _statement_lead(v) -> str:
+    """One line above the final-evaluation statement, which a scientist found dense (rehearsals of 2026-11-20).
+    It follows line 7 of the statement: the result the task ranks by, and the ones shown beside it."""
+    results = [r.name for r in v.results]
+    if not results:
+        return ""
+    primary = [r.name for r in v.results if r.role == "primary"]
+    ranked = [v.headline] if v.headline and v.headline != "none" and v.headline in results else primary
+    if not ranked:
+        return "In short: the answer the agent hands in is scored once, after it is locked."
+    beside = [n for n in results if n not in ranked]
+    text = f"In short: the answer the agent hands in is scored once, on {_names(ranked)}"
+    if len(ranked) > 1:
+        text += ", each ranked on its own"
+    if beside:
+        text += (f"; {_names(beside)} {'is' if len(beside) == 1 else 'are'} shown beside "
+                 f"{'them' if len(ranked) > 1 else 'it'}")
+    return text + "."

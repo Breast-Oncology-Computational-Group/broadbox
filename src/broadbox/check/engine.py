@@ -363,6 +363,7 @@ def run_check(folder=".", *, mode: str = QUICK, backend: str | None = None, poli
                               seconds=time.time() - started, version=__version__)
         text = render_text(run, report, sheets)
         statuses = {f.status for f in run.rec.findings}
+        # A hard failure with an exception request still exits with 1: only the core team can accept the request.
         exit_code = 1 if HARD_FAILURE in statuses else 2 if ERROR in statuses else 0
         result = CheckResult(report=report, text=text, exit_code=exit_code, folder=folder)
         if write:

@@ -81,7 +81,8 @@ class Finding:
     # count that grows with the number of check worlds), because a note is compared with them later (13.8).
     measured: dict | None = None
     question: str | None = None    # the flag's fixed question for the scientist
-    note: dict | None = None       # the creator's note from `check_notes`
+    # The creator's note from `check_notes`: on a flag its answer, on a hard failure an exception request.
+    note: dict | None = None
     note_state: str | None = None  # "answered", "changed" (measured values differ from the note's) or None
 
     def to_dict(self) -> dict:
@@ -95,6 +96,8 @@ class Finding:
         if self.note is not None:
             out["note"] = self.note.get("note")
             out["note_state"] = self.note_state
+        if self.status == HARD_FAILURE:
+            out["exception_request"] = self.note is not None and self.note_state == "answered"
         return out
 
 

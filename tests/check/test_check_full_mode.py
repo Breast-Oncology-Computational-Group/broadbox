@@ -54,7 +54,9 @@ def test_the_worker_backend_runs_full_modes_tests_and_is_labelled_as_no_containe
         assert found[test_id]["status"] == "pass", test_id
     # Without a container the ready status still waits for BroadBox's own full run.
     assert result.report["readiness"]["full_mode"] is False
-    assert result.text.splitlines()[-1].startswith("Not ready for review: ")    # the fixture's flags have no note
+    status = result.readiness["status"]
+    assert status.startswith("Not ready for review: ")                 # the fixture's flags have no note
+    assert " ".join(result.text.split()).endswith(status + " " + result.readiness["plain"])
     assert any("only in full mode, which needs Docker" in line for line in result.report["variants"][0]["not_tested"])
 
 

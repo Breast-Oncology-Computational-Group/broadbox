@@ -16,7 +16,8 @@ from broadbox.spec.ready import ONCE_FULL
 FIXED_FIELDS = ("report", "report_version", "check_version", "policy", "mode", "sandbox", "counts",
                 "review_sheet", "variants", "readiness")
 VARIANT_FIELDS = ("variant", "stage", "digests", "worlds", "tests", "baselines", "gates", "facts", "not_tested")
-SECTIONS = ("What BroadBox understood", "1. Must be fixed before submission", "2. Flags for the core team",
+SECTIONS = ("Your sandbox as BroadBox understood it", "1. Hard failures: fix each one, or ask the core team for an exception",
+            "2. Flags: questions for the scientist, whose confirmed answers go to the core team",
             "3. The two gates and the baselines", "4. Not tested by this run",
             "Not run in this version of BroadBox")
 
@@ -43,17 +44,19 @@ def test_the_readable_report_opens_with_the_review_sheet_and_keeps_its_order(rec
     assert lines[1].startswith('Sandbox "drug-response-replay"')
     positions = [text.index(s) for s in SECTIONS]
     assert positions == sorted(positions)
-    assert "the scientist reads it and confirms \"yes, this is my sandbox\"" in text
-    assert "The final-evaluation statement:" in text and "  10. " in text
-    # The counts, the contract's status sentence, then one plain sentence on what it means.
+    assert "If it describes your sandbox, say \"yes, this is my sandbox\"" in " ".join(text.split())
+    assert "How the agent's final answer is scored (the agent reads this text too):" in text and "  10. " in text
+    # The counts in plain words, the contract's status sentence, then one plain line on what it means.
     tail = text[text.rindex(f"\n{len(load_policy().tests)} tests: "):]
     status = result.report["readiness"]["status"]
     assert status == ONCE_FULL
     tail = " ".join(tail.split())
-    assert tail.index("Flags with a note: ") < tail.index(status) < tail.index("In plain words: ")
-    assert tail.endswith("In plain words: the quick check found nothing that blocks submission, and the full test "
-                         "needs nothing more from you.")
-    assert result.report["readiness"]["plain"].startswith("In plain words: the quick check found nothing")
+    assert tail.index("Problems that block submission (hard failures): 0. Questions for you (flags): 0. Lines you "
+                      "answered \"not sure\", left at BroadBox's standard setting: 0.") < tail.index(status) \
+        < tail.index("In plain words: ")
+    assert tail.endswith("In plain words: nothing found blocks submission, and the checks raised no question for "
+                         "you. After you submit, BroadBox repeats these checks itself, which needs nothing from you.")
+    assert result.report["readiness"]["plain"].startswith("In plain words: nothing found blocks submission")
 
 
 def test_the_json_report_has_the_fixed_fields_of_13_8(recorded):
@@ -88,7 +91,7 @@ def test_counts_are_per_test_and_a_test_this_version_does_not_run_is_never_a_pas
     for test_id, entry in by_id(result).items():
         assert (entry["status"] == "not_run") == (test_id in not_run)
     listed = result.text[result.text.index("Not run in this version of BroadBox"):]
-    assert all(f"  {t:<5}" in listed for t in not_run)
+    assert all(f" {t}," in listed or f" {t}." in listed for t in not_run)
     for test_id in ("A1", "A11", "E15"):      # full mode only: skipped in quick mode, with the reason
         assert by_id(result)[test_id]["status"] == "skipped"
         assert "full mode" in by_id(result)[test_id]["reason"]
@@ -127,9 +130,10 @@ def test_both_gates_are_shown_on_the_recorded_example_with_no_creator_code(recor
 def test_the_review_sheet_holds_what_check_measured(recorded):
     _, result = recorded
     sheet = result.report["review_sheet"]
-    assert "a quarter of the 240 the agent could ask for" in sheet and "80 requests are refused" in sheet
-    assert ("the built-in scripted reference strategy (a short program with no AI model that plays the sandbox) "
-            "group_mean") in sheet
+    assert "a quarter of the 240 the agent could ask for" in sheet
+    assert "the 80 requests it could make for them are refused" in sheet
+    assert "group_mean, a short program built into BroadBox that plays the sandbox sensibly, with no AI: 0." \
+        in sheet
     assert "40 compound values, 8 dose values, 3 replicates per condition, every combination measured" in sheet
     facts = result.report["variants"][0]["facts"]
     assert facts["budget_share_of_requests"] == 0.25 and facts["reports_differ"] is True
@@ -239,7 +243,7 @@ def test_a_folder_with_no_sandbox_json_is_one_hard_failure_that_says_where_to_ru
     assert result.exit_code == 1 and result.report["counts"]["hard_failure"] == 1
     flat = " ".join(result.text.split())
     assert "There is no `sandbox.json`" in flat and "`broadbox check sandboxes/<your-sandbox-name>`" in flat
-    assert result.text.splitlines()[-1] == "Not ready for review: 1 hard failure."
+    assert flat.endswith("Not ready for review: 1 hard failure. " + result.readiness["plain"])
 
 
 def test_missing_example_files_are_named(sandbox):
@@ -264,7 +268,7 @@ def test_a_failure_of_check_itself_is_an_error_with_exit_status_2(sandbox, monke
     assert by_id(result)["A5"]["status"] == "error" and result.exit_code == 2
     assert "Problems in BroadBox itself (not yours to fix)" in result.text
     assert "send it to BroadBox" in result.text
-    assert "1. Must be fixed before submission\n  No hard failures." in result.text
+    assert "1. Hard failures: fix each one, or ask the core team for an exception\n  No hard failures." in result.text
     assert "a defect in check" in (folder / ".broadbox" / "check-faults.log").read_text()
 
 

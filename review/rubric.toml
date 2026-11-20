@@ -1,28 +1,18 @@
 # What the reviewer asks.
 #
-# The reviewer is not built in version 0.1: `broadbox review` does not exist yet, and until it does the core
-# team reviews each sandbox itself. This file is the list of questions it will ask.
+# The reviewer is a second AI, started with a fresh context, that answers this fixed list of questions about
+# one version of a sandbox. Its instructions are in review/REVIEWER.md. Its answers are advice to the core team:
+# they never block a submission and never approve one, and they do not change the ready status.
 #
-# The reviewer (`broadbox review`) is an AI model that answers this fixed list of questions about one version
-# of a sandbox. It is advice to the core team. It never blocks a submission and never approves one.
+# Each question gets one of four answers: pass, fail, unclear or not_applicable. A fail or unclear comes with a
+# quotation and where it was found, and the scientist answers it with a note in check_notes, under the
+# question's id. An unclear that only the hidden files could settle needs no note.
 #
-# It reads the specification, sandbox.json, the text the agent receives, the public description, examples/,
-# the code files, any grading criteria kept in the repository, the notes in check_notes and the latest check
-# report. It never receives anything in private/. It takes every check result as a fact.
+# The idea review judges the specification alone, before any code exists, and asks only the questions marked
+# idea = true.
 #
-# Each question gets one of four answers, with a quoted line and where it was found:
-#   pass            the sandbox meets the question
-#   fail            it does not, and the quotation shows where (a flag for the core team)
-#   unclear         the reviewer could not tell from what it may read (a flag for the core team)
-#   not_applicable  the question does not apply to this sandbox
-# A fail or unclear is answered like a check flag: the scientist's answer is stored as a note in check_notes,
-# under the question's id. An unclear caused only by private files the reviewer may not read needs no note.
-#
-# `broadbox review --idea` judges the specification alone, before any code exists, and asks only the
-# questions marked idea = true. Its answers do not count toward the ready status.
-#
-# Fields: id; question; fail_looks_like (an example of a fail); not_applicable_when; idea (asked in idea
-# mode); idea_scope (what idea mode judges, when it judges only part of the question); note.
+# Fields: id; question; fail_looks_like (an example of a fail); not_applicable_when; idea (asked in the idea
+# review); idea_scope (what the idea review judges, when it judges only part of the question); note.
 
 [[question]]
 id = "V1"

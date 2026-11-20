@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 # Contract 15.7's sentence, with one clause that says what the full test is and who runs it: scientists who read
-# the bare sentence asked both (trial of 2026-11-20).
+# the bare sentence asked both (trial of 2026-11-20). It names no command, since the assistant reads it out.
 ONCE_FULL = ("Ready for review once BroadBox's full test passes on the submitted version: after you submit, BroadBox "
-             "itself runs these checks again inside a sealed copy of the sandbox (`broadbox check --full`).")
+             "itself runs these checks again inside a sealed copy of the sandbox.")
+PLAIN = "In plain words: "
 NOT_READY = "Not ready for review"
+# Every hard failure has an exception request and nothing else is missing: the sandbox is submitted as usual, and
+# the core team decides on each request before it reviews the sandbox (an addition to 15.7).
+WAITING = "Waiting for the core team"
 
 
 def _count(n: int, one: str, many: str) -> str:
@@ -23,20 +27,34 @@ def _with_notes(n: int, one: str, many: str) -> str:
     return f"{n} {many}, all with notes"
 
 
+def _with_requests(n: int) -> str:
+    if n == 1:
+        return "1 hard failure with an exception request"
+    return f"{n} hard failures, {'both' if n == 2 else 'all'} with exception requests"
+
+
 def ready_status(*, hard_failures: int, flags: int, flags_without_note: int = 0,
                  defaults_without_decision: int = 0, full_mode: bool = True,
                  reviewer_fails: int | None = None, reviewer_fails_without_note: int = 0,
-                 reviewer_unanswered: int = 0) -> str:
+                 reviewer_unanswered: int = 0, hard_failures_without_request: int | None = None) -> str:
     """The status line `check`, the reviewer and `pack` print.
 
     Ready when there is no hard failure, every flag has a note and, where a reviewer ran, it answered every
     question and every `fail` or `unclear` has a note. Defaults taken without a decision never block; they are
     counted. Without a full-mode run the status waits for BroadBox's own full run. `reviewer_fails` is None
     when no reviewer ran; then the reviewer's part is left out, as in `check`'s own line.
+
+    A hard failure with an exception request (a note the scientist confirmed) no longer blocks. When every hard
+    failure has one and nothing else is missing, the status starts with `WAITING` and gives the usual counts.
+    `hard_failures_without_request` is None when the caller knows of no requests: every hard failure then counts
+    as without one.
     """
+    without = hard_failures if hard_failures_without_request is None else hard_failures_without_request
     missing = []
-    if hard_failures:
-        missing.append(_count(hard_failures, "hard failure", "hard failures"))
+    if without:
+        # Plain "hard failures" while none has a request; once some have one, the words say which still block.
+        what = "" if without == hard_failures else " without an exception request"
+        missing.append(_count(without, f"hard failure{what}", f"hard failures{what}"))
     if flags_without_note:
         missing.append(_count(flags_without_note, "flag without a note", "flags without a note"))
     if reviewer_fails is not None:
@@ -48,11 +66,66 @@ def ready_status(*, hard_failures: int, flags: int, flags_without_note: int = 0,
                                   "reviewer questions unanswered"))
     if missing:
         return f"{NOT_READY}: " + "; ".join(missing) + "."
-    if not full_mode:
+    if not hard_failures and not full_mode:
         return ONCE_FULL
-    parts = [_count(0, "hard failure", "hard failures"), _with_notes(flags, "flag", "flags")]
+    parts = [_with_requests(hard_failures) if hard_failures else _count(0, "hard failure", "hard failures"),
+             _with_notes(flags, "flag", "flags")]
     if reviewer_fails is not None:
         parts.append(_with_notes(reviewer_fails, "reviewer fail", "reviewer fails"))
     parts.append(_count(defaults_without_decision, "default taken without a decision",
                         "defaults taken without a decision"))
-    return "Ready for review: " + "; ".join(parts) + "."
+    lead = WAITING if hard_failures else "Ready for review"
+    return f"{lead}: " + "; ".join(parts) + "."
+
+
+def plain_status(*, hard_failures: int, flags: int, flags_without_note: int = 0, full_mode: bool = True,
+                 reviewer_fails: int | None = None, reviewer_fails_without_note: int = 0,
+                 reviewer_unanswered: int = 0, hard_failures_without_request: int | None = None,
+                 errors: int = 0) -> str:
+    """The line printed under every status: what it means for the scientist, in words they know. Scientists who
+    heard the status read out understood none of its terms (rehearsals of 2026-11-20).
+
+    It takes the counts `ready_status` takes, and `errors`, the tests that failed inside BroadBox itself, which
+    `check` adds to the status."""
+    without = hard_failures if hard_failures_without_request is None else hard_failures_without_request
+    parts = []
+    if without:
+        parts.append(f"{_count(without, 'problem blocks', 'problems block')} submission. Your assistant fixes what "
+                     "it can; where BroadBox's test does not fit your sandbox, it drafts a request for an exception "
+                     "for you to confirm.")
+    if flags_without_note:
+        one = flags_without_note == 1
+        parts.append(f"{_count(flags_without_note, 'question', 'questions')} from the checks still "
+                     f"{'needs' if one else 'need'} an answer you confirm. An answer is enough; nothing has to be "
+                     "fixed.")
+    if reviewer_fails is not None:
+        if reviewer_fails_without_note:
+            one = reviewer_fails_without_note == 1
+            parts.append(f"The second AI that read your sandbox found "
+                         f"{_count(reviewer_fails_without_note, 'problem', 'problems')} that still "
+                         f"{'needs' if one else 'need'} an answer you confirm.")
+        if reviewer_unanswered:
+            parts.append(f"The second AI that read your sandbox left "
+                         f"{_count(reviewer_unanswered, 'question', 'questions')} unanswered.")
+    if errors:
+        parts.append(("A test" if errors == 1 else f"{errors} tests") + " broke inside BroadBox itself. Your sandbox "
+                     "did not cause it, and your assistant sends the report to BroadBox.")
+    if parts:
+        text = " ".join(parts)
+        return PLAIN + text[0].lower() + text[1:] + " Do not submit yet."
+    if hard_failures:
+        one = hard_failures == 1
+        text = (f"{_count(hard_failures, 'problem', 'problems')} would normally block submission, but "
+                f"{'it has' if one else 'each has'} your request for an exception, saying why BroadBox's test does "
+                f"not fit this sandbox. You can submit; the core team decides on {'the' if one else 'each'} request "
+                "before it reviews the sandbox.")
+        also = " also"
+    else:
+        asked = "the checks" if reviewer_fails is None else "the checks and the second AI that read your sandbox"
+        text = "nothing found blocks submission, and " + (
+            f"every question {asked} raised has an answer you confirmed." if flags or reviewer_fails
+            else f"{asked} raised no question for you.")
+        also = ""
+    if not full_mode:
+        text += f" After you submit, BroadBox{also} repeats these checks itself, which needs nothing from you."
+    return PLAIN + text

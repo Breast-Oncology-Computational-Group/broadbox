@@ -53,7 +53,7 @@ def test_with_ten_cases_or_more_the_sheet_says_the_agent_sees_its_results(sandbo
     text = flat(result.text)
     assert "35 cases in the set held_out_37C" in text and by_id(result)["E18"]["measured"]["held"] == {}
     assert "the agent sees its results right after it hands in its final submission;" in text
-    assert "fewer than 10 cases" not in text.split("The final-evaluation statement:")[0]
+    assert "fewer than 10 cases" not in text.split("How the agent's final answer is scored")[0]
 
 
 # --- 5. placeholder wording ----------------------------------------------------------------------------------------
@@ -131,7 +131,9 @@ def test_a_blank_budget_line_gets_a_provisional_budget_and_the_sheet_says_so(san
         "Write `\"budget\": 27` in sandbox.json and run `check` again. Leave the Budget line as it is until the "
         "scientist answers it; then write the scientist's number on the Budget line and in sandbox.json.")
     assert hard[0]["measured"] == {"possible_requests": 106, "budget": 27}
-    assert "`budget` is required" not in flat(first.text) and "not sure" not in flat(first.text)
+    # The counts line says no line was answered "not sure"; nothing else names it.
+    said = flat(first.text).replace("Lines you answered \"not sure\", left at BroadBox's standard setting: 0.", "")
+    assert "`budget` is required" not in said and "not sure" not in said
     assert (folder / "sandbox.json").read_text() == settings
 
     # Step 2: the assistant writes what the finding says. The sandbox loads, is described and scored, and the
@@ -142,7 +144,7 @@ def test_a_blank_budget_line_gets_a_provisional_budget_and_the_sheet_says_so(san
     assert "does not load yet" not in text and by_id(second)["H5"]["status"] == "pass"
     assert ("Budget: 27 experiments, a quarter of the 106 the agent could ask for, rounded to a whole number. This is "
             "a provisional number, used until the Budget line of your specification is answered.") in text
-    assert "On the main result an uninformed baseline" in text                 # the score scale is shown
+    assert "Scores on the main result, " in text                   # the score scale is shown
     h1 = [f for f in findings(second, "H1") if f["status"] == "hard_failure"]
     assert [f["where"] for f in h1] == ["SPECIFICATION.md, line 40 (`Budget`)"]
     assert "still holds the template's prompt" in h1[0]["message"]

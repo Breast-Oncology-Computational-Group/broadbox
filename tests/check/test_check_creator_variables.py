@@ -28,5 +28,5 @@ def test_a_variable_in_a_description_and_a_meaning_is_filled_and_not_flagged(tmp
     f2 = [f for f in findings(result, "F2") if f["status"] in ("flag", "hard_failure")]
     assert not any("effects.description" in str(f.get("where")) or "meaning" in str(f.get("where")) for f in f2)
     text = result.text
-    sheet = text[text.index("What BroadBox understood"):text.index("1. Must be fixed before submission")]
+    sheet = text[text.index("Your sandbox as BroadBox understood it"):text.index("1. Hard failures")]
     assert "{{" not in sheet and "after 8 recipes" in " ".join(sheet.split())

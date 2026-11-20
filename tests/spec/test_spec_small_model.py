@@ -37,11 +37,13 @@ def test_learning_wording_follows_the_budget():
 def test_review_sheet_states_the_three_framing_properties_once_each():
     sandbox = sandbox_of(SMALL)
     text = review_sheet(None, sandbox, variant()).paragraph
-    assert ("\n  Where the feedback comes from: a predictive model (damp).\n  What the hidden system is: invented, modelled on "
-            "a real field.\n  What the agent is told it is: the real thing, with coded names.\n  Framing label: no "
+    assert ("\n  Where the feedback comes from: a predictive model; the model answers each experiment (BroadBox's "
+            "kind: damp).\n  What the hidden system is: invented, modelled on "
+            "a real field.\n  What the agent is told it is: the real thing, with coded names.\n  BroadBox's label for "
+            "this framing (fixed wording): no "
             "physical meaning; told the real thing, with coded names (invented, modelled on a real field). No "
             "physical meaning means the system is invented, so nothing the agent learns is a fact about the real "
-            "world.\n") in text
+            "world, even where its rules are modelled on real biology.\n") in text
     assert "trained on real data" not in text
     assert text.count("What the hidden system is:") == 1
 

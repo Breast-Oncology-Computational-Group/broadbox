@@ -5,8 +5,9 @@ from __future__ import annotations
 import json
 import sys
 
-NO_DOCKER = ("Full mode needs Docker, and Docker is not available on this computer, so nothing was tested. Run "
-             "`broadbox check` for the quick tests. BroadBox runs full mode itself on every submitted version.")
+NO_DOCKER = ("The full test needs Docker, which is not on this computer, so nothing was tested. That is fine: the "
+             "quick test (`broadbox check`) is enough to submit, and BroadBox runs the full test itself on every "
+             "submitted version.")
 EXIT_NOT_RUN = 3
 
 

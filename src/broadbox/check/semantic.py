@@ -989,10 +989,13 @@ def _strategy_tests(run, vr, primary, tables, rows, kind, pooled=None) -> None:
             reached = value >= expect - 1e-9
             vr.facts["top_of_scale_reached"] = bool(reached)
             vr.facts["best_reference_strategy"] = {"name": s.name, "scaled": value}
-            target = f"its stated expectation ({expect:g})" if s.expect is not None else f"the top of the scale ({top:g})"
+            # "The top of the scale (0.9)" was never explained to the scientists who heard it (rehearsals).
+            target = f"its stated expectation ({expect:g})" if s.expect is not None else \
+                f"BroadBox's standard target for a sensible program ({top:.2f})"
             verdict = f"It reaches {target}." if reached else \
                 (f"It is below {target}." if s.expect is not None else
-                 f"The top of the scale ({top:g}) is not shown to be reachable within the budget.")
+                 f"BroadBox's standard target for a sensible program is {top:.2f}, so it is not shown that an "
+                 "answer can get that far within the budget. This is only information; nothing has to change.")
             shown = _fmt(value) if abs(value - expect) >= 0.005 else _fmt(value, 3)
             rec.info("D4", f"`{s.name}` reaches {shown} of the way from the floor to the reference answer "
                      f"on `{r.name}`" + (", on average over the check worlds" if many else "")
@@ -1299,8 +1302,8 @@ def _ceilings(run, vr, computed, tables, rows) -> None:
         elif row.reference is not None:
             measured[r.name] = {"reference": row.reference}
     if bits:
-        rec.info("C11", "Ceiling from replicates (each replicate scored against the mean of the others): "
-                 + ", ".join(bits) + ".", measured=measured, **where)
+        rec.info("C11", "Your replicates against each other (each replicate scored against the mean of the others), "
+                 "about the best any answer can expect: " + ", ".join(bits) + ".", measured=measured, **where)
     elif measured:
         tops = ", ".join(f"{_fmt(m['reference'], 3)} ({name})" for name, m in measured.items())
         rec.info("C11", f"The top of the scale is the reference answer's score: {tops}. No replicates give a "

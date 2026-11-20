@@ -13,7 +13,6 @@ from .context import Run, VariantRun
 from .leak import rubrics_of
 from .scoring import best
 from .semantic import few_worlds_sentence, how_often
-from .uninformed import family_meaning
 
 
 def table_summary(vr: VariantRun) -> TableSummary | None:
@@ -66,14 +65,11 @@ def main_scores(vr: VariantRun, run: Run | None = None) -> MainResultScores | No
         value = best([h["score"] for h in human], direction)
         hb = next(h for h in human if h["score"] == value)
     ref = w.get("reference") or {}
-    # The kinds of random answer: the one whose 95th percentile is the higher bar is quoted, the others are named
-    # beside it, so that a scientist who reads 0.29 in the table and 0.34 on the sheet knows why (creator trials).
+    # The kinds of random answer: the one whose 95th percentile is the higher bar is quoted. Part 3 of the report
+    # says which kind that is, and why (`report.how_to_read`, `report._table`).
     families = [u for u in w["uninformed"] if u.get("scored") and u.get("p95") is not None]
     p95 = best([u["p95"] for u in families], direction) if families else None
     quoted = next((u for u in families if u["p95"] == p95), None)
-    others = [(family_meaning(u["family"], ref.get("kind")) or u["words"], u["p95"])
-              for u in families if u is not quoted]
-    meaning = family_meaning(quoted["family"], ref.get("kind")) if quoted else None
     space = (vr.facts.get("small_answer_spaces") or {}).get(primary)
     coarse = f"because this result has only {space:,} possible answers" if space else None
     pooled = b.get("pooled")
@@ -96,9 +92,7 @@ def main_scores(vr: VariantRun, run: Run | None = None) -> MainResultScores | No
             human_baseline=hb["score"] if hb else None, human_baseline_name=hb["name"] if hb else None,
             reference_answer=pooled.get("reference"), reference_answer_kind=ref.get("kind"),
             random_p95=mark, random_mean=(pooled.get("random_mean") or {}).get(family),
-            random_meaning=family_meaning(family, ref.get("kind")) if family else None,
-            random_others=[(family_meaning(f, ref.get("kind")) or f, m) for f, m in marks.items() if f != family],
-            random_over_worlds=n,
+            yes_no=bool(pooled.get("yes_no")), random_over_worlds=n,
             random_how_often=how_often((pooled.get("chance_at_p95") or {}).get(family)) if family else None,
             averaged=(f"each number is an average over the {n} check world{'s' if many else ''}, because this "
                       f"result takes only {pooled['distinct_values']} different values"),
@@ -110,8 +104,7 @@ def main_scores(vr: VariantRun, run: Run | None = None) -> MainResultScores | No
         reference_strategy_builtin=bool(strat and strat.get("built_in")),
         human_baseline=hb["score"] if hb else None, human_baseline_name=hb["name"] if hb else None,
         reference_answer=ref.get("score"), reference_answer_kind=ref.get("kind"), random_p95=p95,
-        coarseness=coarse, random_mean=quoted.get("mean") if quoted else None, random_meaning=meaning,
-        random_others=others)
+        coarseness=coarse, random_mean=quoted.get("mean") if quoted else None)
 
 
 def facts_for(run: Run, vr: VariantRun) -> ReviewFacts:

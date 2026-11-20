@@ -46,8 +46,8 @@ code. The file has four parts:
 
 Here nothing is installed, so a few things differ from Part 1:
 
-- There is no repository, no settings file and no `check`. Skip the steps that need them, including the loop
-  after the specification exists and the trial run of an agent. Never say that you ran them.
+- There is no repository, no settings file and no `check`. Skip the steps that need them: the idea review, the
+  loop after the specification exists, the reviewer and the trial run of an agent. Never say that you ran them.
 - Do not ask for the data itself. Ask for the column names and a description. What the scientist pastes here
   goes to the company that runs this chat assistant.
 - When the specification is complete, give it as one block that the scientist can save as `SPECIFICATION.md`.

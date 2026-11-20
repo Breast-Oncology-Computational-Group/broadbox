@@ -361,8 +361,8 @@ def test_a_coarse_primary_result_is_compared_over_the_check_worlds_together(enzy
     # The supporting result is fine-grained and keeps its per-world verdicts.
     assert "above uninformed; 16 experiments" in part(result.text, 'Result "constants_error"')
     # The scientist's notes on the two flags that are gone are reported as unused, never silently dropped.
-    assert "The note on C4 matches no flag of this run." in result.text
-    assert "The note on D2 matches no flag of this run." in result.text
+    assert "The note on C4 matches no flag or hard failure of this run." in result.text
+    assert "The note on D2 matches no flag or hard failure of this run." in result.text
 
 
 def test_too_few_check_worlds_for_a_coarse_result_are_unchecked_with_a_suggestion_never_a_flag(sandbox):
@@ -444,8 +444,10 @@ def test_an_error_inside_broadbox_is_never_printed_beside_ready(sandbox, monkeyp
     status = result.readiness["status"]
     assert status == ("Not ready for review: 1 test failed inside BroadBox itself (A5). That is BroadBox's to fix, "
                       "and nothing in the sandbox causes it. Send `.broadbox/check-report.json` to BroadBox.")
-    assert "Ready for review once" not in result.text and "In plain words" not in result.text
-    assert result.readiness["plain"] is None and flat(result.text).endswith(status)
+    plain = ("In plain words: a test broke inside BroadBox itself. Your sandbox did not cause it, and your "
+             "assistant sends the report to BroadBox. Do not submit yet.")
+    assert "Ready for review once" not in result.text and "nothing found blocks submission" not in result.text
+    assert result.readiness["plain"] == plain and flat(result.text).endswith(status + " " + plain)
     assert "Problems in BroadBox itself (not yours to fix)" in result.text
     # `pack` prints the same status with the archives, and exits 2.
     from broadbox import cli
@@ -470,15 +472,19 @@ def test_a_hard_failure_and_an_error_are_both_in_the_status(sandbox, monkeypatch
         "Not ready for review: 1 hard failure; 1 flag without a note; 1 test failed inside BroadBox itself (A5). ")
 
 
-def test_the_closing_line_is_followed_by_one_plain_sentence_only_when_nothing_blocks(sandbox):
+def test_the_closing_line_is_followed_by_one_plain_line_for_every_status(sandbox):
+    # The rehearsals of 2026-11-20: only the ready status had a plain line, and scientists who heard the others
+    # read out understood none of their terms.
     ready = check(sandbox("recorded-measurements"))
     assert ready.readiness["status"] == READY
     assert flat(ready.text).endswith(
-        READY + " In plain words: the quick check found nothing that blocks submission, and the full test needs "
-        "nothing more from you.")
+        READY + " In plain words: nothing found blocks submission, and the checks raised no question for you. After "
+        "you submit, BroadBox repeats these checks itself, which needs nothing from you.")
     waiting = check(sandbox("nutrient-effects"))                    # its flag has no note
-    assert waiting.readiness["plain"] is None and "In plain words" not in waiting.text
-    assert waiting.text.splitlines()[-1] == "Not ready for review: 1 flag without a note."
+    assert waiting.readiness["plain"] == (
+        "In plain words: 1 question from the checks still needs an answer you confirm. An answer is enough; nothing "
+        "has to be fixed. Do not submit yet.")
+    assert flat(waiting.text).endswith("Not ready for review: 1 flag without a note. " + waiting.readiness["plain"])
 
 
 # --- 6. F2: literal numbers ---------------------------------------------------------------------------------------
@@ -573,7 +579,7 @@ def test_a_not_sure_budget_gives_one_number_in_the_review_sheet_h1_and_h3(sandbo
     assert h3["question"] == ("You answered \"not sure\" for the budget (how many experiments the agent may run), "
                               "so BroadBox used a quarter of everything the agent could ask for (27 of 106 "
                               "experiments). Is that what you want?")
-    sheet = part(result.text, "What BroadBox understood", "1. Must be fixed")
+    sheet = part(result.text, "Your sandbox as BroadBox understood it", "1. Hard failures")
     assert "27 experiments" in sheet and "26" not in sheet
     # A budget that is not the rule's number: H1 and H3 name the same one.
     folder = sandbox("yeast-growth")
@@ -587,7 +593,7 @@ def test_a_not_sure_budget_gives_one_number_in_the_review_sheet_h1_and_h3(sandbo
     edit(folder / "SPECIFICATION.md", "Budget: not sure", "Budget: 27")
     written = check(folder)
     assert by_id(written)["H3"]["status"] == "pass" and by_id(written)["H1"]["status"] == "pass"
-    assert "The note on H3 matches no flag of this run." in written.text
+    assert "The note on H3 matches no flag or hard failure of this run." in written.text
 
 
 def test_h3_words_a_named_shortcut_and_a_not_sure_choice_each_on_its_own(sandbox):
@@ -794,7 +800,7 @@ def test_an_empty_list_of_give_away_words_is_flagged_only_where_something_is_con
     _, told_plainly = enzyme
     for variant in ("easy", "hard"):
         assert by_id(told_plainly, variant)["E10"]["status"] == "pass"
-    assert "The note on E10 matches no flag of this run." in told_plainly.text
+    assert "The note on E10 matches no flag or hard failure of this run." in told_plainly.text
     abstract = by_id(check(sandbox("gene-network")), "small")["E10"]       # told an abstract description
     assert abstract["status"] == "flag" and abstract["part"] == "empty_list"
     assert abstract["message"] == ("The agent is told an abstract description, which is something other than what "

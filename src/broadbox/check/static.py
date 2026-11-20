@@ -938,8 +938,11 @@ def declaration_tests(run: Run, vr: VariantRun) -> None:
     for name in v.final_submission.fields:
         low = name.lower()
         if any(low == w or low.startswith(w + "_") or low.endswith("_" + w) for w in _CONSENT):
-            rec.fail("B8", f"The final-submission field `{name}` is about publication, visibility or consent.",
-                     "Remove the field: consent is set when a run is launched and is never part of an answer.",
+            rec.fail("B8", f"The final-submission field `{name}` has a name that sounds like publication, "
+                     "visibility, release or consent.",
+                     "If the field asks the agent about publishing or consent, remove it: consent is set when a run "
+                     "is launched and is never part of an answer. If it means something else (a drug's release, "
+                     "say), keep it and record that in this flag's note.",
                      part="consent_field", where=f"sandbox.json: final_submission.fields.{name}",
                      measured={"field": name}, **where)
             b8 = True
@@ -975,7 +978,8 @@ def declaration_tests(run: Run, vr: VariantRun) -> None:
     if web and reports in ("computable", "published"):
         rec.fail("E16", f"Web access is on, and `elsewhere.reports` is `{reports}`: an agent could look up or "
                  "compute what an experiment returns without paying for it.",
-                 "Turn web access off (remove `web_access`), or correct `elsewhere.reports` with the scientist.",
+                 "Turn web access off (remove `web_access`), or correct `elsewhere.reports` with the scientist. If "
+                 "the agent may look results up on purpose, record that in this flag's note.",
                  where="sandbox.json: web_access; elsewhere.reports",
                  measured={"web_access": True, "elsewhere.reports": reports}, **where)
     else:

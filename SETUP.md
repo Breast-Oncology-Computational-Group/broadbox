@@ -19,8 +19,8 @@ Python version on your laptop does not matter.
 
 ## 1. Install uv
 
-`uv` is a small program that installs Python and BroadBox. Open a terminal and paste the one line for your
-computer.
+`uv` is a small program that installs Python and BroadBox. Open a terminal, the window where you type commands
+(on a Mac, the Terminal app, in Applications, then Utilities), and paste the one line for your computer.
 
 On macOS or Linux:
 
@@ -76,7 +76,8 @@ worked.
 - [TO BE SET BY THE CORE TEAM: whether a team receives a BroadBox model key in this version, and where it
   goes. No command of version 0.1 uses one.]
 - A coding assistant sends what it reads to the company that provides its model. For that reason it is told to
-  work from the column names and summaries of your private data, and to ask you before it reads any rows.
+  ask you what is sensitive before it reads any values of your private data, to work from column names and
+  summaries such as counts and averages, and to ask again before it reads whole rows.
 
 ## 6. Start
 
@@ -88,17 +89,17 @@ From then on, the assistant asks the questions and types the commands.
 
 ## Trying an agent on your sandbox
 
-This is optional. When your sandbox passes its tests, your coding assistant starts a
-trial run and gives you a few lines to paste. You open a new terminal window, start a new session of an agent
-program there (Claude Code, Codex CLI or OpenCode) with those lines, and give it the first message your
-assistant points you to. The agent program uses your own account with its company, and that company sees the
-measurements the agent asks for. When the agent hands in its answer, your coding assistant shows you what
-happened.
+This is optional, and skipping it costs nothing. When your sandbox passes its tests, your coding assistant
+starts a trial run and gives you a few lines to paste. You open a new terminal window, paste the lines one at a
+time to start an agent program there (Claude Code, Codex CLI or OpenCode), and give it the first message your
+assistant points you to. No Docker is needed. The agent program uses your own account with its company, and
+that company sees the measurements the agent asks for. When the agent hands in its answer, your coding
+assistant shows you what happened.
 
-Paste the lines exactly as given. They let the agent program wait up to 300 seconds for one answer from your
-sandbox. With a program's own settings the wait is shorter: OpenCode gives up after 60 seconds, and Claude Code
-connected this way stops waiting when nothing has come back after 60 seconds. If one experiment in your sandbox
-takes longer than about a minute, the agent would then see a failed call although the experiment ran.
+Paste the lines exactly as given. They let the agent program wait up to 300 seconds (5 minutes) for each result
+from your sandbox. A program's own settings wait less: OpenCode gives up after 60 seconds, and Claude Code
+connected this way stops waiting when nothing has come back after 60 seconds. With those, an experiment that
+takes longer than about a minute would look to the agent like a failure, although it ran.
 
 Your coding assistant never plays the agent itself, because it has seen your hidden data. The trial agent runs
 on your computer and could read your files, so a trial is your own test and never an official score. With
@@ -107,23 +108,26 @@ files.
 
 ## Docker (optional)
 
-Docker runs software in a sealed box on your computer. Only the full test of your sandbox needs it, and
-BroadBox runs that full test itself on the version you submit. You can build, test, try an agent and submit
-without Docker. In this version the full test has not yet been tried on a laptop. If Docker
-is running, `pack` uses it for the full test, which can take 20 minutes or more.
+Docker runs software in a sealed box on your computer. Only the full test of your sandbox needs it: the same
+checks your assistant runs, repeated inside such a sealed box. BroadBox runs that full test itself on the
+version you submit. You can build, test, try an agent and submit without Docker. In this version the full test
+has not yet been tried on a laptop. If Docker is running, `pack` uses it for the full test, which can take 20
+minutes or more.
 
 If you want it, install Docker Desktop from https://docs.docker.com/get-started/get-docker/ once. Nobody needs
 to configure it. On a laptop that your institute manages, installing Docker may need the administrator.
 
 ## Submitting
 
-Your coding assistant prepares two files, a public archive and a private archive with your hidden files, and
-the lines for the submission form. The form does not exist yet; its link will be here:
+Your coding assistant prepares two files on your computer, each an archive (one compressed file that holds
+many): a public archive, and a private archive with your hidden files. It also gives you a few lines to paste
+into the submission form, naming each archive with its digest, a fingerprint that shows the file arrived
+unchanged. Preparing the files sends nothing. The form does not exist yet; its link will be here:
 [TO BE SET BY THE CORE TEAM: link to the submission form.]
 
 Hidden files can total at most 2 GB (this limit may change). Your hidden files go to BroadBox's core team only
-with your permission, which your coding assistant asks for. When BroadBox runs agents on your sandbox, they see
-only the results of the experiments they ask for, and those results pass through the AI companies whose models
-run the agents.
+with your permission, which your coding assistant asks for. "Not yet" is a fine answer while you build. When
+BroadBox runs agents on your sandbox, they see only the results of the experiments they ask for, and those
+results pass through the AI companies whose models run the agents.
 [TO BE SET BY THE CORE TEAM: who at BroadBox can read a private archive, how long it is kept, and how to have it
 deleted.]

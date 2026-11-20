@@ -38,7 +38,7 @@ def test_a_held_out_case_that_another_spelling_reaches_is_a_hard_failure_with_th
     assert "Make `gene` an `enum` of its allowed values" in e7["fix"] and "`pattern`" in e7["fix"]
     assert "`validate_request`" in e7["fix"]
     assert e7["where"] == "sandbox.json: experiment.request_schema.properties.gene; held_out.held_genes"
-    assert "  E7 " in result.text[result.text.index("1. Must be fixed"):result.text.index("2. Flags")]
+    assert "  E7 " in result.text[result.text.index("1. Hard failures"):result.text.index("2. Flags")]
     # The exact held-out name is still refused, so E6 alone would not have seen this.
     assert by_id(result)["E6"]["status"] == "pass"
     # Nothing hidden is printed: the held-out levels stay out of the report.

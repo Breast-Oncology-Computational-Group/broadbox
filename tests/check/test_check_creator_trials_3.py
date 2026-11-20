@@ -172,12 +172,12 @@ def test_quick_modes_few_worlds_are_said_in_one_sentence_with_the_true_chance(en
     assert int(sentence.group(2)) > 20
     gates_and_table = part(part(result.text, "3. The two gates"), "Variant easy", 'Result "constants_error"')
     assert "about one time in" in gates_and_table and "one time in twenty" not in gates_and_table
-    sheet = flat(part(result.text, "What BroadBox understood", "1. Must be fixed"))
+    sheet = flat(part(result.text, "Your sandbox as BroadBox understood it", "1. Hard failures"))
     assert "With only 3 check worlds (hidden systems that `check` draws from public seeds to test the sandbox), " \
            "this yes-or-no result is coarse:" in sheet
-    assert re.search(r"Random answers \(each part of the answer drawn at random within what the answer format "
-                     r"allows\) score 0\.\d\d on average; their average over the 3 check worlds reaches 0\.67 about "
-                     r"one time in \d+\.", sheet)
+    assert re.search(r"Random answers: right 0\.\d\d of the time on average; their average over the 3 check worlds "
+                     r"reaches 0\.67 about one time in \d+\. An answer must beat 0\.67 to count as better than "
+                     r"guessing\.", sheet)
 
 
 def test_e18_says_what_the_few_cases_are_in_a_sandbox_that_draws_a_new_system_for_each_run(enzyme):
@@ -192,7 +192,7 @@ def test_e18_says_what_the_few_cases_are_in_a_sandbox_that_draws_a_new_system_fo
         "compared values: the agent's answers for `mechanism`, `vmax`, `km` and `ki` on the run's one hidden "
         "system). This sandbox draws its hidden system from a seed, and everyone who enters one submission round "
         "plays the same hidden systems, so these results are shown once that round ends.")
-    sheet = flat(part(result.text, "What BroadBox understood", "1. Must be fixed"))
+    sheet = flat(part(result.text, "Your sandbox as BroadBox understood it", "1. Hard failures"))
     assert ("because mechanism correct and constants error rest on fewer than 10 compared values and are kept back "
             "until the submission round ends, since everyone who enters a round plays the same hidden systems") \
         in sheet

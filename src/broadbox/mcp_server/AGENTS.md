@@ -160,19 +160,28 @@ the run-limits block states; default this machine's CPUs, memory, free disk, "no
      run folder, is refused.
    - `placement_warning` prints one line when the chosen agent folder is under the sandbox folder, inside a git
      repository, or below an `AGENTS.md` or `CLAUDE.md` (the home folder's own excepted).
-3. Prints address, credential, the agent's folder with one sentence on why it is elsewhere (and the warning,
-   if any), settings for Claude Code, Codex CLI, OpenCode and the stdio bridge, the opening-message file, the
-   run folder, that the agent is not isolated and the run is never an official score (with one sentence on what
-   that means for unpublished data, and the alternative: skip the trial and let BroadBox's isolated runs be
-   the first agent the sandbox meets), and, when the sandbox has no web access, that nothing enforces it.
-   When `<sandbox>/.broadbox/agent-view/` exists (written by `broadbox check`), one line says the agent's text
-   can be read there without starting a run.
+3. Prints, after the line that names the run, the scientist's five steps first (rehearsals of 2026-11-20: they
+   were spread over 40 lines): open a new terminal window; paste `cd <agent's folder>`; start the agent program
+   with its settings below; give it the whole opening-message file (the resume file for `--resume`); keep
+   BroadBox running until the run ends. Then `NOT_ISOLATED`: the agent is not walled off, can open any file on
+   the computer, the hidden answers included, and send what it reads to the company that runs its model, so the
+   trial is only a rough look and never an official score; stop now with Ctrl-C and skip it if that is not
+   acceptable. Then the tools, address and credential ("a one-time password for this run"), the agent's folder
+   with one sentence on why it is elsewhere (and the warning, if any), settings for Claude Code, Codex CLI,
+   OpenCode and the stdio bridge, then the header they send the credential in, the opening-message file, the run
+   folder, and, when the sandbox has no web access, that nothing enforces it. When
+   `<sandbox>/.broadbox/agent-view/` exists (written by `broadbox check`), one line says the agent's text can be
+   read there without starting a run. The last line starts "The run ends when"; tests wait for it.
 4. Serves until `box.state` leaves `open` (the lock), `box.time_is_up()`, or SIGINT/SIGTERM (handlers set
    explicitly, so a background start with SIGINT ignored still stops on Ctrl-C). Then stops HTTP, `close()`
    with `agent_finished`, `time_limit` or `cancelled`, `evaluate()`, `write_records()`, and prints the summary:
-   why it ended, experiments charged (and credits when prices vary), refused calls by tool and code
-   (`box.refused_calls()`), whether the answer was locked, collected (8.12) or absent, each result with its
-   status and value, and where `reasoning.md` and `run.json` are.
+   why it ended, "Experiments used: 12 of 60." (credits when prices vary), refused requests by tool and code,
+   each code with its meaning (`CODE_WORDS`, from `box.refused_calls()`), whether the agent handed in its answer
+   (with the local time and how often it checked it first), it was collected (8.12) or there is none, each
+   result as a raw score or "no score (<status>: <reason>)" under "Results (raw scores, not scaled; ...)", where
+   `reasoning.md` and `run.json` are, and that the trial's score proves little because the agent could read the
+   scientist's files. The run record keeps the contract's labels (`self_reported`, `agent_isolated: false`);
+   only the printed words are plain.
 5. `--list` lists run folders with their state and agent's folder (from `run.json`). `--resume RUN_FOLDER`
    reopens an interrupted run with `reopen_run` (experiments, budget and notebook kept, stale reservations
    released; the lab folder is the one the run started with), writes `resume-message.txt` into the run folder

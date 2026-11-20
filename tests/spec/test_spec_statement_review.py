@@ -99,21 +99,25 @@ def test_review_sheet_without_measured_facts_says_not_measured_yet():
     text = sheet.text
     assert text.startswith("1. What should the agent discover?\n  The question, in your words: From a limited number")
     assert ("2. What system will it investigate, and what stays hidden?\n  Where the feedback comes from: recorded "
-            "measurements (replay, in the damp track).\n  What the hidden system is: a real physical system.\n  What the agent is told it is: "
-            "the real thing, with coded names.\n  Framing label: known physical meaning; told the real thing, with "
-            "coded names. Known physical meaning means the system is real and the agent is told what it is") in text
+            "measurements; each experiment looks up your table (BroadBox's kind: replay).\n  What the hidden system "
+            "is: a real physical system.\n  What the agent is told it is: "
+            "the real thing, with coded names.\n  BroadBox's label for this framing (fixed wording): known physical "
+            "meaning; told the real thing, with coded names. Known physical meaning means the system is real and the "
+            "agent is told what it is") in text
     assert NOT_MEASURED in text
     assert "Budget: 60 experiments, the share of all possible requests it covers is not measured yet." in text
     assert "You said where else this exists: nowhere." in text
     assert "a well-read agent could guess" in text
     assert "Web access: off." not in text
     assert "Options you changed from BroadBox's standard settings (your answers above are not counted here): none." in text
-    assert "Not used: stages, versions, judged parts" in text
+    assert "Options BroadBox has that your sandbox does not use: stages, versions, judged parts" in text
     assert 'You did not answer "not sure" anywhere.' in text
     assert ("Still at BroadBox's standard setting (its line in your specification says \"(default)\", or there is "
             "no line for it): web access off; a repeated request returns the earlier result free;") in text
     assert "scripted reference strategy" in text
-    assert "The final-evaluation statement:\n1. " in text
+    assert ("How the agent's final answer is scored (the agent reads this text too):\nIn short: the answer the "
+            "agent hands in is scored once, on potency rank correlation; mean abs error is shown beside it.\n1. ") \
+        in text
     assert "10. " in text
 
 
@@ -132,17 +136,17 @@ def test_review_sheet_with_facts():
     )
     text = review_sheet(read_specification(RECORDED), sandbox_of(RECORDED), facts=facts).text
     assert "Budget: 60 experiments, a quarter of the 240 the agent could ask for." in text
-    assert "80 requests are refused" in text
+    assert "the 80 requests it could make for them are refused, at no cost" in text
     assert "picked by BroadBox and listed below" in text
     assert "Held-out cases in held_out_compounds: Compound 03, Compound 06." in text
-    assert ("On the main result an uninformed baseline (an answer made with no knowledge of the hidden system; here: "
-            "the average of everything measured) scores 0.00, the built-in scripted reference strategy (a short "
-            "program with no AI model that plays the sandbox) group_mean 0.71 and the reference answer (the answer "
-            "the evaluation should rate best; here: the true answer) 1.00.") in text
-    assert "Random answers reach 0.55 one time in twenty, because only 10 compounds are held out." in text
-    assert ("How to read these numbers: 1.00 is the reference answer's score and 0.00 is the uninformed baseline's; "
-            "a score between them shows how far an answer got from knowing nothing toward the reference answer, and "
-            "a score below 0.00 is worse than that uninformed baseline.") in text
+    # How to read the scale comes first, then one score per line (rehearsals of 2026-11-20).
+    assert ("\n  Scores on the main result, potency rank correlation: 1.00 is the reference answer and 0.00 the best "
+            "answer made with no knowledge; 0.50 is halfway, and below 0.00 is worse than knowing nothing.\n"
+            "    The reference answer (here: the true answer): 1.00.\n"
+            "    group_mean, a short program built into BroadBox that plays the sandbox sensibly, with no AI: 0.71.\n"
+            "    The best answer made with no knowledge (here: the average of everything measured): 0.00.\n"
+            "    Random answers: one time in twenty they reach 0.55, because only 10 compounds are held out. An answer "
+            "must beat 0.55 to count as better than guessing.\n") in text
     assert "The table: 40 compound values, 8 dose values, 3 replicates per condition, every combination measured, " \
            "viability from 0.02 to 1.08, no control rows." in text
     assert 'One request as the agent will see it: {"compound":"Compound 17","dose":1} returns' in text
@@ -173,9 +177,34 @@ def test_ready_status():
         "Not ready for review: 1 hard failure; 1 flag without a note.")
     assert ready_status(hard_failures=0, flags=0, full_mode=False) == (
         "Ready for review once BroadBox's full test passes on the submitted version: after you submit, BroadBox "
-        "itself runs these checks again inside a sealed copy of the sandbox (`broadbox check --full`).")
+        "itself runs these checks again inside a sealed copy of the sandbox.")
     assert ready_status(hard_failures=0, flags=3, defaults_without_decision=2) == (
         "Ready for review: 0 hard failures; 3 flags, all with notes; 2 defaults taken without a decision.")
+
+
+def test_ready_status_with_exception_requests():
+    # A hard failure with an exception request (a note the scientist confirmed) no longer blocks; the core team
+    # decides on it. Without one it keeps "Not ready for review".
+    assert ready_status(hard_failures=1, hard_failures_without_request=0, flags=2) == (
+        "Waiting for the core team: 1 hard failure with an exception request; 2 flags, both with notes; 0 "
+        "defaults taken without a decision.")
+    # The counts are given in quick mode too: the core team reads them.
+    assert ready_status(hard_failures=3, hard_failures_without_request=0, flags=0, full_mode=False) == (
+        "Waiting for the core team: 3 hard failures, all with exception requests; 0 flags; 0 defaults taken "
+        "without a decision.")
+    assert ready_status(hard_failures=2, hard_failures_without_request=0, flags=1, reviewer_fails=0,
+                        defaults_without_decision=1) == (
+        "Waiting for the core team: 2 hard failures, both with exception requests; 1 flag, with a note; 0 reviewer "
+        "fails; 1 default taken without a decision.")
+    # Some without a request: the words say which still block. None with a request: the words stay as they were.
+    assert ready_status(hard_failures=2, hard_failures_without_request=1, flags=0) == (
+        "Not ready for review: 1 hard failure without an exception request.")
+    assert ready_status(hard_failures=2, hard_failures_without_request=2, flags=0) == (
+        "Not ready for review: 2 hard failures.")
+    assert ready_status(hard_failures=1, flags=0) == "Not ready for review: 1 hard failure."
+    # Every hard failure requested, and a flag still without a note: not ready, naming only the flag.
+    assert ready_status(hard_failures=1, hard_failures_without_request=0, flags=1, flags_without_note=1) == (
+        "Not ready for review: 1 flag without a note.")
 
 
 def test_review_sheet_is_short_lines_under_the_six_headings():
@@ -189,7 +218,7 @@ def test_review_sheet_is_short_lines_under_the_six_headings():
                         "3. What experiments can it run?", "4. What should it submit?",
                         "5. How will we evaluate success?", "6. How do we know the sandbox works?"]
     assert lines[-5].startswith("Options you changed from BroadBox's standard settings (your answers above are not counted here):")
-    assert lines[-4].startswith("Not used:")
+    assert lines[-4].startswith("Options BroadBox has that your sandbox does not use:")
     assert lines[-3] == 'You did not answer "not sure" anywhere.'
     assert lines[-2].startswith("Still at BroadBox's standard setting (its line in your specification says "
                                 "\"(default)\", or there is no line for it): web access off;")
@@ -203,7 +232,8 @@ def test_review_sheet_is_short_lines_under_the_six_headings():
     assert all(ln.startswith("  ") for n in range(1, 7) for ln in group(n))
     assert "  Budget: 60 experiments, a quarter of the 240 the agent could ask for." in group(3)
     assert any(ln.startswith("  Held out (cases kept back for scoring, whose true values the agent never sees): 10 "
-                             "cases") and "80 requests are refused" in ln for ln in group(5))
+                             "cases") and "the 80 requests it could make for them are refused" in ln
+               for ln in group(5))
     assert "  Held-out cases in held_out_compounds: Compound 03, Compound 06." in group(5)
     assert any("not measured yet" in ln for ln in group(5))
     assert any(ln.startswith("  Why the experiments are informative, in your words: drugs with the same target")
