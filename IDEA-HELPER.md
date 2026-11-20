@@ -42,8 +42,8 @@ is `SPECIFICATION.md`: the sandbox in the scientist's own words, with no code. I
 The template has 23 lines under six headings. The headings are the six questions of `GUIDE.md`, the one-page
 guide the scientist has read; the interview covers them in whatever order suits the sandbox, usually starting
 with where the results come from. A sandbox with versions (variants) writes a line that differs
-between them once per version, so its specification has more lines than 23. Each line is `Label: answer`. Text in
-angle brackets is replaced by the scientist's answer. "(default)" at the end of a line means nobody asked it:
+between them once per version, so its specification has more lines than 23. Each line is `Label: answer`. Text
+in angle brackets is replaced by the scientist's answer. "(default)" at the end of a line means nobody asked it:
 once the scientist answers that line, even with the default, delete "(default)", or the review sheet keeps
 listing it under "Still at BroadBox's standard setting". There are three kinds of line:
 
@@ -262,10 +262,10 @@ Notes on some lines:
 
 ### For a table of measurements
 
-- Draft the three hidden-information lines, `One experiment` and `Final submission` from the columns, and let the
-  scientist correct them. Use column names only; ask before you read any rows.
-- Ask "Is there a column that groups similar things?" BroadBox uses it to pick held-out cases and in its built-in
-  sensible strategy.
+- Draft the three hidden-information lines, `One experiment` and `Final submission` from the columns, and let
+  the scientist correct them. Use column names only; ask before you read any rows.
+- Ask "Is there a column that groups similar things?" BroadBox uses it to pick held-out cases and in its
+  built-in sensible strategy.
 - Offer the `Evaluation` line as a pick, in plain words: close to the measured values on average; puts the
   held-out <specimens> in the right order; finds the top <k>; or something else, described, for which the
   coding assistant writes scoring code.
@@ -317,8 +317,8 @@ What the system really is: <only when the agent is told anything other than the 
 
 These are not lines of the specification. Raise one only when the scientist's own words call for it, from the
 list below. Ask the question in plain words. The answer is recorded as a setting, never in the specification;
-the scientist sees it on the review sheet's line "Options you changed from BroadBox's standard settings". The default is in bold. C9
-and C25 have no default, and "not sure" is not accepted for them.
+the scientist sees it on the review sheet's line "Options you changed from BroadBox's standard settings". The
+default is in bold. C9 and C25 have no default, and "not sure" is not accepted for them.
 
 Some settings are **not available in this version**. If the scientist's words call for one, say so plainly and
 keep the default.
@@ -354,8 +354,8 @@ If the scientist asks what the agent must write: every experiment carries a reas
 what it expects); the agent's notebook needs an initial working theory before the first experiment and a final
 account before it hands in. The notebook and the experiments are to be reviewed together on four behaviours:
 proposing hypotheses, designing experiments that tell them apart, dealing with contradictory evidence, and
-revising its understanding. That review is not built yet; it will be reported beside the results and never added to them. The
-specification asks for none of it.
+revising its understanding. That review is not built yet; it will be reported beside the results and never added
+to them. The specification asks for none of it.
 
 ### What you may not do
 
@@ -444,7 +444,7 @@ could in principle be answered; no proof is needed>
 A science sandbox is a controlled setting in which an AI agent, an AI that works through a task on its own, runs
 a limited number of experiments to learn how a hidden system works. Its final answer is scored against a truth
 it's never shown. You bring the science. An AI coding assistant builds the sandbox from your answers. BroadBox
-runs the agents.
+is the Broad's collection of science sandboxes, such as MPRAbox and CodonBox, and it runs the agents in them.
 
 ### What building one looks like
 
@@ -457,15 +457,15 @@ runs the agents.
 3. **It builds and tests.** It runs automatic checks, asks you about anything they flag, and shows you a review
    sheet: your sandbox described in plain words, for you to confirm or correct.
 4. **If you like, watch an agent try it.** This trial runs on your computer, where the agent could read your
-   files, including the hidden answers, so treat it as a rough look; with unpublished data, skipping it is reasonable. When BroadBox runs agents
-   itself, they will not see your files.
-5. **You submit** two files that your assistant prepares: a public one, which the agent may see, and a private one
-   with everything the agent must not see, which only BroadBox's core team receives.
+   files, including the hidden answers, so treat it as a rough look; with unpublished data, skipping it is
+   reasonable. When BroadBox runs agents itself, they will not see your files.
+5. **You submit** two files that your assistant prepares: a public one, which the agent may see, and a private
+   one with everything the agent must not see, which only BroadBox's core team receives.
 
 ### The six questions
 
-Your assistant asks these one at a time and helps you shape each answer. The example is an imagined unpublished screen
-of 40 compounds at 8 doses in one cell line.
+Your assistant asks these one at a time and helps you shape each answer. The example is an imagined unpublished
+screen of 40 compounds at 8 doses in one cell line.
 
 | Question | What you decide | In the example |
 |---|---|---|
@@ -482,8 +482,8 @@ have to be one today's agents can solve. BroadBox's core team reviews the scienc
 
 **Agents show their reasoning.** Each agent explains every experiment before seeing its result and keeps a
 notebook, from a first theory to a final account. BroadBox will review this reasoning separately from the
-score (the review is still being designed), and you don't need to set any of it up. Experts can also judge an answer, such as a design, using questions
-you write, even before any lab results exist.
+score (the review is still being designed), and you don't need to set any of it up. Experts can also judge an
+answer, such as a design, using questions you write, even before any lab results exist.
 
 > **Before you come**
 >

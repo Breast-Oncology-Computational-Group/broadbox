@@ -3,7 +3,7 @@
 A science sandbox is a controlled setting in which an AI agent, an AI that works through a task on its own, runs
 a limited number of experiments to learn how a hidden system works. Its final answer is scored against a truth
 it's never shown. You bring the science. An AI coding assistant builds the sandbox from your answers. BroadBox
-runs the agents.
+is the Broad's collection of science sandboxes, such as MPRAbox and CodonBox, and it runs the agents in them.
 
 ## What building one looks like
 

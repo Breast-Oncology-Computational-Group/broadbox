@@ -1,5 +1,5 @@
 """Turn a scientist-facing Markdown page into Google Docs `documents.batchUpdate` requests, to keep the Google Doc
-"How to Build a BroadBox" in step with this repository. The Markdown is the source; the Doc mirrors it.
+"How to Build a Science Sandbox" in step with this repository. The Markdown is the source; the Doc mirrors it.
 GUIDE.md is the Doc's first tab, the one-pager; WALKTHROUGH.md is its second tab, "What it looks like".
 
 Run from the repository root:
