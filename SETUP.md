@@ -83,7 +83,9 @@ worked.
 
 Open your coding assistant in this folder and give it one sentence:
 
-> Read AGENTS.md and help me build my sandbox.
+```
+Read AGENTS.md and help me build my sandbox.
+```
 
 From then on, the assistant asks the questions and types the commands.
 

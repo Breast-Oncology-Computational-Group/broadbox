@@ -1,8 +1,8 @@
 # What building a sandbox looks like
 
 In a science sandbox, an AI agent runs a limited number of experiments on a hidden system, and its final answer
-is evaluated using known rules, withheld evidence, or new experiments, none of which it sees. The one-pager (`GUIDE.md`) says how you build one, and this page shows
-one session.
+is evaluated using known rules, withheld evidence, or new experiments, none of which it sees. The one-pager (the
+first tab; `GUIDE.md` in the repository) says how you build one, and this page shows one session.
 
 The session was a rehearsal of this starter. An AI played the scientist, a yeast physiologist with an
 unpublished growth screen, and her data were invented for the rehearsal. The excerpts quote that session

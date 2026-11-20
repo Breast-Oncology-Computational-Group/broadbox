@@ -11,8 +11,10 @@ writes everything else.
 
 ## Start here
 
-1. Read `GUIDE.md`, one page on what you will be asked. `WALKTHROUGH.md` shows what a session looks like.
-2. Follow `SETUP.md` once, before the event.
+1. Read the Google Doc [How to Build a Science Sandbox](https://docs.google.com/document/d/1PE90Qn3-cMQMPnsoSgdDD9romx-pJNCwydsmaFRuivw/edit).
+   Its first tab is the one-pager on what building one looks like, the second shows a session, and the third is
+   the setup guide. The same text is in `GUIDE.md`, `WALKTHROUGH.md` and `SETUP.md` here.
+2. Follow the setup guide once, before the event.
 3. Open your coding assistant in this folder and tell it: "Read AGENTS.md and help me build my sandbox."
 
 **Want to start before the event?** Download `IDEA-HELPER.md`, upload it to any chat assistant (such as ChatGPT
@@ -23,9 +25,9 @@ to the six questions, which you bring on Day 1.
 
 | File | For | What it is |
 |---|---|---|
-| `GUIDE.md` | The scientist | The six questions on one page, with the box "Before you come" |
-| `WALKTHROUGH.md` | The scientist | One session, from the first question to the two files submitted |
-| `SETUP.md` | The scientist, once | Install steps, and the one sentence that starts any coding assistant |
+| `GUIDE.md` | The scientist, in the Google Doc's first tab; the coding assistant, here | The one-pager: what a sandbox is, the five steps of building one, the six questions, and what to bring |
+| `WALKTHROUGH.md` | The scientist, in the Google Doc's second tab | One session, from the first question to the two files submitted |
+| `SETUP.md` | The scientist, once, in the Google Doc's third tab | Install steps, and the one sentence that starts any coding assistant |
 | `IDEA-HELPER.md` | The scientist, before the event | Everything needed to shape an idea with any chat assistant, in one file |
 | `AGENTS.md` | The coding assistant | Its instructions |
 | `HELPER.md` | The coding assistant | How to interview the scientist |

@@ -550,7 +550,8 @@ yet.
 
 > **Before you come**
 >
-> - Set up your laptop and a coding assistant with the setup guide (`SETUP.md`).
+> - Set up your laptop and a coding assistant with the setup guide (the Setup tab; `SETUP.md` in the
+>   repository).
 > - Bring your data, ideally one row per measurement (what was tested, conditions, value, replicate, and a
 >   grouping such as drug target), or the original file.
 > - With a model, check that it predicts within seconds on a laptop, without a GPU or internet.
