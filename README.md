@@ -3,9 +3,8 @@
 BroadBox is the Broad Institute's collection of science sandboxes. A science sandbox is a controlled setting in
 which an AI agent runs a limited number of experiments to learn how a hidden system works, then hands in a final
 answer that is evaluated using known rules, withheld evidence, or new experiments, none of which it sees. This
-repository is where a scientist and their AI coding
-assistant build one: the scientist brings the science and answers questions in plain words, and the assistant
-writes everything else.
+repository is where a scientist and their AI coding assistant build one: the scientist brings the science and
+answers questions in plain words, and the assistant writes everything else.
 
 **Version 0.1, work in progress.**
 
@@ -21,35 +20,19 @@ writes everything else.
 or Claude), and ask it to help you plan your sandbox. It interviews you and writes a first draft of your answers
 to the six questions, which you bring on Day 1.
 
-## Who reads what
-
-| File | For | What it is |
-|---|---|---|
-| `GUIDE.md` | The scientist, in the Google Doc's first tab; the coding assistant, here | The one-pager: what a sandbox is, the five steps of building one, the six questions, and what to bring |
-| `WALKTHROUGH.md` | The scientist, in the Google Doc's second tab | One session, from the first question to the two files submitted |
-| `SETUP.md` | The scientist, once, in the Google Doc's third tab | Install steps, and the one sentence that starts any coding assistant |
-| `IDEA-HELPER.md` | The scientist, before the event | Everything needed to shape an idea with any chat assistant, in one file |
-| `AGENTS.md` | The coding assistant | Its instructions |
-| `HELPER.md` | The coding assistant | How to interview the scientist |
-| `REFERENCE.md` | The coding assistant | The format of every file it writes |
-| `SPECIFICATION-TEMPLATE.md` | Both | The blank specification |
-| `review/REVIEWER.md` | The reviewer | Instructions for a second AI that reviews a finished sandbox with a fresh eye |
-| `review/rubric.toml` | The reviewer, and anyone curious | The questions the reviewer answers |
-| `review/notebook-rubric.toml` | Anyone curious | The draft rubric for reviewing every agent's notebook |
-
-## Layout
+## What's in this repository
 
 ```
-AGENTS.md                  instructions for any coding assistant
-GUIDE.md                   for the scientist: the six questions on one page
-WALKTHROUGH.md             for the scientist: what building one looks like
-HELPER.md                  how the coding assistant interviews the scientist
-REFERENCE.md               the formats of every file the coding assistant writes
-IDEA-HELPER.md             the same, complete in one file, for any chat assistant with nothing installed
-SETUP.md                   install steps, and one sentence that starts any assistant
-SPECIFICATION-TEMPLATE.md  the blank specification
+GUIDE.md                   the one-pager (tab 1 of the Google Doc)
+WALKTHROUGH.md             one session, start to finish (tab 2)
+SETUP.md                   install steps (tab 3)
+IDEA-HELPER.md             upload to any chat assistant to plan before the event
+AGENTS.md                  the coding assistant's instructions; it reads this first
+HELPER.md                  how the assistant interviews you
+REFERENCE.md               the formats of every file the assistant writes
+SPECIFICATION-TEMPLATE.md  the blank specification the assistant fills in with your answers
 review/                    the reviewer's instructions and questions, and the draft notebook rubric
-examples/
+examples/                  four example sandboxes to copy
   recorded-measurements/   a table of measurements; no code     the answer is a list of predicted values
   gene-network/            rules we wrote; two sizes            experiments change it; the answer is its wiring
   small-model/             a model trained on real data         one design, scored by the model
