@@ -15,7 +15,9 @@ writes everything else.
 2. Follow `SETUP.md` once, before the event.
 3. Open your coding assistant in this folder and tell it: "Read AGENTS.md and help me build my sandbox."
 
-To shape an idea before you install anything, attach `IDEA-HELPER.md` to any chat assistant.
+**Want to start before the event?** Download `IDEA-HELPER.md`, upload it to any chat assistant (such as ChatGPT
+or Claude), and ask it to help you plan your sandbox. It interviews you and writes a first draft of your answers
+to the six questions, which you bring on Day 1.
 
 ## Who reads what
 
