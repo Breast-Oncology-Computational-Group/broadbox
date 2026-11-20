@@ -88,7 +88,7 @@ From then on, the assistant asks the questions and types the commands.
 
 ## Trying an agent on your sandbox
 
-This is optional and strongly recommended. When your sandbox passes its tests, your coding assistant starts a
+This is optional. When your sandbox passes its tests, your coding assistant starts a
 trial run and gives you a few lines to paste. You open a new terminal window, start a new session of an agent
 program there (Claude Code, Codex CLI or OpenCode) with those lines, and give it the first message your
 assistant points you to. The agent program uses your own account with its company, and that company sees the
@@ -102,13 +102,15 @@ takes longer than about a minute, the agent would then see a failed call althoug
 
 Your coding assistant never plays the agent itself, because it has seen your hidden data. The trial agent runs
 on your computer and could read your files, so a trial is your own test and never an official score. With
-unpublished data it is reasonable to skip the trial: BroadBox's own runs are isolated.
+unpublished data it is reasonable to skip the trial. When BroadBox runs agents itself, they will not see your
+files.
 
 ## Docker (optional)
 
 Docker runs software in a sealed box on your computer. Only the full test of your sandbox needs it, and
 BroadBox runs that full test itself on the version you submit. You can build, test, try an agent and submit
-without Docker. In this version the full test has not yet been tried on a laptop.
+without Docker. In this version the full test has not yet been tried on a laptop. If Docker
+is running, `pack` uses it for the full test, which can take 20 minutes or more.
 
 If you want it, install Docker Desktop from https://docs.docker.com/get-started/get-docker/ once. Nobody needs
 to configure it. On a laptop that your institute manages, installing Docker may need the administrator.
@@ -119,6 +121,9 @@ Your coding assistant prepares two files, a public archive and a private archive
 the lines for the submission form. The form does not exist yet; its link will be here:
 [TO BE SET BY THE CORE TEAM: link to the submission form.]
 
-Your hidden files go to BroadBox's core team only with your permission, which your coding assistant asks for.
+Hidden files can total at most 2 GB (this limit may change). Your hidden files go to BroadBox's core team only
+with your permission, which your coding assistant asks for. When BroadBox runs agents on your sandbox, they see
+only the results of the experiments they ask for, and those results pass through the AI companies whose models
+run the agents.
 [TO BE SET BY THE CORE TEAM: who at BroadBox can read a private archive, how long it is kept, and how to have it
 deleted.]

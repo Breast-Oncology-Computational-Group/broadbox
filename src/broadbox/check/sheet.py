@@ -12,6 +12,8 @@ from broadbox.spec import MainResultScores, ReviewFacts, TableSummary, review_sh
 from .context import Run, VariantRun
 from .leak import rubrics_of
 from .scoring import best
+from .semantic import few_worlds_sentence, how_often
+from .uninformed import family_meaning
 
 
 def table_summary(vr: VariantRun) -> TableSummary | None:
@@ -39,7 +41,7 @@ def table_summary(vr: VariantRun) -> TableSummary | None:
                         control_rows=None)
 
 
-def main_scores(vr: VariantRun) -> MainResultScores | None:
+def main_scores(vr: VariantRun, run: Run | None = None) -> MainResultScores | None:
     """What an uninformed baseline, the scripted reference strategy, a human-designed baseline and the reference
     answer score on the main result, on the first check world."""
     primary = next((name for name, b in vr.baselines.items() if b.get("role") == "primary"), None)
@@ -63,8 +65,15 @@ def main_scores(vr: VariantRun) -> MainResultScores | None:
     if human:
         value = best([h["score"] for h in human], direction)
         hb = next(h for h in human if h["score"] == value)
-    p95 = best([u.get("p95") for u in w["uninformed"]], direction)
     ref = w.get("reference") or {}
+    # The kinds of random answer: the one whose 95th percentile is the higher bar is quoted, the others are named
+    # beside it, so that a scientist who reads 0.29 in the table and 0.34 on the sheet knows why (creator trials).
+    families = [u for u in w["uninformed"] if u.get("scored") and u.get("p95") is not None]
+    p95 = best([u["p95"] for u in families], direction) if families else None
+    quoted = next((u for u in families if u["p95"] == p95), None)
+    others = [(family_meaning(u["family"], ref.get("kind")) or u["words"], u["p95"])
+              for u in families if u is not quoted]
+    meaning = family_meaning(quoted["family"], ref.get("kind")) if quoted else None
     space = (vr.facts.get("small_answer_spaces") or {}).get(primary)
     coarse = f"because this result has only {space:,} possible answers" if space else None
     pooled = b.get("pooled")
@@ -73,6 +82,11 @@ def main_scores(vr: VariantRun) -> MainResultScores | None:
         n, many = pooled["worlds"], pooled["worlds"] != 1
         means = {s["name"]: s["mean"] for s in pooled["strategies"]}
         fixed_means = [v for v in pooled["fixed"].values() if v is not None]
+        marks = {f: m for f, m in pooled["p95"].items() if m is not None}
+        mark = best(list(marks.values()), direction) if marks else None
+        family = next((f for f, m in marks.items() if m == mark), None)
+        full = run.policy.sampling["check_worlds_full"] if run is not None and run.mode == "quick" and n > 1 \
+            else None
         return MainResultScores(
             uninformed=best(fixed_means, direction) if fixed_means else None,
             uninformed_answer=top["words"] if top else None,
@@ -81,9 +95,14 @@ def main_scores(vr: VariantRun) -> MainResultScores | None:
             reference_strategy_builtin=bool(strat and strat.get("built_in")),
             human_baseline=hb["score"] if hb else None, human_baseline_name=hb["name"] if hb else None,
             reference_answer=pooled.get("reference"), reference_answer_kind=ref.get("kind"),
-            random_p95=best(list(pooled["p95"].values()), direction),
-            coarseness=(f"each number being an average over the {n} check world{'s' if many else ''}, because "
-                        f"this result takes only {pooled['distinct_values']} different values"))
+            random_p95=mark, random_mean=(pooled.get("random_mean") or {}).get(family),
+            random_meaning=family_meaning(family, ref.get("kind")) if family else None,
+            random_others=[(family_meaning(f, ref.get("kind")) or f, m) for f, m in marks.items() if f != family],
+            random_over_worlds=n,
+            random_how_often=how_often((pooled.get("chance_at_p95") or {}).get(family)) if family else None,
+            averaged=(f"each number is an average over the {n} check world{'s' if many else ''}, because this "
+                      f"result takes only {pooled['distinct_values']} different values"),
+            few_worlds=few_worlds_sentence(pooled, define=True, full_worlds=full))
     return MainResultScores(
         uninformed=top["score"] if top else None, uninformed_answer=top["words"] if top else None,
         reference_strategy=strat["score"] if strat else None,
@@ -91,7 +110,8 @@ def main_scores(vr: VariantRun) -> MainResultScores | None:
         reference_strategy_builtin=bool(strat and strat.get("built_in")),
         human_baseline=hb["score"] if hb else None, human_baseline_name=hb["name"] if hb else None,
         reference_answer=ref.get("score"), reference_answer_kind=ref.get("kind"), random_p95=p95,
-        coarseness=coarse)
+        coarseness=coarse, random_mean=quoted.get("mean") if quoted else None, random_meaning=meaning,
+        random_others=others)
 
 
 def facts_for(run: Run, vr: VariantRun) -> ReviewFacts:
@@ -104,6 +124,12 @@ def facts_for(run: Run, vr: VariantRun) -> ReviewFacts:
         items = public.get(name)
         if isinstance(items, list) and isinstance(decl.cases, dict) and "pick" in decl.cases:
             held[name] = [i if isinstance(i, str) else plain(i) for i in items]
+    # How many cases each set holds, as the runtime read them (for a listed set, from the team's private file).
+    counts = {}
+    if vr.worlds:
+        for name, s in vr.worlds[0].world.shareable()["held_out"].items():
+            if s.get("count") is not None:
+                counts[name] = s["count"]
     possible = vr.facts.get("possible_requests")
     if possible is not None and possible > 10 ** 12:
         possible = None
@@ -112,7 +138,9 @@ def facts_for(run: Run, vr: VariantRun) -> ReviewFacts:
         example_request=request if vr.sends_requests else None,
         example_report=report if vr.sends_requests else None,
         possible_requests=possible, refused_requests=vr.facts.get("refused_requests"),
-        held_out_cases=held or None, scores=main_scores(vr) if vr.baselines and not vr.wet else None,
+        held_out_cases=held or None, held_out_counts=counts or None, held_results=vr.facts.get("held_results"),
+        held_per_round=bool(vr.rt is not None and vr.rt.has_instances),
+        scores=main_scores(vr, run) if vr.baselines and not vr.wet else None,
         table=table_summary(vr))
 
 

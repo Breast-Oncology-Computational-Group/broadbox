@@ -67,6 +67,16 @@ B1_OPTIONS = (
     Option("a real lab", "wet"),
     Option("nothing is measured", "none"),
 )
+# Arya Rao's vocabulary (2026-11-18): the feedback is wet, damp or dry. Recorded measurements stay their own
+# kind (contract 3.3) and sit in the damp track; "nothing is measured" has no oracle and is not a kind.
+KIND_TAGS = {
+    "replay": "replay, in the damp track",
+    "damp": "damp",
+    "dry": "dry",
+    "wet": "wet",
+    "none": "no oracle; every result is judged",
+}
+B1_PROMPT = " | ".join(f"{o.text} ({KIND_TAGS[o.value]})" for o in B1_OPTIONS)
 B2_OPTIONS = (Option("yes, after each experiment", "yes"), Option("no", "no"))
 B4_OPTIONS = (Option("none", "none"), Option("told to the agent", "listed"), Option("hidden from the agent", "secret"))
 B5_OPTIONS = (Option("not without my consent", False), Option("yes", True))
@@ -102,7 +112,7 @@ LINES: tuple[LineSpec, ...] = (
     LineSpec("A3", "The system", WRITTEN, 2,
              ("a simulation, a model, a dataset or a lab system, described as you would to a colleague",)),
     LineSpec("B1", "Oracle (where the feedback comes from)", CHOICE, 2,
-             ("recorded measurements | a predictive model | rules we wrote | a real lab | nothing is measured",),
+             (B1_PROMPT,),
              aliases=("Oracle", "Where the feedback comes from"), options=B1_OPTIONS, entry="oracle.kind"),
     LineSpec("B6", "The hidden system is", CHOICE, 2,
              ("a real physical system | a real pattern that is not physical | invented, modelled on a real field "

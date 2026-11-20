@@ -10,6 +10,9 @@ build/
 # A creator's own sandbox keeps its private upload out of version control.
 # The starter examples under examples/ ship sample hidden data so they run.
 /sandboxes/*/private/
+# Files that never leave the scientist's computer (the key to coded names, a raw lab export). `broadbox pack`
+# leaves local/ out of both archives.
+/sandboxes/*/local/
 
 # Written by broadbox commands
 .broadbox/

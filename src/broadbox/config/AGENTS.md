@@ -61,6 +61,14 @@ lists go to `variant.public_lists` only (they belong to the public description, 
 test F4). `sandbox.with_variant(new_variant)` returns a sandbox holding it. `check` drafting a report schema uses
 the same call.
 
+## `local/`
+
+A sandbox's top-level `local/` holds files that never leave the scientist's computer (the key from coded names to
+real names, a raw lab export): `pack` leaves it out of both archives and the image leaves it out. So an entry that
+names a file the sandbox reads when it runs may not point there: `instructions` (`entries.SandboxFile`) and a
+rubric (`RubricPath`) naming `local/...`, in any case, are invalid values (H5). Private files are named with
+`private:` and cannot reach `local/` at all.
+
 ## Deliberate differences from the contract, with reasons
 
 1. **Exact numbers in the digest.** RFC 8785 rounds numbers to IEEE doubles; `canonical_json` writes Decimals

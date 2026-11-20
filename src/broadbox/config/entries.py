@@ -335,6 +335,29 @@ class PrivatePath(Text):
         return value
 
 
+LOCAL_FOLDER_PROBLEM = ("names a file in `local/`. That folder stays on the scientist's computer and is never "
+                        "submitted, so BroadBox would not find the file")
+
+
+def names_local_folder(value: str) -> bool:
+    """A path relative to the sandbox folder that starts in `local/` (in any case)."""
+    return value.replace("\\", "/").lstrip("./").split("/")[0].casefold() == "local"
+
+
+class SandboxFile(Text):
+    """A file of the sandbox, as a path relative to the sandbox folder. It is read when the sandbox runs, so it
+    may not be in `local/`."""
+
+    def check(self, value, path, ctx):
+        value = super().check(value, path, ctx)
+        if value is MISSING:
+            return MISSING
+        if names_local_folder(value):
+            ctx.invalid(path, f"`{path}` {LOCAL_FOLDER_PROBLEM}. Put the file beside `sandbox.json` instead.")
+            return MISSING
+        return value
+
+
 class RubricPath(Text):
     """A rubric file: a path in the repository, relative to the sandbox folder, or `private:<file>`."""
 
@@ -353,6 +376,10 @@ class RubricPath(Text):
         if value.replace("\\", "/").lstrip("./").split("/")[0] == "private":
             ctx.invalid(path, f"`{path}` names a file in the private upload; write it as "
                         f"`private:{value.split('private/', 1)[1]}`.")
+            return MISSING
+        if names_local_folder(value):
+            ctx.invalid(path, f"`{path}` {LOCAL_FOLDER_PROBLEM}. Keep the rubric in `rubrics/`, or in `private/` "
+                        "as `private:<file>`.")
             return MISSING
         return value
 
@@ -673,7 +700,7 @@ RESULT = Obj({
 STAGE = Obj({
     "name": Text(),
     "budget": Number(),
-    "instructions": Text(),
+    "instructions": SandboxFile(),
     "final_submission": Obj({"fields": MapOf(FieldSpec(), min_items=1)}, required=("fields",)),
     "reveals": ListOf(Text()),
     "results_to_agent": Enum(["after_lock"]),
@@ -892,7 +919,7 @@ CATALOGUE = Obj({
         "entry_before_first_experiment": Bool(available=False, fix=NOTEBOOK_FIX),
         "entry_before_submit": Enum(["any", "after_last_experiment"], available=False, fix=NOTEBOOK_FIX),
     }, namespace=True),
-    "instructions": Text(variant=True, default="instructions.md"),
+    "instructions": SandboxFile(variant=True, default="instructions.md"),
     "limits": Obj({
         "run_minutes": Number(above=0, variant=True, available=False),
         "report_bytes": Number(whole=True, minimum=1, variant=True, available=False, default=5_000_000),

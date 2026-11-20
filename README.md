@@ -13,6 +13,7 @@ the agents and tests the sandbox.
 | File | For | What it is |
 |---|---|---|
 | `GUIDE.md` | The scientist | The six questions on one page, with the box "Before you come" |
+| `WALKTHROUGH.md` | The scientist | One rehearsal session, from the first question to the two files submitted |
 | `SETUP.md` | The scientist, once | Install steps, and the one sentence that starts any coding assistant |
 | `IDEA-HELPER.md` | The scientist, before the event | Everything needed to shape an idea with any chat assistant, in one file |
 | `AGENTS.md` | The coding assistant | Its instructions. The only instruction file for a creator's assistant |
@@ -27,6 +28,7 @@ the agents and tests the sandbox.
 ```
 AGENTS.md                  instructions for any coding assistant (the only instruction file)
 GUIDE.md                   for the scientist: the six questions on one page
+WALKTHROUGH.md             for the scientist: what building one looks like, from a rehearsal
 HELPER.md                  how the coding assistant interviews the scientist
 REFERENCE.md               the formats of every file the coding assistant writes
 IDEA-HELPER.md             the same, complete in one file, for any chat assistant with nothing installed
@@ -38,7 +40,8 @@ examples/
   gene-network/            rules we wrote; two variants         the specimen is a change to the system
   small-model/             a predictive model; one design       the model's report on the design is the evaluation
   wet-design/              a real lab; one design, no results   a choice from a public list, scored on sample results
-sandboxes/                 your own sandbox goes here, copied from the closest example
+sandboxes/                 your own sandbox goes here, copied from the closest example; its local/ folder
+                           holds what never leaves your computer
 src/, tests/               BroadBox itself; never edited by a creator
 maintainers/               scripts for the people who maintain this repository
 ```
@@ -54,18 +57,24 @@ The coding assistant runs these from the sandbox's folder, as `uv run broadbox <
 |---|---|
 | `broadbox check` | The quick tests, with no AI model. The report opens with the review sheet |
 | `broadbox check --full` | The same tests through the sandbox's software image. Needs Docker |
+| `broadbox check --no-write` | The quick tests, writing nothing but Python's own caches: for comparing designs without overwriting drafts |
 | `broadbox serve` | Serves one trial run of the sandbox to an agent program the scientist starts in a folder away from the repository. No Docker |
 | `broadbox call` | Calls one tool of a served run, for smoke tests |
-| `broadbox pack` | Checks, then writes the two archives to submit: a public one, and a private one with `private/` only |
+| `broadbox pack` | Checks, then writes the two archives to submit: a public one, and a private one with `private/` only. `local/` goes into neither |
 
 ## What works in version 0.1
 
-Checked on 18 November 2026 by running each command.
+Checked on 20 November 2026 by running each command and the 1,102 automated tests.
 
 **Built and tested.**
 
 - `broadbox check` in quick mode. Each of the four examples ends with no hard failure.
-- `broadbox pack`: the public archive leaves out `private/`, the report folder and trial runs.
+- `broadbox pack`: the public archive leaves out `private/`, `local/`, the report folder and trial runs. It says
+  not to upload while the sandbox is not ready, or before the scientist has agreed to share the private archive.
+- A sandbox's `local/` folder for what must never leave the scientist's computer, such as the key from coded
+  names to real names: `pack` leaves it out of both archives, git ignores it, and `check` treats it as neither
+  public nor private.
+- A provisional budget for the first scored draft, before the scientist answers the Budget line.
 - `broadbox serve` and `broadbox call`: a run served to an agent program over MCP, with the rationale required
   on every experiment, the notebook rules, the lock and the evaluation at the end. A run was played through
   `call`; no agent program has been run against it on this build machine.
@@ -77,19 +86,38 @@ Checked on 18 November 2026 by running each command.
   scikit-learn pickle).
 - 59 of the 77 tests of `check`. The other 18 are listed in every report under "Not run in this version".
 
-**Built, never run.** Everything that needs Docker: `check --full`, the sandbox's image and its build from
-`requirements.txt`, and `pack`'s full-mode branch. Without Docker, `check --full` says so and tests nothing.
+**Run on one Linux machine.** Everything that needs Docker: `check --full`, the sandbox's image and its build
+from `requirements.txt`, and `pack`'s full-mode branch. These ran on a shared Linux server (arm64, Ubuntu 24.04,
+Docker Engine 29.2.1) on 19 November, and again on 20 November after that day's changes. On 20 November,
+`check --full` on the four examples ended with no hard failure and the status "Ready for review"
+(`gene-network` with two flags and `wet-design` with one, each carrying a note).
+Checked by hand on 19 November: the containers have no network, a read-only file system and
+no private file in the image; the held-out and reference files are absent while experiments run; a call past its
+time limit is stopped. A full check takes from about a minute to over 20 minutes per example, most of it one
+fresh container per scoring call. What ran and what broke is recorded in `src/broadbox/AGENTS.md`.
+
+Not run: Docker Desktop on macOS or Windows (WSL2), any amd64 machine, rootless Docker. Without Docker,
+`check --full` says so and tests nothing.
 
 **Not built.** The reviewer (`broadbox review` and its idea mode); `broadbox run`, `broadbox run --trial` and
 the overnight runner; file answers; stages; secret held-out sets; prices and a minimum number of experiments;
 structured notes on experiments; program answers; the lab path (lab batches and results that arrive later);
 slow experiments that reply before they finish (waiting with `status`, the list of finished experiments, one
-experiment at a time); a sandbox's own run time limit; loading judgments; the permission settings in
-`assistant-settings/`. Settings for these are recognised and refused with "this entry is not available in this
-version". Until slow experiments are built, one experiment call waits for its result, so keep an experiment
-under about a minute or use the settings `serve` prints, which let the agent program wait 300 seconds.
+experiment at a time); a sandbox's own run time limit; loading judgments; grading of notebooks
+(`review/notebook-rubric.toml` is a draft); the permission settings in `assistant-settings/`. Settings for these
+are recognised and refused with "this entry is not available in this version". Until slow experiments are built,
+one experiment call waits for its result, so keep an experiment under about a minute or use the settings `serve`
+prints, which let the agent program wait 300 seconds.
 
-**For the core team.** While the starter examples were built, an AI coding assistant was stopped by its own
-safety system when it wrote code that optimises DNA sequences. Teams that build sequence-design sandboxes may
-meet the same stop. `AGENTS.md` tells an assistant to say what it could not write, not to look for a way
-around it, and to continue with the rest.
+**Rehearsed with simulated scientists.** Between 18 and 20 November, ten rehearsals had one AI play a scientist
+and another AI play the coding assistant, using only this repository: recorded tables (twice with the same
+yeast growth screen, to compare before and after fixes), a predictive model, rules written as code, and a lab
+whose results arrive after the event, with colleagues judging the designs. Eight ended with a packaged sandbox.
+Each round's findings were fixed before the next, with a regression test for every code change.
+`WALKTHROUGH.md` follows one of them.
+
+**For the core team.** While the starter was built and tested, an AI coding assistant was stopped by its own
+safety system twice: once when it wrote code that optimises DNA sequences, and once in a rehearsal of a sandbox
+built on a model that predicts protein yield from bacterial culture conditions. Teams that build sequence-design
+or other biology sandboxes may meet the same stops. `AGENTS.md` tells an assistant to say what it could not
+write, not to look for a way around it, and to continue with the rest.

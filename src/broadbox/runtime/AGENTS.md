@@ -22,7 +22,7 @@ schema, write agent-facing text or loop over evaluation seeds: the box server do
 | `runtime/core.py` | `WorkerCore`: loads code and runs one call; never raises |
 | `runtime/worker.py` | The sandbox worker process (JSON lines, one child per call) |
 | `runtime/backends.py` | `inline` and `worker` backends |
-| `runtime/docker.py` | `docker` backend and the default image recipe. **Not exercised** (no Docker on the build Mac) |
+| `runtime/docker.py` | `docker` backend, the default image recipe, the start-up probe and the image listing. Run on Linux arm64 only (below) |
 | `runtime/wire.py`, `runtime/loader.py` | Values across the boundary; loading files by path |
 | `replay/` | The kit: `table.py`, `kit.py` (`ReplayKit`), `measures.py`, `strategies.py` |
 | `strategy.py` | `@strategy`, `Box` interface, `discover`, `run_strategy` |
@@ -178,12 +178,20 @@ The record (host only) has `world_id`, `sandbox`, `sandbox_version` (None: set b
 `private`, `changes` [], `identity`. The box server sets `first_run_at` and saves with `rt.store.save(world)`.
 
 Identity (the store's key): sandbox, task, variant, seed, source, world set, slot, image digest, the digest of
-the code (every file but `private/`, `strategies/`, `examples/`) and of the private upload. `WorldStore(folder)`
+the code (every file but `private/`, `strategies/`, `examples/` and `local/`, the folder that never leaves the
+scientist's computer) and of the private upload. `WorldStore(folder)`
 writes `<folder>/<world_id>/{record,hidden,public}.json` and `parts/`; `WorldStore()` keeps worlds in memory.
 
 What a world holds: with `instances`, its `public` and `hidden` as returned, `hidden["held_out"]` replaced by the
 numbered sets. Without it: `hidden` = only the reserved parts: `held_out` (each `private:` or pick set),
 `reference` (`private/<variant>/reference.json`, else `private/reference.json`, else the kit's).
+
+When the kit cannot form the reference answer (two scored `values` fields, say), `WorldError` carries `fix` and
+`where`, and `check`'s A2 prints them. With the sandbox's own `evaluate` the fix is `REFERENCE_FILE_FIX`: write
+`private/reference.json`. Only without one is it the kit's own `KitError.fix`, "Write `evaluate` in `sandbox.py`
+instead" (`replay.kit.OWN_EVALUATE_FIX`), which the opening problem of a kit-scored sandbox also appends. The
+kit's messages no longer end in that sentence, because it was printed to sandboxes that already had `evaluate`
+(creator trials of 2026-11-20).
 
 ## Held-out sets (5.6, 9.2, 9.3)
 
@@ -322,7 +330,9 @@ other key columns. `global_mean` predicts the mean of the reads at that setting,
 value. Values clipped to the field's range; required `text` fields get a fixed sentence. This serves held-out
 entities (`new_entity`) and held-out conditions named by several key columns (`new_condition`) alike.
 `group_mean` does not apply without a group column, when the group column groups no key column, or when the
-answer's keys do not name the grouped column (`rt.strategy_availability()` says which). Recorded example, budget
+answer's keys do not name the grouped column; neither applies when the answer has other than one scored `values`
+field ("they fill exactly one scored table of numbers ..., and this answer has 2 (`a` and `b`)").
+`rt.strategy_availability()` says which, in words `check` prints beside its score tables. Recorded example, budget
 60: `group_mean` 0.883 / 0.120, `global_mean` 0.000 / 0.208 (rank correlation / mean absolute error).
 
 ## What a replay sandbox's own `evaluate` receives
@@ -368,11 +378,43 @@ a fresh process per call with the whole private upload).
   Creator output on standard output is redirected to standard error, which the backend drains to the
   `broadbox.runtime.worker` logger (host only).
 - `docker`: the same worker in the sandbox's image: `docker run -i --rm --network none --read-only --tmpfs /tmp
-  --cap-drop ALL --security-opt no-new-privileges [--volume <private>:/sandbox/private:ro] <image> python -m
-  broadbox.runtime.worker ...`. The `sandbox` channel mounts a staged copy of `private/` without the closed
-  files; `evaluation` mounts all of `private/`; `public` mounts nothing. Image: `DOCKERFILE` in `docker.py`
-  (`python:3.12-slim`, the `broadbox` wheel, `requirements.txt`, the code at `/sandbox` without `private/` and
-  `strategies/`); `prepare_context(sandbox, wheel, out)`, `build_command`, `image_tag`. **Not exercised.**
+  --cap-drop ALL --security-opt no-new-privileges --name broadbox-<sandbox>-<channel>-<random> [--volume
+  <copy>:/sandbox/private:ro] <image> python -m broadbox.runtime.worker ...`. The `sandbox` channel mounts a
+  copy of `private/` without the closed files; `evaluation` mounts a copy of all of `private/`; `public` mounts
+  nothing. Image: `DOCKERFILE` in `docker.py` (`python:3.12-slim`, the `broadbox` wheel, `requirements.txt`,
+  the code at `/sandbox` without `private/`, `strategies/` and `local/`); `prepare_context(sandbox, wheel, out)`,
+  `build_command`, `image_tag`, `probe_command` (test A1), `listing_command` (test E15).
+
+### The docker backend: where it has run, and what the first run found
+
+Run on 2026-11-19 on one Linux machine: aarch64 (arm64), Ubuntu with Docker Engine 29.2.1 (root daemon), Python
+3.12.3 on the host, `python:3.12-slim` in the image. `check --full` passed there on the four examples and the
+two nutrient fixtures, and the claims below were confirmed by hand with `docker inspect`, `docker exec` and
+`docker run ... find`. **Not run**: Docker Desktop on macOS, Windows (WSL2), amd64, rootless Docker, Podman.
+The build Mac has no Docker, so `tests/runtime/test_runtime_docker.py` holds what the run found as tests of the
+commands, mounts and build context.
+
+What broke on the first run, and the rules that came of it:
+
+- **Both mounts are copies.** The worker runs as uid 65534 (`USER` in the recipe), and a bind mount keeps the
+  host's owner and mode: the experiment copy, made by `mkdtemp` (mode 0700), could not be read in the container
+  (`PermissionError` on `/sandbox/private/viability.csv`, reported as the creator's A3). The `evaluation`
+  channel mounted `private/` itself, which the root daemon could not reach on a network disk with root squash
+  (`error while creating mount source path ... permission denied`). Now `stage_private` copies into a
+  `mkdtemp` folder that only the user may open, and the mounted folder inside it is 0755 with files 0644; the
+  copies are made once per runtime and removed by `close()`. Do not mount a creator's folder directly.
+- **The build context is made readable by all** (`readable`), since `COPY` keeps a file's mode and makes root
+  its owner: a creator's 0600 `sandbox.py` would be unreadable by uid 65534.
+- **Containers are named** `broadbox-<sandbox>-<channel>-<random>`. Killing the `docker run -i` client does not
+  stop its container, so `_Container.stop` removes the container by name when the client did not end cleanly.
+- A fresh container for every `evaluate` call costs about 0.5 s to start on that machine; it dominates full
+  mode's time (957 evaluation containers in one run of the `nutrient-effects` fixture).
+- Confirmed by hand: the sandbox container's `NetworkMode` is `none`, with only `lo`, and connections to an
+  address or a name fail; its root file system and the mount are read-only; the closed files (a held-out
+  `cases` file, `reference.json`) are absent from the experiment mount and present in the evaluation mount;
+  the public container has no `/sandbox/private`; no file of `private/` or `strategies/` is in the image, by
+  name or by content hash; an `oracle` call past `experiment.max_seconds` is killed at the limit inside the
+  container and the next call is answered by the same worker.
 
 JSON lines, one object per line:
 
@@ -408,9 +450,9 @@ called (a sandbox that defines them is not refused here). Also not built: a `{"p
 the host's seed secret and the world set); the world record's `marker` and `world_card`; `context.cohort`;
 `judge_questions` from a private rubric; the loop over evaluation seeds, aggregation, statuses across seeds and
 the second call for secret sets (the box server, using `Call.evaluation_seed` and `Call.exclude`); the
-two-fresh-containers build of test A2 (the build runs twice in one backend); caching hidden states in the worker
-(every call carries its hidden state); `oracle.gap_rule: model`. The docker backend is written and unit-tested
-for its commands only.
+two-fresh-containers build inside `build_world(verify_twice=True)` (it builds twice in one backend; `check`'s
+A2 opens a second runtime instead, which with Docker is a second set of fresh containers); caching hidden states
+in the worker (every call carries its hidden state); `oracle.gap_rule: model`.
 
 ## Decisions where the contract is silent or contradicts itself
 

@@ -20,8 +20,8 @@ Implements contract v3 section 4 (with 3.4, 3.5, 13.7 H1/H3, 13.8, 15.7) and the
 | `framing_label(origin, context)`, `summary_label(...)`, `variant_framing_label(variant)` | 3.4 |
 | `one_round_kind(variant)`, `one_round_label(variant)`, `one_round_short(variant)`, `DESIGN_LABEL`, `PREDICTION_LABEL`, `JUDGED_LABEL`, `judged_only(variant)` | 3.5, 10.1, 10.12; `oracle.kind: none` |
 | `review_sheet(spec, sandbox, variant=None, facts=None, *, rubrics=None) -> ReviewSheet` | 4.9: `.paragraph`, `.held_out_lines`, `.statement`, `.text` |
-| `ReviewFacts`, `MainResultScores`, `TableSummary` | What `check` measures. Every field optional; an absent fact prints "not measured yet" |
-| `ready_status(*, hard_failures, flags, flags_without_note=0, defaults_without_decision=0, full_mode=True, reviewer_fails=None, reviewer_fails_without_note=0, reviewer_unanswered=0) -> str` | 15.7 |
+| `ReviewFacts`, `MainResultScores`, `TableSummary` | What `check` measures (`held_out_counts`, `held_results` and the rest). Every field optional; an absent fact prints "not measured yet" |
+| `ready_status(*, hard_failures, flags, flags_without_note=0, defaults_without_decision=0, full_mode=True, reviewer_fails=None, reviewer_fails_without_note=0, reviewer_unanswered=0) -> str` | 15.7; `ready.ONCE_FULL`, `ready.NOT_READY` (the prefix `pack` tests) |
 | `format_number(x)`, `join_and(items)` | Exact numbers in plain decimal form; "a, b and c". `broadbox.text` uses them |
 | `LINES`, `BY_ID`, `LineSpec` | The 23-line catalogue (`template.py`): ids, labels, aliases, prompts, options with their values |
 
@@ -42,7 +42,9 @@ Line ids: `A1.name`, `A1.authors`, `B5`, `A2`, `A12`, `A3`, `B1`, `B6`, `B7`, `A
   (ratio 0.8) of a known one is read as that line and reported, so its content is not lost.
 - A value whose `<...>` segments are all that is left is blank; one that still holds a template prompt segment
   beside other text is partly blank. Both are H1 failures, one message per line.
-- `(default)` anywhere in a value is a mark; `(drafted by the assistant, confirmed)` at the end is a mark.
+- `(default)` anywhere in a value is a mark; so is `(drafted by the assistant, confirmed)`, anywhere in a written
+  answer (assistants put it right after the sentence they drafted). Both are removed from `value`; the answer keeps
+  its own punctuation.
 
 ## Deliberate differences from the contract, with reasons
 
@@ -92,7 +94,7 @@ Line ids: `A1.name`, `A1.authors`, `B5`, `A2`, `A12`, `A3`, `B1`, `B6`, `B7`, `A
     field. In a variant with a budget of 0, line 4 calls the primary result "the main measure of the final
     submission" and states the one-round label; it never says "learned" (3.5, V15). Line 6 lists kinds of truth
     for computed results only; for a wet task it says measured results stay pending until the lab's results
-    arrive and that the panel can judge first (14.1). Line 7 names a tie rule only for results that use ranks.
+    arrive and that the panel can judge first (14.1). Only line 8 states a tie rule for true values, and only for results that use ranks (item 22).
 14. **Judged results** are described from their rubric, per result: who judges, how many per submission, how
     many questions count toward that result (questions are split by their `result`), and whether the agent is
     shown them. `rubrics` accepts a `broadbox.config.Rubric` or the parsed dict (`rubric_view`,
@@ -127,15 +129,20 @@ Line ids: `A1.name`, `A1.authors`, `B5`, `A2`, `A12`, `A3`, `B1`, `B6`, `B7`, `A
     - A result whose `over` is the mechanism is "compared with the hidden truth of this system"; the word
       "mechanism" appears only where the creator wrote it.
     - Where no built-in `measure` names how a result is computed, the statement says "the sandbox's own scoring
-      code computes this result", and line 7 makes no claim about ranks or ties for it.
-    - A listed held-out set read from a file says how many cases (`ReviewFacts.held_out_counts`), what kind
-      they are and that the agent is told which.
+      code computes this result", and lines 7 and 8 make no claim about how that code treats ties.
+    - A listed held-out set read from a file says how many cases (`ReviewFacts.held_out_counts`, which `check`
+      fills from the runtime's count of the file's cases on the first check world), the file ("listed by the
+      team in private/held_out_cases.json"), what kind they are and that the agent is told which. Without a
+      count it says "cases (how many is not counted yet)": "not measured yet" read as if the cases had no
+      measurement.
     - The closing lines are "Settings you changed from the standard", "Not used", "You answered "not sure" here,
-      so BroadBox chose: ..." (with what was chosen) and "Left at BroadBox's standard setting without being
-      asked: ..." (web access, nothing held out, repeats, never-measured requests, hints, results after the
-      lock, public release), so nothing looks decided behind the scientist's back. A setting counts as asked
-      when its line is written without "(default)" or the file writes the entry. "Web access: off." is no longer
-      a line of group 2.
+      so BroadBox chose: ..." (with what was chosen) and "Still at BroadBox's standard setting (its line in your
+      specification says "(default)", or there is no line for it): ..." (web access, nothing held out, repeats,
+      never-measured requests, hints, results after the lock, public release), so nothing looks decided behind
+      the scientist's back. A setting is listed while its line still says "(default)" or is absent and the file
+      does not write the entry. The words claim nothing about whether the scientist was asked: a line may have
+      been asked about and still carry "(default)" (creator trials of 2026-11-20). "Web access: off." is no
+      longer a line of group 2.
     - The first use of "held out", "uninformed baseline", "scripted reference strategy", "human-designed
       baseline" and "reference answer" carries its meaning in the same line, and the scores line is followed by
       how to read the numbers (the reference answer's score and what an answer with no knowledge gets).
@@ -150,3 +157,58 @@ Line ids: `A1.name`, `A1.authors`, `B5`, `A2`, `A12`, `A3`, `B1`, `B6`, `B7`, `A
       prediction, which is not a measurement of the real system".
     - A replay result with `within` is described as computed within each group of those key columns, then
       averaged over the groups (`replay/kit.py`, `_score_within`).
+21. **Creator trials of 2026-11-20** (tests: `tests/spec/test_spec_creator_trials.py`).
+    - **What the agent sees after it hands in.** The standard-settings item for `results_to_agent` states what
+      `status` shows after the lock (`review._after_hand_in`, mirroring
+      `server.evaluation.released_to_agent`): a judged result and, in a wet variant, a computed result with
+      `truth: measured` "wait for the judges" or "for the lab's measurement" (the box server shows
+      "pending"); a result `check` found to rest on fewer than 10 cases (E18, `ReviewFacts.held_results`) is
+      "kept back until BroadBox stops using those hidden answers for scoring". When `check` could not hand in
+      an example (`held_results` is None) the rule is stated in brackets instead of a claim. It used to say
+      "the agent sees its results right after it hands in its final submission" in every sandbox, beside E18
+      saying the opposite.
+    - **The confirmed-draft mark** is read anywhere in a written answer (`reader._DRAFTED`). It was anchored to
+      the end of the answer, so a mark right after the drafted sentence was printed inside "in your words" and
+      the sheet said "Answers drafted by your assistant and confirmed by you: none".
+    - **A provisional budget.** A Budget line that is not answered yet (blank, partly blank or absent) beside a
+      `budget` in `sandbox.json` is described as provisional: "Budget: 27 experiments, a quarter of the 106 the
+      agent could ask for, rounded to a whole number. This is a provisional number, used until the Budget line
+      of your specification is answered." The sheet never says "not sure" unless the line does. H1 still fails
+      the blank line; `check` names the number to write (`check/AGENTS.md`).
+    - **The ready status without Docker** is contract 15.7's sentence plus one clause on what the full test is
+      and who runs it: "Ready for review once BroadBox's full test passes on the submitted version: after you
+      submit, BroadBox itself runs these checks again inside a sealed copy of the sandbox (`broadbox check
+      --full`)." A deliberate difference from 15.7's wording: scientists who read the bare sentence asked
+      what test it is and who runs it (15.8, "What happens next", and 13.1 rule 5 say BroadBox reruns `check`
+      in full mode on every submitted version).
+22. **The third round of creator trials, 2026-11-20** (tests: the end of `tests/spec/test_spec_creator_trials.py`).
+    - **Whose words.** The Question and "Why the experiments are informative" lines say "drafted by your
+      assistant and confirmed by you" when the line carries the confirmed-draft mark, "in your words" otherwise
+      (`review_sheet`, `quoted`). A line still holding the template's prompt is "not answered yet. The "Question"
+      line of the specification still holds the template's prompt, the text in angle brackets."; a missing line
+      says the specification has none; "no specification was read" is said only when there is none.
+    - **Drafted answers are listed per variant**, each label once: a line written per variant appeared once for
+      each variant ("The system, The system").
+    - **The scores.** The main-result sentence ends with the reference answer (and, on a coarse result, that each
+      number is an average over the check worlds). Then one line on random answers: what kind they are, their
+      average, what one in twenty reaches (on a coarse result, how often their average reaches it), and where
+      there are two kinds the other kind's bar and that the harder one is quoted because an answer must beat both
+      (`MainResultScores.random_mean`, `random_meaning`, `random_others`, `random_over_worlds`,
+      `random_how_often`, `averaged`). Then `few_worlds`, `check`'s sentence on a yes-or-no result over few check
+      worlds. "How to read these numbers" now calls the low end "the uninformed baseline's" score and says a
+      score beyond it is worse than that baseline.
+    - **Kept back per round.** With `ReviewFacts.held_per_round` (a sandbox with `instances`) a result kept back
+      "rests on fewer than 10 compared values" (or cases, when it is over a held-out set) and is "kept back until
+      the submission round ends, since everyone who enters a round plays the same hidden systems" (contract 9.7,
+      `per_world_set`).
+    - **Lines 7 and 8 of the final-evaluation statement, a deliberate difference from 4.8's split.** 4.8 gives
+      line 7 to ties in the truth and line 8 to ties between entries. Trial 10's scientist read "how they treat
+      ties is set by that code" and "Two scores closer than BroadBox's computed tie width count as tied. When
+      scoring is exact there is no tie width." and could not say what decides a ranking. Line 7 is now one plain
+      sentence naming the result the task ranks by and the ones shown beside it: "This task ranks final
+      submissions by mechanism_correct alone: two final submissions with the same mechanism_correct rank equal,
+      and constants_error is shown beside it without changing the order." (with a stated `ties_within`, or more
+      than one evaluation seed, the equal clause names the margin). Line 8 says how exact the computed scores are
+      ("Scoring is exact: the same final submission always gets the same score.", or the mean of N scorings and
+      the tie width), never of a judged result, then the rank tie rule where a rank measure is used. The
+      statement keeps ten lines.

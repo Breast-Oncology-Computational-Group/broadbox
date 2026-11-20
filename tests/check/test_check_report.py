@@ -11,6 +11,7 @@ import pytest
 from check_helpers import by_id, check, edit, findings, statuses
 
 from broadbox.check import engine, load_policy, run_check
+from broadbox.spec.ready import ONCE_FULL
 
 FIXED_FIELDS = ("report", "report_version", "check_version", "policy", "mode", "sandbox", "counts",
                 "review_sheet", "variants", "readiness")
@@ -47,11 +48,11 @@ def test_the_readable_report_opens_with_the_review_sheet_and_keeps_its_order(rec
     # The counts, the contract's status sentence, then one plain sentence on what it means.
     tail = text[text.rindex(f"\n{len(load_policy().tests)} tests: "):]
     status = result.report["readiness"]["status"]
-    assert status == "Ready for review once BroadBox's full test passes on the submitted version."
+    assert status == ONCE_FULL
+    tail = " ".join(tail.split())
     assert tail.index("Flags with a note: ") < tail.index(status) < tail.index("In plain words: ")
-    assert " ".join(tail.split()).endswith(
-        "In plain words: the quick check found nothing that blocks submission; BroadBox runs the full check "
-        "itself on the version you submit, and nothing more is needed from you for that.")
+    assert tail.endswith("In plain words: the quick check found nothing that blocks submission, and the full test "
+                         "needs nothing more from you.")
     assert result.report["readiness"]["plain"].startswith("In plain words: the quick check found nothing")
 
 
@@ -176,8 +177,7 @@ def test_a_starter_example_is_ready_and_a_second_run_changes_no_file(name, sandb
     assert result.exit_code == 0
     assert result.report["readiness"]["hard_failures"] == 0 and result.report["counts"]["error"] == 0
     assert result.report["readiness"]["flags_without_note"] == 0
-    assert result.report["readiness"]["status"] == ("Ready for review once BroadBox's full test passes on the "
-                                                    "submitted version.")
+    assert result.report["readiness"]["status"] == ONCE_FULL
     assert tree(folder) == before
     assert result.report["written_by_check"] == []
     assert result.report["seconds"] < 120

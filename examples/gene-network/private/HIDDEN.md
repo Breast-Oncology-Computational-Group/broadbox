@@ -7,5 +7,6 @@ state; so most networks are cascades with no loop, and a few have one weak loop.
 pair of genes linked only through another gene. Pinned genes are held at the requested level, the others
 settle, and the report is each gene's change from rest plus independent noise with a standard deviation of
 0.05. The true answer for a pair is its weight divided by 7, and 0 where there is no direct effect. All of
-this is `instances` and `oracle` in `sandbox.py`.
+this is `instances` and `oracle` in `sandbox.py`; the strength range (3 to 7) and the noise (0.05) are hidden
+settings in `private/variants.json`, so no public file states them.
 What the system really is: nothing real. The genes, their names and the rule were invented for this sandbox.

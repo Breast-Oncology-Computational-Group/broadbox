@@ -1,25 +1,33 @@
 """The `docker` backend: the sandbox worker inside the sandbox's image (contract 6.1, 6.5, 7.5).
 
-NOT EXERCISED: Docker cannot run on the build machine (too little disk and swap). The unit tests check only the
-commands this module would run. Treat the first real use as untested.
+Run with Docker Engine 29.2.1 on Linux arm64 (2026-11-19): `check --full` on the four examples and the two
+nutrient fixtures. Not run on Docker Desktop (macOS, Windows) or on amd64. The build Mac has no Docker; the unit
+tests check the commands, the mounts and the build context without it.
 
 - The image holds the sandbox's code at `/sandbox` and never its private upload. The default recipe is
-  `DOCKERFILE`: `python:3.12-slim`, the `broadbox` wheel, then `requirements.txt`.
+  `DOCKERFILE`: `python:3.12-slim`, the `broadbox` wheel, then `requirements.txt`. The context's files are made
+  readable by all, because the worker runs as uid 65534 and `COPY` keeps a file's mode.
 - `sandbox` channel: one long-lived container per runtime, `docker run -i --rm --network none`, with a copy of
   the private upload that leaves out the held-out, truth and reference files, mounted read-only at
   `/sandbox/private`.
 - `public` channel: the same image with no private mount.
-- `evaluation` channel: a fresh container for every call, with the whole private upload mounted read-only.
+- `evaluation` channel: a fresh container for every call, with a copy of the whole private upload mounted
+  read-only.
+- Both copies are made in a temporary folder only this user may open, readable inside it by the container's
+  user. Containers are named `broadbox-<sandbox>-<channel>-<random>`.
 """
 
 from __future__ import annotations
 
 import hashlib
+import re
+import secrets
 import shutil
+import subprocess
 import tempfile
 from pathlib import Path
 
-from .backends import WorkerBackend
+from .backends import WorkerBackend, _Process
 from .api import is_closed
 from .heldout import protected_files
 from .worlds import ARCHIVE_SUFFIXES, GENERATED_FOLDERS
@@ -36,7 +44,9 @@ WORKDIR /sandbox
 USER 65534:65534
 """
 
-EXCLUDED = ("private", "strategies", ".git", "__pycache__", ".venv", *GENERATED_FOLDERS)
+# `local/` holds files that never leave the scientist's computer; BroadBox's own copy has no such folder, so the
+# image built here must not have one either.
+EXCLUDED = ("private", "strategies", "local", ".git", "__pycache__", ".venv", *GENERATED_FOLDERS)
 CONTAINER_SANDBOX = "/sandbox"
 CONTAINER_PRIVATE = "/sandbox/private"
 
@@ -61,9 +71,25 @@ def image_tag(sandbox_dir) -> str:
     return f"broadbox-sandbox/{folder.name.lower()}:{h.hexdigest()[:12]}"
 
 
+def readable(root) -> Path:
+    """Folders 0755 and files 0644 (0755 when executable) under `root`, `root` included.
+
+    `COPY` keeps a file's mode and makes root its owner, and a bind mount keeps the host's owner and mode, while
+    the worker runs as uid 65534. A file that only its owner may read would be unreadable in the container."""
+    root = Path(root)
+    for path in [root, *root.rglob("*")]:
+        if path.is_symlink():
+            continue
+        if path.is_dir():
+            path.chmod(0o755)
+        else:
+            path.chmod(0o755 if path.stat().st_mode & 0o100 else 0o644)
+    return root
+
+
 def prepare_context(sandbox_dir, wheel, out_dir) -> Path:
     """A build context: `Dockerfile`, `wheels/<broadbox wheel>`, `requirements.txt`, `sandbox/` (no private
-    upload, no strategies). `wheel` is a built `broadbox` wheel (`uv build --wheel`)."""
+    upload, no strategies, no `local/`). `wheel` is a built `broadbox` wheel (`uv build --wheel`)."""
     folder, out = Path(sandbox_dir).resolve(), Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     (out / "Dockerfile").write_text(DOCKERFILE, encoding="utf-8")
@@ -74,40 +100,138 @@ def prepare_context(sandbox_dir, wheel, out_dir) -> Path:
     shutil.copytree(folder, out / "sandbox", dirs_exist_ok=True,
                     ignore=lambda d, names: [n for n in names if Path(d) == folder and _excluded_top(folder, n)]
                     + [n for n in names if n == "__pycache__" or n.endswith(ARCHIVE_SUFFIXES)])
-    return out
+    return readable(out)
 
 
 def build_command(context_dir, tag) -> list[str]:
     return ["docker", "build", "--tag", tag, str(context_dir)]
 
 
-def run_command(image, *, task, variant, role, access, private_mount=None) -> list[str]:
+_STEP_PREFIX = re.compile(r"^(#\d+\s+)?\d+\.\d+\s+")
+
+
+def build_failure(output: str, limit: int = 400) -> str:
+    """What a failed `docker build` says went wrong: the `ERROR:` lines a step printed (pip's "No matching
+    distribution found for ..."), each once, else the last three lines. BuildKit ends its output with the
+    Dockerfile around the failed step, so its last lines rarely name the cause."""
+    found = []
+    for line in output.splitlines():
+        line = _STEP_PREFIX.sub("", line.strip())
+        if line.startswith("ERROR:") and "failed to solve" not in line and "did not complete" not in line \
+                and line not in found:
+            found.append(line)
+    text = " ".join(found) if found else " ".join(output.strip().splitlines()[-3:])
+    return text[:limit]
+
+
+def container_name(sandbox_dir, channel: str) -> str:
+    """`broadbox-<sandbox>-<channel>-<random>`: recognisable in `docker ps`, and removable by name when the
+    `docker run` client had to be killed (which does not stop the container)."""
+    slug = re.sub(r"[^a-z0-9_.-]+", "-", Path(sandbox_dir).name.lower()).strip("-.") or "sandbox"
+    return f"broadbox-{slug[:40]}-{channel}-{secrets.token_hex(4)}"
+
+
+def _run_prefix(name=None, private_mount=None) -> list[str]:
     argv = ["docker", "run", "-i", "--rm", "--network", "none", "--read-only", "--tmpfs", "/tmp",
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges"]
+    if name is not None:
+        argv += ["--name", name]
     if private_mount is not None:
         argv += ["--volume", f"{Path(private_mount).resolve()}:{CONTAINER_PRIVATE}:ro"]
-    argv += [image, "python", "-m", "broadbox.runtime.worker", "--sandbox", CONTAINER_SANDBOX, "--task", task,
-             "--variant", variant, "--role", role, "--access", access]
     return argv
+
+
+def run_command(image, *, task, variant, role, access, private_mount=None, name=None) -> list[str]:
+    return _run_prefix(name, private_mount) + [
+        image, "python", "-m", "broadbox.runtime.worker", "--sandbox", CONTAINER_SANDBOX, "--task", task,
+        "--variant", variant, "--role", role, "--access", access]
+
+
+# Run in the image with the worker's own flags (test A1): the worker's module imports, and no connection leaves
+# the container. 192.0.2.1 is a documentation address (RFC 5737); with a network the attempt times out or is
+# refused, without one it fails at once with "network unreachable".
+PROBE = """\
+import errno, json, os, socket
+import broadbox.runtime.worker
+out = {"interfaces": sorted(os.listdir("/sys/class/net")) if os.path.isdir("/sys/class/net") else None}
+try:
+    socket.create_connection(("192.0.2.1", 53), timeout=3).close()
+    out["connection"] = "made"
+except OSError as e:
+    out["connection"] = "unreachable" if e.errno in (errno.ENETUNREACH, errno.EHOSTUNREACH) else type(e).__name__
+print(json.dumps(out))
+"""
+
+
+def probe_command(image, name=None) -> list[str]:
+    return _run_prefix(name) + [image, "python", "-c", PROBE]
+
+
+LISTING = """\
+import hashlib, json, os
+out = []
+for root, dirs, files in os.walk("/sandbox"):
+    for name in files:
+        path = os.path.join(root, name)
+        try:
+            with open(path, "rb") as f:
+                out.append([os.path.relpath(path, "/sandbox"), hashlib.sha256(f.read()).hexdigest()])
+        except OSError as e:
+            out.append([os.path.relpath(path, "/sandbox"), "unreadable: " + type(e).__name__])
+print(json.dumps(out))
+"""
+
+
+def listing_command(image, name=None) -> list[str]:
+    """Every file of the image's `/sandbox`, with its SHA-256 (test E15 looks for private and strategy files)."""
+    return _run_prefix(name) + [image, "python", "-c", LISTING]
+
+
+def probe_has_no_network(found: dict) -> bool:
+    """What the probe printed shows a container with no network: only the loopback interface, and a
+    connection attempt that could not leave."""
+    return found.get("connection") == "unreachable" and found.get("interfaces") in (["lo"], None)
+
+
+def stage_private(sandbox_dir, out_dir, closed=frozenset()) -> Path:
+    """A copy of the private upload, without the `closed` files, readable by the container's user. Mounting a
+    local copy rather than `private/` itself also serves a sandbox on a network disk that the Docker daemon,
+    running as root, may not read (root squash)."""
+    folder = Path(sandbox_dir).resolve()
+    private = folder / "private"
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    if private.is_dir():
+        for path in sorted(p for p in private.rglob("*") if p.is_file()):
+            if closed and is_closed(path, closed):
+                continue
+            target = out / path.relative_to(private)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, target)
+    return readable(out)
 
 
 def stage_experiment_private(sandbox_dir, variant, out_dir) -> Path:
     """A copy of the private upload without the files closed in experiment mode (6.5)."""
-    folder = Path(sandbox_dir).resolve()
-    private = folder / "private"
-    closed = protected_files(variant, folder)
-    out = Path(out_dir)
-    for path in sorted(p for p in private.rglob("*") if p.is_file()):
-        if is_closed(path, closed):
-            continue
-        target = out / path.relative_to(private)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(path, target)
-    return out
+    return stage_private(sandbox_dir, out_dir, protected_files(variant, Path(sandbox_dir).resolve()))
+
+
+class _Container(_Process):
+    """A `docker run -i` client. Killing the client does not stop its container, so a container still there
+    after an unclean stop is removed by name."""
+
+    def __init__(self, argv, name, **kwargs):
+        self.name = name
+        super().__init__(argv, **kwargs)
+
+    def stop(self) -> None:
+        super().stop()
+        if self.proc.returncode != 0:
+            subprocess.run(["docker", "rm", "--force", self.name], capture_output=True, timeout=60)
 
 
 class DockerBackend(WorkerBackend):
-    """The sandbox worker in the sandbox's image. Not exercised; see the module note."""
+    """The sandbox worker in the sandbox's image. Where it has been run: see the module note."""
 
     name = "docker"
 
@@ -116,29 +240,40 @@ class DockerBackend(WorkerBackend):
         super().__init__(sandbox_dir, task, variant)
         self.image = image or image_tag(sandbox_dir)
         self._variant_config = variant_config
-        self._staged: Path | None = None
+        self._staged: Path | None = None   # a folder only this user may open; the mounts are inside it
+
+    def _stage(self, kind: str) -> Path:
+        if self._staged is None:
+            self._staged = Path(tempfile.mkdtemp(prefix="broadbox-private-"))
+        out = self._staged / kind
+        if not out.exists():
+            if kind == "full":
+                stage_private(self.sandbox_dir, out)
+            else:
+                if self._variant_config is None:
+                    from broadbox.config import read_sandbox
+
+                    self._variant_config = (read_sandbox(self.sandbox_dir).sandbox.task(self.task)
+                                            .variant(self.variant))
+                stage_experiment_private(self.sandbox_dir, self._variant_config, out)
+        return out
 
     def _experiment_private(self) -> Path:
-        if self._staged is None:
-            if self._variant_config is None:
-                from broadbox.config import read_sandbox
+        return self._stage("experiment")
 
-                self._variant_config = read_sandbox(self.sandbox_dir).sandbox.task(self.task).variant(self.variant)
-            self._staged = Path(tempfile.mkdtemp(prefix="broadbox-private-"))
-            stage_experiment_private(self.sandbox_dir, self._variant_config, self._staged)
-        return self._staged
-
-    def argv(self, channel: str) -> list[str]:
+    def argv(self, channel: str, name: str | None = None) -> list[str]:
         if channel == "public":
-            return run_command(self.image, task=self.task, variant=self.variant, role="public", access="none")
+            return run_command(self.image, task=self.task, variant=self.variant, role="public", access="none",
+                               name=name)
         if channel == "evaluation":
             return run_command(self.image, task=self.task, variant=self.variant, role="sandbox", access="full",
-                               private_mount=self.sandbox_dir / "private")
+                               private_mount=self._stage("full"), name=name)
         return run_command(self.image, task=self.task, variant=self.variant, role="sandbox", access="experiment",
-                           private_mount=self._experiment_private())
+                           private_mount=self._experiment_private(), name=name)
 
-    def _env(self):
-        return None
+    def _start(self, channel) -> _Process:
+        name = container_name(self.sandbox_dir, channel)
+        return _Container(self.argv(channel, name), name, cwd=str(self.sandbox_dir))
 
     def close(self) -> None:
         super().close()

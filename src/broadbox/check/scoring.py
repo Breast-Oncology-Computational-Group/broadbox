@@ -209,7 +209,7 @@ class Family:
         if not values:
             return {"family": self.name, "draws": len(self.scores), "scored": 0}
         return {"family": self.name, "draws": len(self.scores), "scored": len(values),
-                "median": statistics.median(values),
+                "median": statistics.median(values), "mean": statistics.fmean(values),
                 "sd": statistics.stdev(values) if len(values) > 1 else 0.0,
                 "p95": percentile_toward_better(values, pct, direction), "best": best(values, direction)}
 

@@ -392,3 +392,30 @@ class Sampler:
         leaves = _leaves(ref, [])
         return len(leaves) == cells and cells >= 3 and all(
             isinstance(x, (int, float)) and not isinstance(x, bool) for x in leaves)
+
+
+# What each kind of random answer is, in words a scientist reads beside the score tables and on the review sheet.
+FAMILY_MEANING = {
+    "random_within_bounds": "each value drawn at random between the lowest and the highest value the answer format "
+                            "allows",
+    "reference_permuted": "the true values themselves, shuffled among the cases",
+    "random_choice": "an item picked at random from the list",
+    "random": "each part of the answer drawn at random within what the answer format allows",
+    "random_orders": "the items put in a random order",
+    "random_picks": "items picked at random",
+    "random_members": "members picked at random",
+    "random_valid_designs": "a design drawn at random within what the request format allows",
+}
+
+
+def family_label(family: str, words: str, reference_kind: str | None = None) -> str:
+    """The row label of a kind of random answer: its words, or "true values permuted" for the shuffled truth."""
+    if family == "reference_permuted":
+        return ("true" if reference_kind in (None, "true_answer") else "reference") + " values permuted"
+    return words
+
+
+def family_meaning(family: str, reference_kind: str | None = None) -> str | None:
+    if family == "reference_permuted" and reference_kind not in (None, "true_answer"):
+        return "the reference answer's own values, shuffled among the cases"
+    return FAMILY_MEANING.get(family)

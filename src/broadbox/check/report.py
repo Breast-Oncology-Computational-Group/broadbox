@@ -17,12 +17,15 @@ from .context import Run
 from .notes import answered
 from .outcome import COUNTED, ERROR, FLAG, HARD_FAILURE, NOT_RUN, PASS, SKIPPED, UNCHECKED, clean, worst
 from .policy import INFO
+from .scoring import best
+from .semantic import few_worlds_sentence, reaches
+from .uninformed import family_label, family_meaning
 
 WIDTH = 112
 REPORT_VERSION = 1
-# The contract's status sentence names a test nobody outside BroadBox can run. This sentence follows it.
-PLAIN_ONCE_FULL = ("In plain words: the quick check found nothing that blocks submission; BroadBox runs the full "
-                   "check itself on the version you submit, and nothing more is needed from you for that.")
+# The status sentence names a test that BroadBox runs after submission. This sentence follows it.
+PLAIN_ONCE_FULL = ("In plain words: the quick check found nothing that blocks submission, and the full test needs "
+                   "nothing more from you.")
 MODE_WORDS = {("quick", "inline"): "quick mode", ("full", "docker"): "full mode",
               ("full", "worker"): "full mode's tests (worker process, no container)"}
 
@@ -174,6 +177,7 @@ def _facts(vr) -> dict:
         "not_sure_choices": f.get("not_sure_choices", []), "table_summary": table,
         "small_answer_spaces": f.get("small_answer_spaces"),
         "best_reference_strategy": f.get("best_reference_strategy"),
+        "builtin_not_played": dict(f.get("builtin_not_played") or {}),
     }
 
 
@@ -300,6 +304,8 @@ def _gate_detail(run: Run, vr, gate: str) -> str:
     rec = run.rec
     if g.get("status") != PASS:
         return words
+    pooled = next((b["pooled"] for b in vr.baselines.values() if b.get("role") == "primary" and b.get("pooled")),
+                  None)
     if gate == "gate_1":
         d2 = next((f for f in rec.for_test("D2", vr.name) if f.status == PASS and f.measured
                    and f.part != "built_in"), None)
@@ -311,8 +317,9 @@ def _gate_detail(run: Run, vr, gate: str) -> str:
         if m.get("coarse"):
             return (f"shown (the scripted reference strategy {m.get('strategy')} scores {_num(m.get('mean'))} on "
                     f"average over the {m.get('worlds')} check world{'s' if m.get('worlds') != 1 else ''}; a "
-                    f"random answer's average reaches {mark or 'n/a'} one time in twenty. The result takes only "
-                    f"{m.get('distinct_values')} different values, so the check worlds are compared together)")
+                    f"random answer's average reaches {(pooled and reaches(pooled)) or mark or 'n/a'}. The result "
+                    f"takes only {m.get('distinct_values')} different values, so the check worlds are compared "
+                    "together)")
         many = f", on at least {len(vr.worlds) - 1} of {len(vr.worlds)} check worlds" if len(vr.worlds) > 1 else ""
         return (f"shown (the scripted reference strategy {m.get('strategy')} scores {_num(m.get('score'))}, above "
                 f"the 95th percentile of each random family{', ' + mark if mark else ''}, and above every fixed "
@@ -328,8 +335,8 @@ def _gate_detail(run: Run, vr, gate: str) -> str:
         marks = " and ".join(_num(v) for v in (m.get("p95") or {}).values() if v is not None)
         return (f"shown (the reference answer, {kind}, scores {_num(m.get('reference'))} on average over the "
                 f"{m.get('worlds')} check world{'s' if m.get('worlds') != 1 else ''}; a random answer's average "
-                f"reaches {marks or 'n/a'} one time in twenty. The result takes only {m.get('distinct_values')} "
-                "different values, so the check worlds are compared together)")
+                f"reaches {(pooled and reaches(pooled)) or marks or 'n/a'}. The result takes only "
+                f"{m.get('distinct_values')} different values, so the check worlds are compared together)")
     return (f"shown (the reference answer, {kind}, scores {_num(m.get('reference'))}, above all "
             f"{m.get('uninformed_total')} random answers and every fixed answer{many})")
 
@@ -358,8 +365,17 @@ def _table(vr, name: str, b: dict, w: dict) -> list[str]:
     role = "primary" if b["role"] == "primary" else f"{b['role'] or 'supporting'}; information only"
     sample = "; sample only" if w.get("sample_only") else ""
     world = f" Check world: {w['world']}." if len(vr.worlds) > 1 else ""
-    floor = f" Floor {_score(w['floor'])}." if w["floor"] is not None else " Floor: not available."
+    scored_families = [u for u in w["uninformed"] if u.get("scored")]
+    means = [u["mean"] for u in scored_families if u.get("mean") is not None]
+    # The floor counts each kind of random answer by its median; beside it, what random answers score on average,
+    # so that "Floor 0.00" on a yes-or-no result does not read as "guessing scores zero" (creator trials).
+    average = ("; random answers average " + " and ".join(_score(m) for m in means)) if means else ""
+    floor = f" Floor {_score(w['floor'])}{average}." if w["floor"] is not None else " Floor: not available."
     lines = [_wrap(f"Result \"{name}\" ({role}, {direction}{sample}).{floor}{world}", 4, first="  ")]
+    quoted = None
+    if b["role"] == "primary" and not b.get("pooled") and len(scored_families) > 1:
+        top = best([u["p95"] for u in scored_families if u.get("p95") is not None], b["direction"])
+        quoted = next((u["family"] for u in scored_families if u.get("p95") == top), None)
     lines.append(f"    {'':<48}{'score':>9}{'scaled':>9}")
     floor_marked = False
 
@@ -404,9 +420,11 @@ def _table(vr, name: str, b: dict, w: dict) -> list[str]:
         if not u.get("scored"):
             lines.append(_row(f"uninformed, {words}", "n/a", "n/a", f"{u['draws']} draws, none with a value"))
             continue
+        average = f", average {_score(u['mean'])}" if u.get("mean") is not None else ""
+        sheet = "; the review sheet quotes this one" if u["family"] == quoted else ""
         lines.append(_row(f"uninformed, {words}", _score(u["median"]), _score(u["scaled_median"]),
-                          f"{mark(u['median'])}{u['draws']} draws, SD {_score(u['sd'])}, 95th percentile "
-                          f"{_score(u['p95'])}, best {_score(u['best'])}"))
+                          f"{mark(u['median'])}{u['draws']} draws, median shown{average}, SD {_score(u['sd'])}, "
+                          f"95th percentile {_score(u['p95'])}, best {_score(u['best'])}{sheet}"))
     ex = w.get("example_submission")
     if ex and ex.get("drafted_by_check"):
         lines.append(_row("the example final submission (check's draft)", _score(ex["score"], ex.get("status")),
@@ -465,8 +483,32 @@ def _who(vr) -> list[str]:
     return lines
 
 
-def _pooled_lines(b: dict) -> list[str]:
-    """A coarse result: what its tests compared, over the check worlds together."""
+BUILTIN_ROLES = {"global_mean": "a shortcut", "group_mean": "a reference strategy"}
+
+
+def builtin_left_out(vr) -> str | None:
+    """One line: the replay kit's strategies that are not in the score tables, and why (creator trials of
+    2026-11-20: their rows vanished with no word beside the tables)."""
+    gone = vr.facts.get("builtin_not_played") or {}
+    if not gone:
+        return None
+    by_reason: dict = {}
+    for name in sorted(gone, key=lambda n: (n != "global_mean", n)):
+        by_reason.setdefault(str(gone[name]).rstrip("."), []).append(name)
+    sentences = []
+    for why, names in by_reason.items():
+        named = " and ".join(f"`{n}` ({BUILTIN_ROLES.get(n, 'a strategy')})" for n in names)
+        many = len(names) > 1
+        sentences.append(f"BroadBox's built-in strateg{'ies' if many else 'y'} {named} "
+                         f"{'were' if many else 'was'} left out of the tables above, because {why}.")
+    many = len(gone) > 1
+    return " ".join(sentences) + (f" This is a limit of the built-in strateg{'ies' if many else 'y'} and no fault "
+                                  "of the sandbox.")
+
+
+def _pooled_lines(b: dict, full_worlds: int | None = None) -> list[str]:
+    """A coarse result: what its tests compared, over the check worlds together, and for a yes-or-no main result
+    how often a random answer is right on most check worlds."""
     p = b.get("pooled")
     if not p:
         return []
@@ -476,9 +518,9 @@ def _pooled_lines(b: dict) -> list[str]:
         bits.append(f"reference answer {_score(p['reference'])}")
     for s in p["strategies"]:
         bits.append(f"{s['name']} {_score(s['mean'])} ({_above(s['above_uninformed']) or 'no comparison'})")
-    marks = [v for v in p["p95"].values() if v is not None]
+    marks = reaches(p)
     if marks:
-        bits.append("a random answer reaches " + " and ".join(_score(v) for v in marks) + " one time in twenty")
+        bits.append("a random answer's average reaches " + marks)
     fixed = [v for v in p["fixed"].values() if v is not None]
     if fixed:
         bits.append(f"the best fixed uninformed answer {_score(max(fixed) if b['direction'] != 'lower' else min(fixed))}")
@@ -488,7 +530,51 @@ def _pooled_lines(b: dict) -> list[str]:
             f"over the {n} check world{'s' if n != 1 else ''}: ")
     tail = "" if p.get("separable") else (" Even the reference answer's average is not above the uninformed "
                                           "answers', so these check worlds are too few to compare with.")
-    return [_wrap(lead + "; ".join(bits) + "." + tail, 6, first="    ")]
+    lines = [_wrap(lead + "; ".join(bits) + "." + tail, 6, first="    ")]
+    few = few_worlds_sentence(p, full_worlds=full_worlds) if b.get("role") == "primary" else None
+    if few:
+        lines.append(_wrap(few, 6, first="    "))
+    return lines
+
+
+def _full_worlds(run: Run, vr) -> int | None:
+    """How many check worlds full mode builds, where quick mode built fewer of a sandbox that draws them."""
+    if run.mode != "quick" or not vr.worlds or vr.worlds[0].seed is None:
+        return None
+    return int(run.policy.sampling["check_worlds_full"])
+
+
+def how_to_read(run: Run) -> list[str]:
+    """What the columns, the floor, a scaled value below 0 and each kind of random answer mean, said once before
+    the tables (creator trials of 2026-11-20: "Floor 0.00" read as "guessing scores zero", and nobody could say
+    what a scaled -1.12 meant or which of two random rows the review sheet quoted)."""
+    families: dict = {}
+    two = False
+    for vr in run.variants:
+        kind = vr.variant.final_evaluation.reference_kind if vr.variant is not None else None
+        for b in vr.baselines.values():
+            for w in b["worlds"][:1]:
+                scored = [u for u in w["uninformed"] if u.get("scored")]
+                two = two or (b["role"] == "primary" and len(scored) > 1)
+                for u in scored:
+                    meaning = family_meaning(u["family"], kind)
+                    if meaning:
+                        families.setdefault(family_label(u["family"], u["words"], kind), meaning)
+    if not families and not any(vr.baselines for vr in run.variants):
+        return []
+    text = ("How to read the tables: \"score\" is the result itself. \"scaled\" puts every result on one scale: "
+            "1.00 is the reference answer's score and 0.00 is the floor, so 0.50 is halfway from knowing nothing "
+            "to the reference answer, and a scaled value below 0 means the answer did worse than the floor. The "
+            "floor is the best score among the answers made with no knowledge: each fixed answer, and the middle "
+            "score (the median) of each kind of random answer. On a yes-or-no result most random answers score 0, "
+            "so their median is 0 although some are right; each table gives their average beside it.")
+    if families:
+        text += " Kinds of random answer: " + "; ".join(f"\"uninformed, {label}\" is {meaning}"
+                                                       for label, meaning in families.items()) + "."
+    if two:
+        text += (" Where a main result has two kinds, the review sheet quotes the one whose 95th percentile is "
+                 "harder to beat, because an answer must beat both to count as better than guessing.")
+    return [_wrap(text, 2)]
 
 
 def _worlds_line(run: Run, vr) -> str:
@@ -605,6 +691,7 @@ def render_text(run: Run, report: dict, sheets: dict) -> str:
                      "uninformed baselines (answers made with no knowledge of the hidden system), human-designed "
                      "baselines (final submissions made by people), and scripted strategies (programs with no AI "
                      "model that play the sandbox through the agent's tools).", 2))
+    out += how_to_read(run)
     info_ids = [t for t, e in policy.tests.items() if e.built]
     for vr in run.variants:
         if run.several_variants:
@@ -623,8 +710,11 @@ def render_text(run: Run, report: dict, sheets: dict) -> str:
             out += _table(vr, name, b, b["worlds"][0])
             if len(b["worlds"]) > 1 and b["role"] == "primary":
                 out += _other_worlds(vr, name, b)
-            out += _pooled_lines(b)
+            out += _pooled_lines(b, _full_worlds(run, vr))
         who = _who(vr)
+        left_out = builtin_left_out(vr)
+        if left_out:
+            who.append(_wrap(left_out, 4))
         if who:
             out += [""] + who
         infos = [f for t in info_ids for f in rec.for_test(t) if f.variant == vr.name and f.status == PASS

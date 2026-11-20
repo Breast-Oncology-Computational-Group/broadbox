@@ -9,6 +9,7 @@ from check_helpers import by_id, check, edit
 from broadbox.check import run_check
 from broadbox.check.drafts import schema_of
 from broadbox.check.jsonedit import insert_member, locate
+from broadbox.spec.ready import ONCE_FULL
 
 E10_NOTE = {"test": "E10", "variant": None, "note": "No word names the rule; the nutrients are letters."}
 
@@ -43,9 +44,8 @@ def test_a_note_answers_its_flag_and_check_writes_the_measured_values_once(sandb
     e10 = by_id(result)["E10"]
     assert e10["status"] == "flag" and e10["note"] == E10_NOTE["note"] and e10["note_state"] == "answered"
     assert result.report["counts"]["flag"] == 1 and result.report["counts"]["flags_without_note"] == 0
-    assert result.readiness["status"] == ("Ready for review once BroadBox's full test passes on the submitted "
-                                          "version.")
-    assert result.readiness["status"] in result.text
+    assert result.readiness["status"] == ONCE_FULL
+    assert result.readiness["status"] in " ".join(result.text.split())
     assert "Flags with a note: 1 of 1." in result.text
     assert f"Note: \"{E10_NOTE['note']}\"" in " ".join(result.text.split())
     # `check` wrote `measured`, and nothing else in the file changed.

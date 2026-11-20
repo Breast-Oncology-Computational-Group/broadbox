@@ -59,6 +59,10 @@ from .worlds import (
 )
 
 PUBLIC_LIMIT_SECONDS = 2.0
+# A sandbox with a recorded table and its own `evaluate` whose answer the kit cannot form a reference answer for.
+REFERENCE_FILE_FIX = ("`sandbox.py` already defines `evaluate`, so write the reference answer yourself in "
+                      "`private/reference.json`: the scored fields of a final submission that the evaluation should "
+                      "rate best, in the same form as an answer (keyed by case ids for a listed held-out set).")
 INSTANCES_LIMIT_SECONDS = 300.0
 
 
@@ -251,7 +255,8 @@ class Runtime:
             try:
                 slots = kit.slots()
             except KitError as e:
-                self.problems.append(Problem("invalid_value", "final_submission.fields", str(e)))
+                self.problems.append(Problem("invalid_value", "final_submission.fields",
+                                             f"{e} {e.fix}" if getattr(e, "fix", None) else str(e)))
             else:
                 answered = {c for s in slots for c in s.columns}
                 written = self.base_variant.written.get("results", "results")
@@ -403,7 +408,7 @@ class Runtime:
         identity_fields = {
             "sandbox": self.sandbox.name, "task": self.task, "variant": self.variant.name, "seed": seed,
             "source": source, "world_set": world_set, "slot": slot, "image_digest": self.image_digest,
-            "code_digest": tree_digest(self.folder, skip=("private", "strategies", "examples", ".git")),
+            "code_digest": tree_digest(self.folder, skip=("private", "strategies", "examples", "local", ".git")),
             "private_upload_digest": tree_digest(self.folder / "private"),
         }
         identity = hashlib.sha256(canonical_json(identity_fields).encode("utf-8")).hexdigest()
@@ -426,7 +431,12 @@ class Runtime:
                 try:
                     hidden["reference"] = self.kit.reference({n: s.cases for n, s in sets.items()})
                 except Exception as e:  # noqa: BLE001
-                    raise WorldError(f"The replay kit cannot form the reference answer: {e}") from None
+                    # With the sandbox's own `evaluate`, the kit's scoring is not used, so "write `evaluate`"
+                    # would be wrong: the reference answer is then the creator's file.
+                    own = self.supplied.get("evaluate") == "sandbox.py"
+                    fix = REFERENCE_FILE_FIX if own else getattr(e, "fix", None)
+                    raise WorldError(f"The replay kit cannot form the reference answer: {str(e).rstrip('.')}.",
+                                     fix=fix, where="private/reference.json" if own else None) from None
         description = dict(public)
         description.update(self.variant.public_lists)
         for name, s in sets.items():

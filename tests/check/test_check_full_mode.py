@@ -73,3 +73,110 @@ def test_an_experiment_past_its_time_limit_is_killed_and_reported(sandbox):
     a3 = by_id(result)["A3"]
     assert a3["status"] == "hard_failure" and "ran past its time limit" in a3["message"]
     assert result.exit_code == 1
+
+
+# --- what the first run with Docker added (Linux arm64): A1 starts the image, E15 looks inside it ---------------
+
+class FakeDocker:
+    """`subprocess.run` for `build_image` and E15 without Docker: `uv build` writes a wheel; `docker build` and
+    `docker image inspect` succeed; the probe and the listing print what a test gives."""
+
+    def __init__(self, probe, listing=(), probe_code=0):
+        self.probe, self.listing, self.probe_code, self.calls = probe, list(listing), probe_code, []
+
+    def __call__(self, argv, **kwargs):
+        import json
+        import subprocess
+        from pathlib import Path
+
+        self.calls.append(argv)
+        out = ""
+        if argv[:2] == ["uv", "build"]:
+            folder = Path(argv[argv.index("--out-dir") + 1])
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "broadbox-0.1.0-py3-none-any.whl").write_bytes(b"wheel")
+        elif argv[:3] == ["docker", "image", "inspect"]:
+            out = "sha256:" + "0" * 64
+        elif argv[:2] == ["docker", "run"] and "-c" in argv and "broadbox.runtime.worker" in argv[-1]:
+            out = json.dumps(self.probe)
+            return subprocess.CompletedProcess(argv, self.probe_code, out, "probe failed" if self.probe_code else "")
+        elif argv[:2] == ["docker", "run"] and "-c" in argv:
+            out = json.dumps(self.listing)
+        return subprocess.CompletedProcess(argv, 0, out, "")
+
+
+def _image_run(folder, monkeypatch, fake):
+    import shutil as shutil_module
+    import subprocess
+
+    from broadbox.check.context import Run
+    from broadbox.check.outcome import Recorder
+
+    monkeypatch.setattr(subprocess, "run", fake)
+    monkeypatch.setattr(shutil_module, "which", lambda name: "/usr/bin/" + name)
+    policy = small_policy()
+    return Run(folder=folder, policy=policy, mode="full", backend="docker", rec=Recorder(policy))
+
+
+def test_a1_passes_only_when_the_image_starts_with_no_network(sandbox, monkeypatch):
+    run = _image_run(sandbox("nutrient-effects-fixed"), monkeypatch,
+                     FakeDocker({"interfaces": ["lo"], "connection": "unreachable"}))
+    try:
+        assert engine.build_image(run) is True and run.image_tag.startswith("broadbox-sandbox/")
+        [a1] = run.rec.for_test("A1")
+        assert a1.status == "pass" and a1.measured == {"interfaces": ["lo"], "connection": "unreachable"}
+    finally:
+        run.close()
+
+
+def test_a1_fails_when_the_image_reaches_the_network_or_does_not_start(sandbox, monkeypatch):
+    for probe, code, words in (({"interfaces": ["eth0", "lo"], "connection": "TimeoutError"}, 0, "could still reach"),
+                               ({}, 1, "did not run BroadBox's start-up probe")):
+        fake = FakeDocker(probe, probe_code=code)
+        run = _image_run(sandbox("nutrient-effects-fixed"), monkeypatch, fake)
+        try:
+            assert engine.build_image(run) is False and run.image_tag is None
+            [a1] = run.rec.for_test("A1")
+            assert a1.status == "error" and words in a1.message
+            started = [c for c in fake.calls if c[:2] == ["docker", "run"]]
+            assert started and started[0][started[0].index("--network") + 1] == "none"
+        finally:
+            run.close()
+
+
+def test_e15_looks_inside_the_image_for_private_and_strategy_files(sandbox, monkeypatch, tmp_path):
+    import hashlib
+
+    from broadbox.check import leak
+    from broadbox.check.context import VariantRun
+
+    folder = sandbox("nutrient-effects")
+    secret = hashlib.sha256((folder / "private" / "HIDDEN.md").read_bytes()).hexdigest()
+    clean = [["sandbox.py", hashlib.sha256((folder / "sandbox.py").read_bytes()).hexdigest()]]
+    lab = tmp_path / "lab"
+    lab.mkdir()
+    for listing, status, words in ((clean, "pass", None),
+                                   (clean + [["notes/HIDDEN.md", secret]], "error", "copy of `private/HIDDEN.md`"),
+                                   (clean + [["private/x.json", "0" * 64]], "error", "/sandbox/private/x.json")):
+        run = _image_run(folder, monkeypatch, FakeDocker({}, listing))
+        run.image_tag = "broadbox-sandbox/nutrient-effects:test"
+        vr = VariantRun(task="default", name="default", variant=None)
+        vr.facts["lab_dir"] = str(lab)
+        try:
+            leak.container_contents(run, vr)
+            [e15] = run.rec.for_test("E15", "default")
+            assert e15.status == status, e15
+            if words:
+                assert words in e15.message
+            else:
+                assert e15.measured == {"checked": "the lab folder and the files of the image", "image_files": 1}
+        finally:
+            run.close()
+
+
+def test_a11_in_a_variant_with_no_oracle_says_why_it_did_not_run(sandbox):
+    # Found on the first full run with Docker (wet-design): A11 was skipped as "an earlier test failed".
+    result = check(sandbox("wet-design"), mode="full", backend="worker",
+                   policy=small_policy(uninformed_draws=3, generated_requests=2, check_worlds_full=1))
+    a11 = by_id(result)["A11"]
+    assert a11["status"] == "skipped" and a11["reason"] == "this variant has no experiments and no oracle to call"

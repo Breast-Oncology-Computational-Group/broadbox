@@ -54,8 +54,8 @@ def test_wrapped_choice_lines_of_the_template_are_read_as_one_line():
     spec = read_specification(TEMPLATE)
     b1, b6, b7 = spec.line("B1"), spec.line("B6"), spec.line("B7")
     assert (b1.line_number, b1.end_line) == (11, 12)
-    assert b1.value == ("<recorded measurements | a predictive model | rules we wrote | a real lab | nothing is "
-                        "measured>")
+    assert b1.value == ("<recorded measurements (replay, in the damp track) | a predictive model (damp) | rules we "
+                        "wrote (dry) | a real lab (wet) | nothing is measured (no oracle; every result is judged)>")
     assert (b6.line_number, b6.end_line) == (13, 14)
     assert b6.value.endswith("invented, modelled on a real field | invented>")
     assert (b7.line_number, b7.end_line) == (15, 16)

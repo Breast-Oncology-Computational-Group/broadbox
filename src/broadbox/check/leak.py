@@ -31,6 +31,7 @@ from .scoring import evaluation_secret
 
 TOKEN_KEY = "broadbox_check_token"
 PRIVATE = "private"
+LOCAL = "local"           # never submitted: neither public nor private (`broadbox.pack`)
 _NUMBER = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?![\w.]*\w)")
 
 
@@ -506,13 +507,13 @@ def _interface_values(vr: VariantRun, world) -> tuple[set, list]:
 
 
 def _public_files(run: Run) -> list:
-    """The sandbox's public files that hold text: everything outside `private/`, without code and without what
-    `broadbox` commands write."""
+    """The sandbox's public files that hold text: everything outside `private/` and `local/`, without code and
+    without what `broadbox` commands write. `local/` is never submitted, so it is neither public nor private."""
     out = []
     for path in sorted(p for p in run.folder.rglob("*") if p.is_file()):
         rel = path.relative_to(run.folder)
         parts = rel.parts
-        if parts[0].lower() == PRIVATE or parts[0] in (".git", ".venv", *GENERATED_FOLDERS) \
+        if parts[0].lower() in (PRIVATE, LOCAL) or parts[0] in (".git", ".venv", *GENERATED_FOLDERS) \
                 or "__pycache__" in parts:
             continue
         if path.suffix in (".py", ".pyc", ".npz", ".npy", ".gz", ".zip", ".png", ".jpg", ".pdf") \
@@ -851,8 +852,8 @@ def never_shown(run: Run, vr: VariantRun) -> None:
 
 def _private_copies(run: Run) -> list[str]:
     """Public paths that are a link to a private file, or hold the content of one (`pack.content_digest`: line
-    endings and trailing whitespace set aside)."""
-    from broadbox.pack import content_digest, is_private_name
+    endings and trailing whitespace set aside). `local/` is never submitted, so a file there is no public path."""
+    from broadbox.pack import content_digest, is_local_name, is_private_name
 
     private = next((p for p in run.folder.iterdir() if p.is_dir() and is_private_name(p.name)), None)
     if private is None:
@@ -872,7 +873,8 @@ def _private_copies(run: Run) -> list[str]:
     out = []
     for path in sorted(run.folder.rglob("*")):
         rel = path.relative_to(run.folder)
-        if is_private_name(rel.parts[0]) or rel.parts[0] in (".git", ".venv", *GENERATED_FOLDERS) \
+        if is_private_name(rel.parts[0]) or is_local_name(rel.parts[0]) \
+                or rel.parts[0] in (".git", ".venv", *GENERATED_FOLDERS) \
                 or "__pycache__" in rel.parts or path.name.endswith(ARCHIVE_SUFFIXES):
             continue
         try:
@@ -939,7 +941,7 @@ def giveaway_words(run: Run, vr: VariantRun) -> None:
 def container_contents(run: Run, vr: VariantRun) -> None:
     """E15, as far as this version can check it: the lab folder is the only folder the runner mounts into the
     agent's container, so nothing of the private upload, the reference answer or the strategies may be in it;
-    and the sandbox image's build context holds neither `private/` nor `strategies/`."""
+    and the sandbox image's build context holds none of `private/`, `strategies/` and `local/`."""
     import hashlib
 
     rec, where = run.rec, run.where(vr)
@@ -972,9 +974,45 @@ def container_contents(run: Run, vr: VariantRun) -> None:
             pass
     context = run.image_context
     if context:
-        for sub in (PRIVATE, "strategies"):
+        for sub in (PRIVATE, "strategies", LOCAL):
             if (Path(context) / "sandbox" / sub).exists():
                 rec.error("E15", f"The sandbox image's build context holds `{sub}/`.", **where)
                 return
-    rec.passed("E15", measured={"checked": "the lab folder" + (" and the image's build context" if context else "")},
-               **where)
+    checked = "the lab folder" + (" and the image's build context" if context else "")
+    measured = {}
+    if run.image_tag:
+        found = image_files(run)
+        if found is None:
+            rec.error("E15", "The files of the sandbox's image could not be listed.", **where)
+            return
+        public = Path(context) / "sandbox" if context else None
+        for rel, sha in found:
+            if rel.split("/")[0].casefold() in (PRIVATE, "strategies", LOCAL):
+                rec.error("E15", f"The sandbox's image holds `/sandbox/{rel}`.", **where)
+                return
+            # A public file that equals a private one is E3's finding (a copy the creator made), not the image's.
+            own = public is not None and (public / rel).is_file() and \
+                hashlib.sha256((public / rel).read_bytes()).hexdigest() == sha
+            if sha in secret and not own:
+                rec.error("E15", f"The sandbox's image holds a copy of `{secret[sha]}` (/sandbox/{rel}).", **where)
+                return
+        checked += " and the files of the image"
+        measured["image_files"] = len(found)
+    rec.passed("E15", measured={"checked": checked, **measured}, **where)
+
+
+def image_files(run: Run) -> list | None:
+    """`[relative path, sha256]` for every file under the image's `/sandbox`, listed once per run."""
+    import subprocess
+
+    from broadbox.runtime import docker
+
+    if run.image_files is None:
+        try:
+            out = subprocess.run(docker.listing_command(run.image_tag, docker.container_name(run.folder, "listing")),
+                                 capture_output=True, text=True, timeout=300)
+            if out.returncode == 0:
+                run.image_files = json.loads(out.stdout.strip().splitlines()[-1])
+        except (OSError, subprocess.TimeoutExpired, ValueError, IndexError):
+            pass
+    return run.image_files

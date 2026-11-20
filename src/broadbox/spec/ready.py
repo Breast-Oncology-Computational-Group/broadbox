@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-ONCE_FULL = "Ready for review once BroadBox's full test passes on the submitted version."
+# Contract 15.7's sentence, with one clause that says what the full test is and who runs it: scientists who read
+# the bare sentence asked both (trial of 2026-11-20).
+ONCE_FULL = ("Ready for review once BroadBox's full test passes on the submitted version: after you submit, BroadBox "
+             "itself runs these checks again inside a sealed copy of the sandbox (`broadbox check --full`).")
+NOT_READY = "Not ready for review"
 
 
 def _count(n: int, one: str, many: str) -> str:
@@ -43,7 +47,7 @@ def ready_status(*, hard_failures: int, flags: int, flags_without_note: int = 0,
             missing.append(_count(reviewer_unanswered, "reviewer question unanswered",
                                   "reviewer questions unanswered"))
     if missing:
-        return "Not ready for review: " + "; ".join(missing) + "."
+        return f"{NOT_READY}: " + "; ".join(missing) + "."
     if not full_mode:
         return ONCE_FULL
     parts = [_count(0, "hard failure", "hard failures"), _with_notes(flags, "flag", "flags")]

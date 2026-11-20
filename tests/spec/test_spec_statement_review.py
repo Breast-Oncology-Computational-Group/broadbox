@@ -33,7 +33,11 @@ def test_statement_names_both_results_with_directions_and_marks_the_primary():
     assert "predictions is scored" in lines[4] and "claims is read by reviewers" in lines[4]
     assert "The truth behind the computed results is measured" in lines[5]
     assert "mean of the repeated measurements" in lines[5]
-    assert lines[6] == "7. Tied true values get their average rank in potency_rank_correlation."
+    assert lines[6] == ("7. This task ranks final submissions by potency_rank_correlation alone: two final "
+                        "submissions with the same potency_rank_correlation rank equal, and mean_abs_error is shown "
+                        "beside it without changing the order.")
+    assert lines[7] == ("8. Scoring is exact: the same final submission always gets the same score. Tied true values "
+                        "get their average rank in potency_rank_correlation.")
 
 
 def test_statement_follows_the_settings():
@@ -95,7 +99,7 @@ def test_review_sheet_without_measured_facts_says_not_measured_yet():
     text = sheet.text
     assert text.startswith("1. What should the agent discover?\n  The question, in your words: From a limited number")
     assert ("2. What system will it investigate, and what stays hidden?\n  Where the feedback comes from: recorded "
-            "measurements.\n  What the hidden system is: a real physical system.\n  What the agent is told it is: "
+            "measurements (replay, in the damp track).\n  What the hidden system is: a real physical system.\n  What the agent is told it is: "
             "the real thing, with coded names.\n  Framing label: known physical meaning; told the real thing, with "
             "coded names. Known physical meaning means the system is real and the agent is told what it is") in text
     assert NOT_MEASURED in text
@@ -106,8 +110,8 @@ def test_review_sheet_without_measured_facts_says_not_measured_yet():
     assert "Options you changed from BroadBox's standard settings (your answers above are not counted here): none." in text
     assert "Not used: stages, versions, judged parts" in text
     assert 'You did not answer "not sure" anywhere.' in text
-    assert ("Left at BroadBox's standard setting without being asked: web access off; a repeated request returns "
-            "the earlier result free;") in text
+    assert ("Still at BroadBox's standard setting (its line in your specification says \"(default)\", or there is "
+            "no line for it): web access off; a repeated request returns the earlier result free;") in text
     assert "scripted reference strategy" in text
     assert "The final-evaluation statement:\n1. " in text
     assert "10. " in text
@@ -134,10 +138,11 @@ def test_review_sheet_with_facts():
     assert ("On the main result an uninformed baseline (an answer made with no knowledge of the hidden system; here: "
             "the average of everything measured) scores 0.00, the built-in scripted reference strategy (a short "
             "program with no AI model that plays the sandbox) group_mean 0.71 and the reference answer (the answer "
-            "the evaluation should rate best; here: the true answer) 1.00; random answers reach 0.55 one time in "
-            "twenty, because only 10 compounds are held out.") in text
-    assert ("How to read these numbers: 1.00 is the reference answer's score and 0.00 is what an answer made with "
-            "no knowledge gets") in text
+            "the evaluation should rate best; here: the true answer) 1.00.") in text
+    assert "Random answers reach 0.55 one time in twenty, because only 10 compounds are held out." in text
+    assert ("How to read these numbers: 1.00 is the reference answer's score and 0.00 is the uninformed baseline's; "
+            "a score between them shows how far an answer got from knowing nothing toward the reference answer, and "
+            "a score below 0.00 is worse than that uninformed baseline.") in text
     assert "The table: 40 compound values, 8 dose values, 3 replicates per condition, every combination measured, " \
            "viability from 0.02 to 1.08, no control rows." in text
     assert 'One request as the agent will see it: {"compound":"Compound 17","dose":1} returns' in text
@@ -167,7 +172,8 @@ def test_ready_status():
     assert ready_status(hard_failures=1, flags=1, flags_without_note=1) == (
         "Not ready for review: 1 hard failure; 1 flag without a note.")
     assert ready_status(hard_failures=0, flags=0, full_mode=False) == (
-        "Ready for review once BroadBox's full test passes on the submitted version.")
+        "Ready for review once BroadBox's full test passes on the submitted version: after you submit, BroadBox "
+        "itself runs these checks again inside a sealed copy of the sandbox (`broadbox check --full`).")
     assert ready_status(hard_failures=0, flags=3, defaults_without_decision=2) == (
         "Ready for review: 0 hard failures; 3 flags, all with notes; 2 defaults taken without a decision.")
 
@@ -185,7 +191,8 @@ def test_review_sheet_is_short_lines_under_the_six_headings():
     assert lines[-5].startswith("Options you changed from BroadBox's standard settings (your answers above are not counted here):")
     assert lines[-4].startswith("Not used:")
     assert lines[-3] == 'You did not answer "not sure" anywhere.'
-    assert lines[-2].startswith("Left at BroadBox's standard setting without being asked: web access off;")
+    assert lines[-2].startswith("Still at BroadBox's standard setting (its line in your specification says "
+                                "\"(default)\", or there is no line for it): web access off;")
     assert lines[-1] == "Answers drafted by your assistant and confirmed by you: none."
 
     def group(n):

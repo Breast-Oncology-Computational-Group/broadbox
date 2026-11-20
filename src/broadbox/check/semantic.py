@@ -444,9 +444,35 @@ class Pooled:
     answers: int                  # over how many scored answers
     reference: float | None       # the reference answer's mean over the worlds
     fixed: dict                   # words of a fixed uninformed answer -> its mean over the worlds
-    marks: dict                   # random family -> what its mean over the worlds reaches one time in twenty
+    marks: dict                   # random family -> the 95th percentile of its mean over the worlds
     medians: dict
     floor: float | None
+    dists: dict = field(default_factory=dict)     # random family -> {mean over the worlds: probability}
+    values: tuple = ()                            # every different value the result took
+
+    def chance(self, family: str, value) -> float | None:
+        """How often a random answer of `family` has a mean over the worlds at least as good as `value`. On a
+        coarse result the 95th percentile is reached far more often than one time in twenty: with a choice
+        among four on 3 worlds, 2 of 3 right happens about one time in 6."""
+        dist = self.dists.get(family)
+        if not dist or value is None:
+            return None
+        return sum(p for v, p in dist.items() if at_least(v, value, self.direction) or abs(v - value) < 1e-9)
+
+    @property
+    def yes_no(self) -> bool:
+        """The result scores 1 for right and 0 for wrong (higher is better), such as a mechanism named right."""
+        return self.direction == "higher" and bool(self.values) and set(self.values) <= {0.0, 1.0}
+
+    def needed(self) -> int | None:
+        """For a yes-or-no result: on how many of the check worlds an answer must be right to count as above
+        every random answer and every fixed answer."""
+        if not self.yes_no:
+            return None
+        for k in range(self.worlds + 1):
+            if self.above(k / self.worlds):
+                return k
+        return None
 
     def above(self, mean) -> bool | None:
         if mean is None:
@@ -474,11 +500,75 @@ class Pooled:
                 "random answers")
 
     def to_dict(self, strategies: dict) -> dict:
+        means = {name: sum(v * p for v, p in dist.items()) for name, dist in self.dists.items()}
         return {"coarse": True, "distinct_values": self.distinct, "scored_answers": self.answers,
                 "worlds": self.worlds, "reference": self.reference, "floor": self.floor,
                 "separable": self.separable, "fixed": dict(self.fixed), "p95": dict(self.marks),
+                "chance_at_p95": {name: self.chance(name, mark) for name, mark in self.marks.items()},
+                "chance_all_right": (max((self.chance(name, 1.0) or 0.0) for name in self.dists)
+                                     if self.yes_no and self.dists else None),
+                "random_mean": means, "yes_no": self.yes_no, "needed": self.needed(),
                 "strategies": [{"name": name, "mean": mean, "above_uninformed": self.above(mean),
                                 "scaled": self.scaled(mean)} for name, mean in strategies.items()]}
+
+
+def how_often(chance) -> str | None:
+    """A chance in words: "about one time in 6"."""
+    if chance is None or chance <= 0:
+        return None
+    if chance > 0.5:
+        return f"more often than not (about {round(chance * 100)}% of the time)"
+    return f"about one time in {round(1 / chance)}"
+
+
+def reaches(pooled: dict) -> str | None:
+    """What a random answer's average over the check worlds reaches, and how often: "0.67 about one time in 6".
+    On a coarse result the 95th percentile is reached far more often than one time in twenty."""
+    marks = pooled.get("p95") or {}
+    chances = pooled.get("chance_at_p95") or {}
+    bits = []
+    for family, mark in marks.items():
+        if mark is None:
+            continue
+        often = how_often(chances.get(family))
+        bits.append(f"{mark:.2f}" + (f" {often}" if often else ""))
+    return " and ".join(bits) or None
+
+
+def few_worlds_sentence(pooled: dict | None, *, define: bool = False, full_worlds: int | None = None) -> str | None:
+    """For a yes-or-no main result compared over few check worlds: how often a random answer is right on most of
+    them, and on how many an answer must be right to count as better than guessing (creator trials of
+    2026-11-20: a strategy right on 2 of 3 drew a flag, and nobody had said that 3 of 3 was needed)."""
+    if not pooled or not pooled.get("yes_no"):
+        return None
+    n = pooled["worlds"]
+    worlds = f"{n} check world{'s' if n != 1 else ''}" + (
+        " (hidden systems that `check` draws from public seeds to test the sandbox)" if define else "")
+    marks = {f: m for f, m in (pooled.get("p95") or {}).items() if m is not None}
+    chances = pooled.get("chance_at_p95") or {}
+    clauses = []
+    if marks:
+        family = max(marks, key=marks.get)
+        k = round(marks[family] * n)
+        often = how_often(chances.get(family))
+        if 0 < k < n and often:
+            clauses.append(f"a random answer is right on {k} or more of the {n} {often}")
+    often_all = how_often(pooled.get("chance_all_right"))
+    if often_all:
+        clauses.append(f"{'and ' if clauses else 'a random answer is right '}on all {n} {often_all}")
+    if not clauses:
+        return None
+    sentence = f"With only {worlds}, this yes-or-no result is coarse: " + ", ".join(clauses) + "."
+    needed = pooled.get("needed")
+    if needed == n:
+        sentence += f" So an answer counts as better than guessing only when it is right on all {n}."
+    elif needed:
+        sentence += f" So an answer counts as better than guessing when it is right on {needed} or more of the {n}."
+    else:
+        sentence += f" Even an answer right on all {n} cannot count as better than guessing with so few."
+    if full_worlds and full_worlds > n:
+        sentence += f" Full mode, which BroadBox runs after you submit, uses {full_worlds}."
+    return sentence
 
 
 COARSE_FIX = ("Nothing is wrong with the sandbox. To let `check` measure this, use a finer primary result (one that "
@@ -500,7 +590,7 @@ def pooled_for(run: Run, result, tables: dict, rows: dict) -> Pooled | None:
     distinct = len({round(x, 9) for x in seen})
     if drawn < 20 or distinct > limit:
         return None
-    marks, medians = {}, {}
+    marks, medians, dists = {}, {}, {}
     for name in [fam.name for fam in mine[0].families]:
         per_world = []
         for row in mine:
@@ -508,6 +598,7 @@ def pooled_for(run: Run, result, tables: dict, rows: dict) -> Pooled | None:
             per_world.append([x for x in (fam.scores if fam is not None else ()) if x is not None])
         if all(per_world):
             dist = _mean_distribution(per_world)
+            dists[name] = dist
             marks[name] = _percentile_of(dist, pct, result.direction)
             medians[name] = _percentile_of(dist, 50, result.direction)
     fixed = {}
@@ -520,7 +611,7 @@ def pooled_for(run: Run, result, tables: dict, rows: dict) -> Pooled | None:
     reference = statistics.fmean(references) if all(x is not None for x in references) else None
     floor = best(list(fixed.values()) + list(medians.values()), result.direction)
     return Pooled(result.name, result.direction, len(mine), distinct, len(seen), reference, fixed, marks, medians,
-                  floor)
+                  floor, dists, tuple(sorted({round(x, 9) for x in seen})))
 
 
 def _strategy_means(result, tables: dict) -> dict:

@@ -11,7 +11,8 @@ Reading rules, beyond the contract's:
 - Labels are matched without regard to case, extra spaces, a leading list dash, or bold (`**Question:**`).
   A label that is a close misspelling of a known one is read as that line and reported.
 - "(default)" anywhere in a value is a mark, not part of the answer (the example's held-out line has text
-  after it). "(drafted by the assistant, confirmed)" at the end of a written answer is a mark too.
+  after it). "(drafted by the assistant, confirmed)" anywhere in a written answer is a mark too: an assistant
+  often puts it right after the sentence it drafted, before the scientist's own words.
 """
 
 from __future__ import annotations
@@ -33,7 +34,11 @@ _HEADING = re.compile(r"^\s*(#{1,6})\s*(?P<text>.*?)\s*#*\s*$")
 _NEAR_LABEL = re.compile(_BULLET + r"(?P<label>[A-Za-z][A-Za-z' ,;()\-]{1,80}?)\s*(?:\*\*|__)?\s*:")
 _PROMPT = re.compile(r"<([^<>]*)>")
 _DEFAULT = re.compile(r"\(\s*default\s*\)", re.IGNORECASE)
-_DRAFTED = re.compile(r"\(\s*drafted by the assistant\s*,\s*confirmed\s*\)\s*\.?\s*$", re.IGNORECASE)
+_DRAFTED = re.compile(r"\(\s*drafted by the assistant\s*,\s*confirmed\s*\)", re.IGNORECASE)
+# After a full stop the mark takes its own full stop with it ("X. (mark)." reads "X."); elsewhere it goes alone and
+# the answer keeps its punctuation ("X (mark). Y" reads "X. Y").
+_DRAFTED_AFTER_STOP = re.compile(r"(?<=[.!?])[ \t]*" + _DRAFTED.pattern + r"(?:[ \t]*\.)?", re.IGNORECASE)
+_DRAFTED_ANYWHERE = re.compile(r"[ \t]*" + _DRAFTED.pattern, re.IGNORECASE)
 _NUMBER = re.compile(r"^(?P<int>\d{1,3}(?:,\d{3})+|\d+)(?:\.(?P<frac>\d+))?(?![\w.])")
 _FRACTIONS = {"a quarter": Fraction(1, 4), "one quarter": Fraction(1, 4), "a third": Fraction(1, 3),
               "one third": Fraction(1, 3), "half": Fraction(1, 2), "a half": Fraction(1, 2),
@@ -304,7 +309,9 @@ class _Reader:
         value = ln.value
         if _DRAFTED.search(value):
             ln.drafted_mark = True
-            value = _DRAFTED.sub("", value).rstrip()
+            value = _DRAFTED_ANYWHERE.sub("", _DRAFTED_AFTER_STOP.sub("", value))
+            value = re.sub(r"[ \t]+([.,;])", r"\1", value)
+            value = re.sub(r"\n[ \t]+", "\n", re.sub(r"\n{3,}", "\n\n", value)).strip()
         if _DEFAULT.search(value):
             ln.default_mark = True
             value = _DEFAULT.sub("", value)

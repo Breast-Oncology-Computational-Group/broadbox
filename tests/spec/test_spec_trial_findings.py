@@ -27,9 +27,12 @@ def test_a_result_over_the_mechanism_is_compared_with_the_hidden_truth():
 def test_a_sandboxs_own_evaluate_makes_no_claim_about_ties():
     lines = final_evaluation_statement(sandbox_of(NUTRIENT).variants[0])
     assert "The sandbox's own scoring code computes this result." in lines[2]
-    assert lines[6] == ("7. The sandbox's own scoring code computes effect_error, so how it treats ties is set by "
-                        "that code.")
-    assert "rank" not in lines[6]
+    # Line 7 names the ranking in plain words; line 8 makes no claim about how the sandbox's code treats ties in
+    # the true values (creator trials of 2026-11-20 replaced "how it treats ties is set by that code").
+    assert lines[6] == ("7. This task ranks final submissions by effect_error alone: two final submissions with the "
+                        "same effect_error rank equal.")
+    assert lines[7] == "8. Scoring is exact: the same final submission always gets the same score."
+    assert "true values" not in lines[7]
 
 
 def test_a_listed_set_from_a_private_file_says_how_many_what_kind_and_that_the_agent_is_told():
@@ -38,8 +41,8 @@ def test_a_listed_set_from_a_private_file_says_how_many_what_kind_and_that_the_a
     facts = ReviewFacts(held_out_counts={"held_out_37C": 6})
     text = review_sheet(None, sandbox_of(RECORDED, raw), facts=facts).paragraph
     assert ("Held out (cases kept back for scoring, whose true values the agent never sees): 6 cases in the set "
-            "held_out_37C, each a new condition of things the agent can otherwise measure, listed by the team; the "
-            "agent is told which cases they are;") in text
+            "held_out_37C, each a new condition of things the agent can otherwise measure, listed by the team in "
+            "private/held_37C.json; the agent is told which cases they are;") in text
     assert "a number of cases" not in text
 
 
@@ -63,8 +66,9 @@ def test_one_rule_for_a_not_sure_budget():
 def test_closing_lines_separate_not_sure_from_standard_settings():
     text = review_sheet(read_specification(NUTRIENT), sandbox_of(NUTRIENT)).paragraph
     assert 'You did not answer "not sure" anywhere.' in text
-    assert ("Left at BroadBox's standard setting without being asked: web access off; nothing held out; a repeated "
-            "request returns the earlier result free; no hints given to the agent;") in text
+    assert ("Still at BroadBox's standard setting (its line in your specification says \"(default)\", or there is "
+            "no line for it): web access off; nothing held out; a repeated request returns the earlier result free; "
+            "no hints given to the agent;") in text
     assert "Options you changed from BroadBox's standard settings (your answers above are not counted here): none." in text
     assert "Defaults taken without a decision" not in text and "Web access: off." not in text
     spec = edited_spec(NUTRIENT, "Held-out cases: none (default)", "Held-out cases: none")

@@ -1,16 +1,18 @@
 """`broadbox pack` (contract 15.8): two archives to submit, and the lines for the form.
 
-The public archive holds everything in the sandbox folder except `private/`. The private archive holds
-`private/` only. Neither holds what `broadbox` commands write (`.broadbox/`, run folders, earlier archives) or
-caches. Paths inside both are relative to the sandbox folder, so unpacking the two in one place gives the
-sandbox back.
+The public archive holds everything in the sandbox folder except `private/` and `local/`. The private archive
+holds `private/` only. `local/` is for files that never leave the scientist's computer (the key from coded
+names to real names, a raw lab export): it is in neither archive. Neither holds what `broadbox` commands write
+(`.broadbox/`, run folders, earlier archives) or caches. Paths inside both are relative to the sandbox folder,
+so unpacking the two in one place gives the sandbox back, without `local/`.
 
-Nothing under `private/` may reach the public archive. A public path that is a link into `private/` or out of
-the sandbox folder, a hard link to a private file, or a copy of one stops the packing with a sentence that
-names the path. A copy is told by its content with line endings, trailing whitespace and a byte-order mark set
-aside, so a private table saved again with Windows line endings is still a copy. A folder that differs from
-`private` only by upper and lower case is the private folder too, and a run folder is left out under any name.
-Archives are written with fixed times and owners, so the same files give the same digest.
+Nothing under `private/` may reach the public archive, and nothing under `local/` may reach either. A public
+path that is a link into `private/` or out of the sandbox folder, a link into `local/` from anywhere, a hard
+link to a private file, or a copy of one stops the packing with a sentence that names the path. A copy is told
+by its content with line endings, trailing whitespace and a byte-order mark set aside, so a private table saved
+again with Windows line endings is still a copy. A folder that differs from `private` or `local` only by upper
+and lower case is that folder too, and a run folder is left out under any name. Archives are written with
+fixed times and owners, so the same files give the same digest.
 
 `pack` looks for whole copies. Hidden values pasted into another public file are test E3's to find, and
 `broadbox pack` runs `check` first and stops on its hard failures.
@@ -30,6 +32,7 @@ from pathlib import Path
 from broadbox.runtime.worlds import ARCHIVE_SUFFIXES, GENERATED_FOLDERS
 
 PRIVATE = "private"
+LOCAL = "local"
 SKIPPED_FOLDERS = {*GENERATED_FOLDERS, "__pycache__", ".git", ".venv", "venv", ".pytest_cache", ".ruff_cache",
                    ".mypy_cache", ".ipynb_checkpoints", ".idea", ".vscode", "node_modules"}
 SKIPPED_FILES = {".DS_Store", "Thumbs.db"}
@@ -64,6 +67,22 @@ def is_private_name(name: str) -> bool:
     return name.lower() == PRIVATE
 
 
+def is_local_name(name: str) -> bool:
+    """`local`, in any mix of upper and lower case: the sandbox's folder for files that never leave the
+    scientist's computer. It is packed into neither archive, and no run or test of BroadBox reads it."""
+    return name.lower() == LOCAL
+
+
+def local_files(folder) -> list[str]:
+    """The files under the sandbox's top-level `local/` folder, as paths relative to the sandbox folder."""
+    folder = Path(folder)
+    try:
+        roots = [p for p in folder.iterdir() if p.is_dir() and not p.is_symlink() and is_local_name(p.name)]
+    except OSError:
+        return []
+    return sorted(p.relative_to(folder).as_posix() for root in roots for p in root.rglob("*") if p.is_file())
+
+
 def is_run_folder(path: Path) -> bool:
     """A folder the box server wrote for one run (its database is `host/box.sqlite`). It holds the world's
     hidden state, and it is never part of a sandbox, whatever it is called."""
@@ -83,6 +102,7 @@ class Packed:
     name: str
     public: Archive
     private: Archive | None
+    local: list = field(default_factory=list)       # the files of `local/`, left out of both archives
 
 
 def archive_name(name: str) -> str:
@@ -104,6 +124,7 @@ def collect(folder) -> tuple[list, list]:
         raise PackError("The sandbox has several folders named like the private folder ("
                         + ", ".join(f"`{n}/`" for n in named) + "). Keep one, named `private/`.")
     private_root = folder / (named[0] if named else PRIVATE)
+    local_roots = [(folder / p.name).resolve() for p in folder.iterdir() if is_local_name(p.name)]
     public, private = [], []
     for current, dirs, files in os.walk(folder, followlinks=False):
         here = Path(current)
@@ -113,6 +134,8 @@ def collect(folder) -> tuple[list, list]:
         for d in sorted(dirs):
             path = here / d
             rel = path.relative_to(folder)
+            if not rel_here.parts and is_local_name(d):
+                continue        # `local/` stays on the scientist's computer
             if d in SKIPPED_FOLDERS or (not path.is_symlink() and is_run_folder(path)):
                 continue
             if path.is_symlink():
@@ -131,6 +154,12 @@ def collect(folder) -> tuple[list, list]:
             rel = path.relative_to(folder)
             if _skip(rel):
                 continue
+            if not rel_here.parts and is_local_name(name):
+                continue        # a file named `local` at the top: the scientist's, like the folder
+            if path.is_symlink() and any(_inside(path.resolve(), root) for root in local_roots):
+                raise PackError(f"`{rel.as_posix()}` is a link into `local/`, which stays on this computer and "
+                                "goes into neither archive. Remove the link, or copy the file in if it is meant "
+                                "to be submitted.")
             if in_private:
                 if path.is_symlink() and not path.exists():
                     raise PackError(f"`{rel.as_posix()}` is a link to a file that does not exist.")
@@ -201,12 +230,12 @@ def write_archive(path: Path, files: list) -> Archive:
 
 
 def verify_public(archive: Archive) -> None:
-    """Read the public archive back: regular files only, and none of them under `private/`."""
+    """Read the public archive back: regular files only, and none of them under `private/` or `local/`."""
     with tarfile.open(archive.path, mode="r:gz") as tar:
         for member in tar.getmembers():
             parts = Path(member.name).parts
-            if not member.isfile() or (parts and is_private_name(parts[0])) or ".." in parts \
-                    or member.name.startswith("/"):
+            if not member.isfile() or (parts and (is_private_name(parts[0]) or is_local_name(parts[0]))) \
+                    or ".." in parts or member.name.startswith("/"):
                 archive.path.unlink(missing_ok=True)
                 raise PackError(f"The public archive would hold `{member.name}`, which it must not. Nothing was "
                                 "written. This is a problem in BroadBox itself; send the report to BroadBox.")
@@ -222,4 +251,4 @@ def write_archives(folder, name: str, out_dir=None) -> Packed:
     public = write_archive(out / f"{base}.public.tar.gz", public_files)
     verify_public(public)
     private = write_archive(out / f"{base}.private.tar.gz", private_files) if private_files else None
-    return Packed(base, public, private)
+    return Packed(base, public, private, local_files(folder))

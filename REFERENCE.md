@@ -6,7 +6,7 @@ held-out file or a rubric. `AGENTS.md` holds the rules; this file holds the form
 BroadBox's own configuration reader in the test `tests/docs/test_reference_snippets.py`, so a snippet that
 stops working fails a test.
 
-Words are those of `AGENTS.md`. The **agent** is the AI under test; **public** means what the agent may see;
+Words are those of `AGENTS.md`. The **agent** is the AI under test; **public** means treated as visible to the agent;
 **hidden** means what it never sees.
 
 ## Where to look when something fails
@@ -33,15 +33,20 @@ shapes are below. A message you print can end up in your context, and you must n
 | `sandbox.py` | You | Yes | `oracle`, `evaluate`, `instances`, when needed |
 | `public.json` | You | Yes | The public description of a sandbox with one fixed hidden system and no `instances` |
 | `examples/` | You | Yes | `request.json`, `report.json`, `submission.json`, `refused/*.json`; per variant `examples/<variant>/` |
-| `strategies/*.py` | You | Yes, never shown to the agent | Scripted strategies |
+| `strategies/*.py` | You | Yes | Scripted strategies |
 | `baselines/*.json` | You, from the scientist | Yes | Human-designed baselines |
 | `rubrics/*.json` | You, from the scientist | Yes | The questions of a judged result |
 | `requirements.txt` | You | Yes | Python packages beyond `numpy` |
 | `prepare_table.py` | You | Yes | Turns the lab's file into the replay table |
-| `private/` | You | No | Data, `HIDDEN.md`, `reference.json`, held-out files, `variants.json`, sample results |
+| `private/` | You | No | The hidden files BroadBox needs: data, `HIDDEN.md`, `reference.json`, held-out files, `variants.json`, sample results |
+| `local/` | You and the scientist | No, and never packed | What stays on the scientist's computer: the key from coded names to real names, raw lab exports with real names or notes, anything else they want kept there. Git ignores it |
 
-"Public" means visible to the agent and to BroadBox's reviewers. Nothing is published on the web without the
-scientist's consent.
+"Public" means treated as visible to the agent, and read by BroadBox's reviewers. Everything outside `private/` and `local/` is
+public, `sandbox.py` and the strategies included. `pack` puts the strategies in the public archive; BroadBox's
+runs leave them out of the sandbox's image, yet treat them as read by the agent. The ranges and noise that
+`instances` and `oracle` draw from therefore go in `private/variants.json` (see "Variants"), never in public
+code.
+Nothing is published on the web without the scientist's consent.
 
 ## `sandbox.json`
 
@@ -98,7 +103,7 @@ A small simulator with three functions (the agent picks nutrients and reads grow
 | Entry | Default | Meaning |
 |---|---|---|
 | `name`, `authors` | Required | The sandbox's name and its authors. Changing `name` changes which cases BroadBox picks to hold out |
-| `oracle.kind` | Required | `replay`, `damp`, `dry`, `wet` or `none` |
+| `oracle.kind` | Required | `replay`, `damp`, `dry`, `wet` or `none`. The feedback is wet, damp or dry; `replay` is its own kind and sits in the damp track at the hackathon. `none` means nothing is measured: there is no oracle, and it is not a fifth kind |
 | `oracle.replay` | None | A recorded table (see "Recorded tables") |
 | `oracle.gap_rule` | `refuse` | A request for a combination never measured is refused free. Only with `replay` |
 | `oracle.model` | None | Required for `damp` (see "A predictive model") |
@@ -122,7 +127,7 @@ A small simulator with three functions (the agent picks nutrients and reads grow
 | `final_evaluation.seeds` | 1 | How many times one answer is scored, when scoring is random |
 | `final_evaluation.settings` | None | `context.settings` in a final-mode call |
 | `final_evaluation.reference` | Kind from the oracle | `{"kind": "true_answer" \| "best_known" \| "sample", "chosen": "..."}`; `chosen` is required with `best_known` |
-| `results_to_agent` | `after_lock` | The agent sees its results right after the lock |
+| `results_to_agent` | `after_lock` | After the lock the agent sees each result, except a result that rests on fewer than 10 cases, which is kept back until BroadBox stops using those hidden answers for scoring, and a judged result or one waiting for a lab, which shows as pending |
 | `variants` | One variant, `default` | Versions of the task (see "Variants") |
 | `tasks` | One task | Several questions in one sandbox |
 | `check_notes` | None | The scientist's answers to flags: `{"test", "variant", "note"}`; `check` adds `measured` |
@@ -290,7 +295,7 @@ Each result has a `name` (letters, digits, underscores), a `meaning` (one senten
 | `rubric` | A judged result's rubric file, such as `rubrics/panel.json` |
 | `truth` | `measured`, `model_generated`, `invented` or `none`. Required for a predictive model |
 | `reads` | The fields the result reads; a result is `missing` when one of them is unanswered |
-| `over` | The held-out set it is computed over, when there are several |
+| `over` | The held-out set it is computed over, when there are several. The replay kit scores one `values` field, so with an answer table per set you write `evaluate` (see "Two answer tables") |
 | `ties_within` | The smallest difference that counts as a difference |
 | `from_report` | When the oracle's report on the final design is the evaluation: the field of that report |
 | `measure`, `per`, `within`, `column`, `k` | Only with the replay kit (below) |
@@ -411,9 +416,18 @@ plain object `{"compound": "Compound 31", "dose": 30}`, and the kit takes the tr
 written in the file is one number, a list of replicates, or `{value column: number or list}`. `check` reports
 every problem in the file at once, with one correct case built from the table.
 
-BroadBox sorts the cases by `input` and numbers them `<set>-1`, `<set>-2`, ... (a case that has its own `id`
-keeps it). With one `input` field the public list is the sorted values; with several it is a list of
-`{"id", "input"}`, and an answer keyed by the set is keyed by those ids.
+BroadBox sorts the cases by the text of their `input` as compact JSON, keys in character-code order (capitals
+before small letters), so numbers sort as text and dose 10 comes before dose 3. With `"order": "as_given"` it
+keeps the file's order. It then numbers them `<set>-1`, `<set>-2`, ...; a case that has its own `id` keeps it,
+so give every case one when you write anything keyed by the ids. With one `input` field the public list is the
+sorted values; with several it is a list of `{"id", "input"}`, and an answer keyed by the set is keyed by those
+ids.
+
+**Two answer tables.** The replay kit compares one scored `values` field with the truths. With two, such as one
+per held-out set with each result naming its set in `over`, write `evaluate` in `sandbox.py` for every result
+and the reference answer in `private/reference.json`, keyed by case ids; the kit still answers the experiments
+and reads the case files. The built-in strategies then cannot fill the answer and are left out, so write your
+own reference strategy. Each case's `truth` has the kit's form (see "What each argument holds").
 
 With `{"pick": n}` BroadBox chooses the cases. With a `group_column` it picks across the groups in proportion.
 The pick depends on the sandbox's `name`, and leaves out the thing named in `examples/request.json`. You cannot
@@ -451,9 +465,11 @@ def evaluate(hidden, submission, context):   # one value for each declared compu
 
 In `evaluate`:
 
-- `hidden["held_out"][<set>]` is a list of cases `{"id", "input", "truth"}`. For a recorded table picked by
-  BroadBox, `truth` holds the measurements nested over the other key columns, with every replicate:
-  `{"0.01": {"viability": [0.83, 0.82, 0.86]}, ...}`.
+- `hidden["held_out"][<set>]` is a list of cases `{"id", "input", "truth"}`. For a recorded table, picked by
+  BroadBox or listed in a file, `truth` holds the measurements nested over the key columns the `input` leaves
+  out, with every replicate: `{"0.01": {"viability": [0.83, 0.82, 0.86]}, ...}`. A case whose `input` names
+  every key column has the inner part alone, `{"viability": [0.40, 0.45, 0.43]}`, and a truth written in the
+  file as one number arrives as a list of one.
 - `hidden["reference"]` is the reference answer in the shape of a submission's scored fields. For a recorded
   table the kit derives it: `{"predictions": {"Compound 03": {"0.01": 0.837, ...}, ...}}`, the mean of the
   replicates.
@@ -486,7 +502,7 @@ counted against the sandbox.
 def oracle(request, hidden, context):
     rng = context.rng()
     rate = hidden["vmax"] * request["substrate_um"] / (hidden["km"] + request["substrate_um"])
-    return {"rate": round(float(rate * (1 + rng.normal(0, 0.05))), 4)}
+    return {"rate": round(float(rate * (1 + rng.normal(0, context.variant["noise"]))), 4)}
 ```
 
 ### What `evaluate` returns
@@ -522,13 +538,15 @@ MECHANISMS = ["competitive", "uncompetitive", "noncompetitive", "mixed"]
 def instances(seed, variant):
     rng = np.random.default_rng(seed)
     mechanism = MECHANISMS[int(rng.integers(4))]
-    vmax, km = float(rng.uniform(1, 10)), float(rng.uniform(1, 50))
+    vmax, km = float(rng.uniform(*variant["vmax_range"])), float(rng.uniform(*variant["km_range"]))
     return {"public": {"mechanisms": MECHANISMS},
             "hidden": {"mechanism": mechanism, "vmax": vmax, "km": km,
                        "reference": {"mechanism": mechanism, "vmax": vmax, "km": km}}}
 ```
 
-The same seed must give the same instance. `hidden["reference"]` is the reference answer; `hidden["held_out"]`
+The ranges and the noise are in `private/variants.json`, since code is public:
+`{"default": {"vmax_range": [1, 10], "km_range": [1, 50], "noise": 0.05}}`. The same seed must give the same
+instance. `hidden["reference"]` is the reference answer; `hidden["held_out"]`
 holds the sets declared with `"cases": "instances"`. A model or a table is loaded once, at the top of the file,
 with `private_file("model.npz")`.
 
@@ -601,8 +619,9 @@ another task. Each variant must be covered by the specification: a line that dif
 }
 ```
 
-Settings the agent must not see go in `private/variants.json`, one object per variant name. BroadBox merges
-them into `context.variant` and the `variant` argument of `instances`, never into what the agent reads:
+Settings the agent must not see go in `private/variants.json`, one object per variant name (`default` in a
+sandbox without `variants`). BroadBox merges them into `context.variant` and the `variant` argument of
+`instances`, never into what the agent reads:
 
 ```json
 {"small": {"noise": 0.02}, "large": {"noise": 0.1}}
@@ -627,16 +646,26 @@ category would give the task away.
   other column is never shown.
 - **What the kit derives**: the request format (one field per key column, its values as allowed values), the
   report format, the public lists, refusals of conditions never measured, the reference answer and two
-  scripted strategies, `global_mean` (a shortcut) and `group_mean` (a reference strategy, only with a group
-  column).
+  scripted strategies. Both make the same requests: the budget spread evenly over the open things (the
+  compounds, say), rotating through each one's settings. Each open thing gets the budget divided by the number
+  of things, rounded down, and the rest goes unused, so the built-in sensible approach (`group_mean`) never
+  adapts to what it sees and can understate what a careful agent does. For each held-out case, `global_mean`
+  (a shortcut) predicts the mean of what it measured at the same setting of the other key columns (the same
+  dose), over every thing; where it measured nothing at that setting, the mean of all it measured. So it predicts an
+  average for each setting, such as each dose. `group_mean` (a reference strategy, only with a group column)
+  predicts the mean of what it measured for the case's group at the same setting; else the group's mean over
+  all it measured; else `global_mean`'s value. Both keep each prediction within the field's `min` and `max`.
 - **Descriptions**: one sentence per column, with its unit. Coded names stay coded in them.
 - **Gaps**: a combination never measured is refused free. Estimating it with a model is not available in this
   version.
-- **`prepare_table.py`**, for a file that is not one row per measurement, reads the original file in
-  `private/` and writes the table into `private/`. It is public and goes into the public archive, so it holds
-  no key, no seed and no list from which coded names could be rebuilt. For coded names: keep the key in a file
-  in `private/`; when that file is absent, draw the codes with no fixed seed
-  (`random.SystemRandom().shuffle(...)`) and write the key there.
+- **`prepare_table.py`**, for a file that is not one row per measurement, reads the lab's original file and
+  writes the table into `private/`. A raw export with real names or notes stays in `local/`, and the script
+  reads it there. The script is public and goes into the public archive, so it holds no key, no seed and no
+  list from which coded names could be rebuilt, and names no file whose name reveals anything, such as a strain
+  code or a real name: rename such a file first. For coded names, keep the key from codes to real names in
+  `local/`; when that file is absent, draw the codes with no fixed seed (`random.SystemRandom().shuffle(...)`)
+  and write the key there. Without the key, running the script again draws new codes, so the scientist keeps
+  `local/` safe.
 - A sandbox with a table may write its own `evaluate` in `sandbox.py`; the kit still supplies `oracle`.
 
 ## A predictive model
@@ -739,7 +768,7 @@ one variant only.
 
 | # | Line, and where it stands | Options (default in bold) | Becomes |
 |---|---|---|---|
-| B1 | `Oracle (where the feedback comes from)`, heading 2 | `recorded measurements` / `a predictive model` (trained on real data) / `rules we wrote` / `a real lab` / `nothing is measured` (people judge the answer). No default | `oracle.kind`: `replay`, `damp`, `dry`, `wet`, `none` |
+| B1 | `Oracle (where the feedback comes from)`, heading 2 | `recorded measurements` (replay, in the damp track) / `a predictive model` (trained on real data; damp) / `rules we wrote` (dry) / `a real lab` (wet) / `nothing is measured` (no oracle; people judge the answer). The tag in brackets may be kept or left out. No default | `oracle.kind`: `replay`, `damp`, `dry`, `wet`, `none` |
 | B2 | `Results before the final answer`, heading 3 | **`yes, after each experiment`** / `no` (one design, or predictions, with no report first) | `no`: `"budget": 0` |
 | B3 | `Budget`, heading 3 | A number. `not sure` gives a quarter of everything the agent could ask for, where that can be counted; otherwise it must be answered. With B2 `no`: `Budget: 0` or absent | `budget` |
 | B4 | `Held-out cases`, heading 5 | `none` / `told to the agent` (it cannot request them) / `hidden from the agent` (not available in this version), then how many and what is new. Default for recorded measurements: **`told to the agent, a quarter of the <specimens>, whole, picked by BroadBox`**; otherwise **`none`** | No `held_out` / `"mode": "listed"`; `kind` `new_entity` (whole things) or `new_condition` (settings); `cases` |

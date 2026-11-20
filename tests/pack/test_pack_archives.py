@@ -151,9 +151,13 @@ def test_pack_checks_then_writes_the_archives_and_prints_the_lines_for_the_form(
     # The private upload holds a hidden world and a reference answer, so the form asks who permitted sharing.
     assert "The scientist adds on the form: who permitted sharing the data with BroadBox; on a resubmission, one " \
            "line on what changed and why; any model provider the team declines." in form
-    assert form.rstrip().endswith("What to do now: upload the two archives as they are with the hackathon "
-                                  "submission form (`SETUP.md` says where it is), and paste the lines above into "
-                                  "it.")
+    # Not ready, so the closing line says what to resolve and not to upload (trial of 2026-11-20).
+    closing = " ".join(form[form.index("What to do now:"):].split())
+    assert closing == ("What to do now: do not upload these archives. First resolve what the status above names: for "
+                       "each flag without a note in part 2 of the report, ask the scientist its question, then change "
+                       "the sandbox or write the scientist's answer as that flag's note. Then run `broadbox pack` "
+                       "again, and upload only when its status says ready.")
+    assert "upload the two archives" not in form
     assert "private" not in " ".join(names(public))
     # The report and the instruction draft that `check` wrote: the draft is public, the report is not packed.
     assert "instructions.md" in names(public) and not any(".broadbox" in n for n in names(public))
@@ -293,15 +297,17 @@ def test_pack_asks_for_the_scientists_yes_before_the_private_archive_is_uploaded
     form = recorded[recorded.index("Lines to paste into the form"):]
     assert f"The scientist adds on the form: {asked}; on a resubmission, one line on what changed and why; any " \
            "model provider the team declines." in form
-    assert "  In plain words: the quick check found nothing that blocks submission; BroadBox runs the full " \
-           "check itself on the version you submit" in form
+    assert "  In plain words: the quick check found nothing that blocks submission, and the full test needs " \
+           "nothing more from you." in form
     # An invented enzyme whose private upload is the hidden notes only: the scientist is still asked for a yes,
     # and no name is asked for.
     enzyme = packed(REPO / "tests" / "check" / "fixtures" / "enzyme-inhibitor", "enzyme")
     assert consent + "." in " ".join(enzyme.split()) and "the scientist's to give" not in enzyme
     assert asked not in enzyme and "The scientist adds on the form: on a resubmission" in enzyme
-    assert enzyme.rstrip().endswith("with the hackathon submission form (`SETUP.md` says where it is), and paste "
-                                    "the lines above into it.")
+    assert " ".join(enzyme.split()).endswith(
+        "What to do now: once the scientist has said yes to sharing the private archive, upload the two archives "
+        "as they are with the hackathon submission form (`SETUP.md` says where it is), and paste the lines above "
+        "into it. Until then, do not upload.")
     assert data_files(["private/HIDDEN.md", "private/variants.json"]) == []
     assert data_files(["private/HIDDEN.md", "private/model.pkl"]) == ["private/model.pkl"]
 
@@ -320,3 +326,123 @@ def test_a_sandbox_with_no_private_folder_is_asked_nothing_about_a_private_archi
     text = "\n".join(form_lines(SimpleNamespace(report=report), packed))
     assert "Before you upload" not in text and "who permitted sharing" not in text
     assert "What to do now: upload the archive as it is with the hackathon submission form" in text
+
+
+# --- found by the creator trials of 2026-11-20 ----------------------------------------------------------------
+
+def closing_of(tmp_path, status, *, flags_without_note=0, error=0, private=True):
+    """`pack`'s lines for the form on a made-up report: the closing line flattened, and the whole text."""
+    from types import SimpleNamespace
+
+    from broadbox.commands.pack import form_lines
+    from broadbox.pack import Archive, Packed
+
+    report = {"readiness": {"status": status, "flags": flags_without_note, "flags_without_note": flags_without_note,
+                            "hard_failures": 0, "defaults_without_decision": 0, "plain": None},
+              "backend": "inline", "mode": "quick", "sandbox": {"name": "x"}, "check_version": "0.1.0",
+              "policy": {"version": "1.0", "profile": "hackathon"}, "counts": {"error": error}}
+    hidden = Archive(tmp_path / "x.private.tar.gz", "sha256:1", ["private/HIDDEN.md", "private/data.csv"], 10)
+    packed = Packed("x", Archive(tmp_path / "x.public.tar.gz", "sha256:0", ["sandbox.json"], 10),
+                    hidden if private else None)
+    text = "\n".join(form_lines(SimpleNamespace(report=report), packed))
+    return " ".join(text[text.index("What to do now:"):].split()), text
+
+
+def test_pack_never_says_upload_while_the_sandbox_is_not_ready(tmp_path):
+    # The organoid trial: `pack` printed "Not ready for review" and "Do not upload until the scientist has said
+    # yes", then ended with "What to do now: upload the two archives as they are".
+    closing, text = closing_of(tmp_path, "Not ready for review: 1 flag without a note.", flags_without_note=1)
+    assert closing == ("What to do now: do not upload these archives. First resolve what the status above names: for "
+                       "each flag without a note in part 2 of the report, ask the scientist its question, then change "
+                       "the sandbox or write the scientist's answer as that flag's note. Then run `broadbox pack` "
+                       "again, and upload only when its status says ready.")
+    assert "Before you upload" in text and text.index("Before you upload") < text.index("What to do now:")
+    # Not ready only because a test failed inside BroadBox: the report goes to BroadBox, the archives wait.
+    closing, text = closing_of(tmp_path, "Not ready for review: 1 test failed inside BroadBox itself (A5). That is "
+                                         "BroadBox's to fix, and nothing in the sandbox causes it. Send "
+                                         "`.broadbox/check-report.json` to BroadBox.", error=1)
+    assert closing == ("What to do now: do not upload these archives. First resolve what the status above names: "
+                       "send `.broadbox/check-report.json` to BroadBox, because a test failed inside BroadBox itself. "
+                       "Then run `broadbox pack` again, and upload only when its status says ready.")
+    assert "A test failed inside BroadBox itself (see the report above). The archives were written all the same." \
+        in text and "with them" not in text
+
+
+def test_pack_says_to_upload_only_after_the_scientists_yes_when_the_sandbox_is_ready(tmp_path):
+    from broadbox.spec.ready import ONCE_FULL
+
+    for status in (ONCE_FULL, "Ready for review: 0 hard failures; 0 flags; 0 defaults taken without a decision."):
+        closing, text = closing_of(tmp_path, status)
+        assert closing == ("What to do now: once the scientist has said yes to sharing the private archive, upload "
+                           "the two archives as they are with the hackathon submission form (`SETUP.md` says where it "
+                           "is), and paste the lines above into it. Until then, do not upload.")
+        assert "Before you upload" in text
+    closing, text = closing_of(tmp_path, ONCE_FULL, private=False)
+    assert closing == ("What to do now: upload the archive as it is with the hackathon submission form (`SETUP.md` "
+                       "says where it is), and paste the lines above into it.")
+    assert "Before you upload" not in text
+
+
+# --- the third round of creator trials (2026-11-20): `local/` --------------------------------------------------
+
+def put_local(folder: Path) -> None:
+    """Trial 8's files that must stay on the scientist's computer: the key to real names and the raw export."""
+    (folder / "local").mkdir()
+    (folder / "local" / "carbon_codes.json").write_text('{"glucose": "Carbon source 07"}\n')
+    (folder / "local" / "raw").mkdir()
+    (folder / "local" / "raw" / "screen_export.csv").write_text("carbon_source,rep1\nglucose,0.41\n")
+
+
+def test_local_goes_into_neither_archive(folder):
+    put_local(folder)
+    public, private = collect(folder)
+    assert not [rel for rel, _ in public + private if "local" in rel.split("/")[0].lower()]
+    packed = write_archives(folder, "nutrient-effects")
+    for archive in (packed.public, packed.private):
+        assert not [n for n in names(archive.path) if n.lower().startswith("local")]
+    assert packed.local == ["local/carbon_codes.json", "local/raw/screen_export.csv"]
+    # The rest of the sandbox is packed as before.
+    assert "sandbox.py" in names(packed.public.path) and "private/HIDDEN.md" in names(packed.private.path)
+
+
+def test_local_in_another_case_is_local_too(folder):
+    put_local(folder)
+    os.rename(folder / "local", folder / "Local")
+    public, private = collect(folder)
+    assert not [rel for rel, _ in public + private if rel.lower().startswith("local")]
+
+
+def test_a_link_into_local_is_refused_from_public_and_from_private(folder):
+    put_local(folder)
+    os.symlink(folder / "local" / "carbon_codes.json", folder / "codes.json")
+    with pytest.raises(PackError, match=r"`codes.json` is a link into `local/`, which stays on this computer"):
+        collect(folder)
+    os.remove(folder / "codes.json")
+    os.symlink(folder / "local" / "raw" / "screen_export.csv", folder / "private" / "export.csv")
+    with pytest.raises(PackError, match=r"`private/export.csv` is a link into `local/`"):
+        collect(folder)
+
+
+def test_pack_says_that_local_stayed_on_this_computer(folder, capsys, monkeypatch):
+    monkeypatch.setattr("broadbox.check.docker_available", lambda: False)
+    put_local(folder)
+    cli.main(["pack", str(folder)])
+    out = capsys.readouterr().out
+    tail = out[out.index("\nPacked\n"):]
+    assert "  Kept on this computer: local/ (2 files), in neither archive.\n" in tail
+    assert not [n for n in names(folder / "nutrient-effects.public.tar.gz") if n.startswith("local")]
+
+
+def test_the_sandbox_image_leaves_local_out(folder, tmp_path):
+    from broadbox.runtime import docker
+
+    put_local(folder)
+    wheel = tmp_path / "broadbox-0.1.0-py3-none-any.whl"
+    wheel.write_bytes(b"not a real wheel")
+    context = docker.prepare_context(folder, wheel, tmp_path / "context")
+    assert (context / "sandbox" / "sandbox.py").is_file()
+    assert not (context / "sandbox" / "local").exists() and not (context / "sandbox" / "private").exists()
+    # The image's tag follows the code it copies, so a file in `local/` does not change it.
+    tag = docker.image_tag(folder)
+    (folder / "local" / "more.txt").write_text("x")
+    assert docker.image_tag(folder) == tag

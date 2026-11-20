@@ -114,11 +114,15 @@ changes the file it is the creator's and is never rewritten.
   check world that shows the flag, and no count that grows with the number of check worlds. A note written
   after a quick run must still answer the flag in BroadBox's full run, which builds 5 worlds.
 - A test that runs only in full mode is `skipped` in quick mode with that reason.
-- `readiness.full_mode` is true only for a run with Docker. A worker-backend run prints "Ready for review once
-  BroadBox's full test passes on the submitted version." like quick mode.
-- That sentence is the contract's. It reads like a pass and names a test nobody outside BroadBox can run, so
-  one sentence follows it (`report.PLAIN_ONCE_FULL`, `readiness.plain`): nothing blocks submission, BroadBox
-  runs the full check itself, nothing more is needed.
+- `readiness.full_mode` is true only for a run with Docker. A worker-backend run prints the status of a run
+  without Docker (`spec.ready.ONCE_FULL`) like quick mode: "Ready for review once BroadBox's full test passes on
+  the submitted version: after you submit, BroadBox itself runs these checks again inside a sealed copy of the
+  sandbox (`broadbox check --full`)."
+- That is the contract's sentence plus one clause on what the full test is and who runs it (creator trials of
+  2026-11-20; `spec/AGENTS.md` item 21). One sentence follows it (`report.PLAIN_ONCE_FULL`,
+  `readiness.plain`): the quick check found nothing that blocks submission, and the full test needs nothing
+  more from the team. The line is longer than the report's width, so the readable report wraps it; compare
+  flattened text in tests.
 - **With any `error` the status never says ready.** `broadbox.spec.ready_status` knows no errors, so
   `report.build_report` rewrites its line: "Not ready for review: ...; 1 test failed inside BroadBox itself
   (A5). That is BroadBox's to fix, and nothing in the sandbox causes it. Send `.broadbox/check-report.json` to
@@ -186,15 +190,25 @@ sandbox with a listed set.
    by check" on every run and listed in the JSON as `agent_view`; `written_by_check` keeps to drafts.
 8. **H1, part `placeholder` (flag)**: text that looks like a placeholder in the public description and its
    lists, in an answer of the specification, or in the creator's own text for the agent
-   (`static.placeholders`, `placeholder_in`). "TBD", "TODO", "FIXME", "xxx" and "lorem ipsum" count anywhere.
-   "to be supplied", "placeholder" and a lone "?" count only as a value of at most 80 characters: "four
-   supplements, to be added together" is a sentence of a real answer. Each place is named, and the same text in
-   many places is said once.
+   (`static.placeholders`, `placeholder_in`). In any case, these count anywhere: "TBD", "TBC", "TBA", "TODO",
+   "FIXME", "xxx", "lorem ipsum", "not yet supplied/provided/filled in/entered/written/specified", "to be
+   supplied (by the lab) later/before submission", "placeholder:", and capitals such as "NOT YET ..." or "TO BE
+   ..." (`_SHOUTED`, case-sensitive: an editor's mark, never a sentence). These count only as a value of at most
+   80 characters: "to be supplied/provided/determined/decided/confirmed/filled in" (not "... by the agent"),
+   "to be added" alone or before "later", "by" or "before submission" (so "four supplements, to be added
+   together" stays a sentence), "not yet added/decided/chosen", "placeholder", "fill in" as the whole value,
+   "none yet", "to come", a lone "?" or "...". A real answer stays out: "not known" and "not yet known" (a valid
+   hidden mechanism), "not yet measured", "not yet available". The trial of 2026-11-20 showed why the list is
+   broad: the ready status rests on it, and "NOT YET SUPPLIED: the lab adds this before submission" passed as an
+   answer. Both directions are tested (`tests/check/test_check_creator_trials.py`). Each place is named, and the
+   same text in many places is said once.
 9. **C2, part `no_range` (flag)**: a scored `number` or `values` field with no `min` or no `max`. No random
    uninformed answer can be drawn for it, so the gates stay unmeasured; it used to be one line under "Not
    tested". The question asks the scientist for the lowest and highest sensible value.
 10. **JSON fields** `agent_view`, `readiness.plain`, `sandbox.hidden_system` (for `pack`'s permission line) and,
-    for a coarse result, `baselines.<result>.pooled`.
+    for a coarse result, `baselines.<result>.pooled`; since 2026-11-20 `facts.builtin_not_played`, a random
+    family's `mean`, and the pooled entry's `chance_at_p95`, `chance_all_right`, `random_mean`, `yes_no` and
+    `needed`.
 
 ## Found by an adversarial review (2026-11-18), and what answers each
 
@@ -239,8 +253,9 @@ A fresh coding assistant and a simulated scientist built three sandboxes from th
 are kept as fixtures in `tests/check/fixtures/`; the tests are in `tests/check/test_check_usability_trials.py`.
 
 1. **A built-in strategy that does not apply was an `error`.** `rt.strategy_availability()` says which of the
-   kit's strategies apply; one that does not, or that stops while it plays, is left out with its reason under
-   "Not tested" and its traceback in the fault log (`functional.strategies`, `builtin_gaps`). Where it was the
+   kit's strategies apply; one that does not, or that stops while it plays, is left out with its reason, in one
+   line beside the score tables since 2026-11-20 (`report.builtin_left_out`; it used to be under "Not tested"),
+   and its traceback in the fault log (`functional.strategies`, `builtin_gaps`). Where it was the
    only reference strategy, D2 is `unchecked` with that reason and D6 asks for other evidence.
    **Decision:** where the creator wrote a reference strategy, D2 judges that one. A built-in reference
    strategy that is not above uninformed answers is then information in part 3, never a flag: it is generic,
@@ -283,7 +298,12 @@ are kept as fixtures in `tests/check/fixtures/`; the tests are in `tests/check/t
 
 `pack` asks "who permitted sharing the data with BroadBox" where the private upload holds a file other than
 `HIDDEN.md` and `variants.json` (measurements, a model, a reference answer), and it ends with one sentence on
-what to do with the archives. The submission form's link is not decided; the sentence points at `SETUP.md`.
+what to do with the archives (`commands.pack.what_to_do`), which follows the ready status. Not ready: do not
+upload these archives, resolve what the status names (for each flag without a note, ask the scientist its
+question, then change the sandbox or write the answer as its note; for a test that failed inside BroadBox, send
+the report to BroadBox), then run `pack` again. Ready, or ready once the full test passes, with a private
+archive: upload only once the scientist has said yes to sharing it. With no private archive: upload. The
+submission form's link is not decided; the sentence points at `SETUP.md`.
 
 ## Found by two confirmation trials (2026-11-19)
 
@@ -331,6 +351,69 @@ the end of `tests/check/test_check_usability_trials.py` and of `tests/pack/test_
    experiments than the budget, how many, and why (it measures every item that is not held out equally often,
    the budget divided by the number of items, rounded down; `replay/strategies.py`).
 
+## Found by two creator trials (2026-11-20)
+
+A yeast growth table with five carbon sources held out in a private list, and an organoid lab with a budget of
+0 and judged results. Tests: `tests/check/test_check_creator_trials.py`, `tests/spec/test_spec_creator_trials.py`
+and the end of `tests/pack/test_pack_archives.py`.
+
+1. **A first scored draft before the Budget line is answered.** The interview asks for a scored draft before
+   the Budget question; `check` said "`budget` is required" and "nothing to describe", and the assistant wrote
+   `Budget: not sure` for the scientist. `static.pending_budget` now also takes a Budget line that is not
+   answered (blank, partly blank or empty; no line holds a number) with no `budget` in `sandbox.json`
+   (`PendingBudget.unanswered`). The one H5 finding, part `budget_provisional`, names the quarter rule's number
+   as a provisional budget: "Write `"budget": 27` in sandbox.json and run `check` again. Leave the Budget line
+   as it is until the scientist answers it". With that written, the sandbox loads and is described and scored;
+   H1 still fails the blank line; the review sheet calls the number provisional and says nothing about "not
+   sure" (`spec/AGENTS.md` item 21). A Budget line with a number and no `budget` stays the reader's finding.
+2. **Facts the sheet was missing.** `sheet.facts_for` fills `held_out_counts` from the first check world's
+   held-out record (`world.shareable()["held_out"][name]["count"]`, which the runtime read from the team's
+   file), and `held_results` from E18 (`functional`, `vr.facts["held_results"]`: result name to cases, `{}`
+   when nothing is held, absent when no example could be handed in).
+3. **Placeholders** (addition 8) and **`pack`'s closing line** (above, after the usability findings).
+
+## Found by the third round of creator trials (2026-11-20)
+
+A yeast growth table with two answer tables and a key to real names that had to stay on the scientist's computer
+(trial 8), and an enzyme drawn from written rules, copied from the `gene-network` example (trial 10). Tests:
+`tests/check/test_check_creator_trials_3.py`, the end of `tests/spec/test_spec_creator_trials.py`, the end of
+`tests/pack/test_pack_archives.py` and `tests/config/test_config_pointers.py`.
+
+1. **`local/`** (the package `AGENTS.md`). `leak._public_files` and `leak._private_copies` skip it, so a file in
+   it is never public text and never a private file a public one copies; E15 also requires it absent from the
+   image's build context and files. `static.local_folder_uses` fails H5 (part `local_folder`) when `sandbox.py`,
+   `public.py` or a strategy names it in code: a string that is a path inside `local/`, or `"local"` joined into
+   a path with `/`, `join`, `joinpath` or `Path`. Comments and docstrings do not count, and `prepare_table.py` is
+   not read. `pack` prints "Kept on this computer: local/ (N files), in neither archive."
+2. **The built-in strategies left out of the tables** are named in one line beside the tables, with the reason
+   (`report.builtin_left_out`; JSON `facts.builtin_not_played`). Their reason for two answer tables is plain:
+   "they fill exactly one scored table of numbers (a `values` field), and this answer has 2 (`a` and `b`)".
+3. **"Write `evaluate` in `sandbox.py` instead"** was printed to sandboxes that had one. A2 now gives the fix of
+   the runtime's `WorldError` (`private/reference.json` with an own `evaluate`); see `runtime/AGENTS.md`.
+4. **Scores a scientist can read.**
+   - Part 3 opens with "How to read the tables" (`report.how_to_read`): score, scaled, the floor, that a scaled
+     value below 0 is worse than the floor, and what each kind of random answer present is
+     (`uninformed.FAMILY_MEANING`). The floor counts each kind of random answer by its median, which is 0 on a
+     yes-or-no result although some random answers are right, so each table's header gives "random answers
+     average ..." and each random row its average (`scoring.Family.stats` has `mean`).
+   - Where a main result has two kinds of random answer, its row that the review sheet quotes (the 95th
+     percentile harder to beat) says so, and the sheet names the other kind and why the harder one is quoted.
+   - **"One time in twenty" was wrong for a coarse result.** On 3 check worlds with one random answer in four
+     right, the 95th percentile of a random answer's average is 2 of 3, which happens about one time in 6, and
+     3 of 3 about one time in 64. `Pooled` keeps each kind's exact distribution (`dists`) and the JSON pooled
+     entry has `chance_at_p95`, `chance_all_right`, `random_mean`, `yes_no` and `needed` (on how many check
+     worlds an answer must be right to be above every random and fixed answer). The gate lines and the pooled
+     paragraph say "reaches 0.67 about one time in 6" (`semantic.reaches`).
+   - For a yes-or-no main result (values 0 and 1, higher is better) one sentence says how often a random answer
+     is right on most of the check worlds and on all, how many an answer needs, and in quick mode how many full
+     mode uses (`semantic.few_worlds_sentence`), under the table and on the review sheet.
+   - **E18** names what the few cases are: a held-out set's cases, or, for a result over no held-out set, the
+     values the agent's answer gives about the hidden system (the box server's `case_count` counts the cells of
+     the fields the result `reads`; trial 10's "4 cases" were `mechanism`, `vmax`, `km` and `ki`). In a sandbox
+     with `instances` the key is the submission round's (contract 9.7, `per_world_set`), so it says the results
+     are shown once that round ends; the review sheet says the same (`ReviewFacts.held_per_round`).
+   - The ties paragraph of the final-evaluation statement is one plain sentence (`spec/AGENTS.md` item 22).
+
 ## Where the contract is silent or contradicts itself
 
 1. **Where the report is written.** 13.8: "writes the same content as `check-report.json` beside `sandbox.json`".
@@ -377,7 +460,9 @@ the end of `tests/check/test_check_usability_trials.py` and of `tests/pack/test_
 13. **E15 without a runner.** The agent's container is the runner's, which this version does not build. In full
     mode E15 checks that the lab folder, the only folder the runner mounts into it, holds no private file, no
     strategy and no reference answer, and with Docker that the image's build context has neither `private/` nor
-    `strategies/`.
+    `strategies/`, and that no file under the image's `/sandbox` is in such a folder or has the content of a
+    file of `private/` or `strategies/` (`leak.image_files`, one `docker run` per run). A public file of the
+    sandbox that equals a private one is E3's finding, not E15's.
 14. **D1's budget-0 copy.** 13.7: "in the budget-0 copy of each interactive variant, an uninformed submission
     passes the whole submission pipeline and locks". BroadBox's budget-0 copy is step 5. `check` hands in an
     uninformed answer with no experiment in the variant itself.
@@ -385,7 +470,8 @@ the end of `tests/check/test_check_usability_trials.py` and of `tests/pack/test_
     number comes back. It is skipped where the kit or the oracle's report is the evaluation.
 16. **Exit status 3** for `check --full` without Docker: 13.1 rule 8 covers test outcomes only.
 17. **`pack` and an `error`.** 15.8 stops on a hard failure. With an `error` and no hard failure the archives
-    are written, and the output says to send the report with them.
+    are written, the status says not ready, and the closing line says to send the report to BroadBox and not
+    to upload yet (it said to send the report with the archives until 2026-11-20).
 18. **A coarse result.** 13.5: the percentile test "reads the same on a coarse result as on a fine one". It
     does not. With a `choice` among four scored 0 or 1, one random answer in four is right, so on one check
     world the 95th percentile of random answers is 1.00 and nothing can be above it: D2 said a strategy that was
@@ -398,7 +484,9 @@ the end of `tests/check/test_check_usability_trials.py` and of `tests/pack/test_
       world (`_mean_distribution`), and against each fixed answer's average. "Above uninformed" is above the
       95th percentile of that distribution for every family and above every fixed average.
     - The report says the result is coarse, how many values it took, and how many check worlds were pooled
-      (the gates' lines, a paragraph under the result's table, `baselines.<result>.pooled`, the review sheet).
+      (the gates' lines, a paragraph under the result's table, `baselines.<result>.pooled`, the review sheet),
+      and how often a random answer's average reaches the 95th percentile, which on a coarse result is far more
+      often than one time in twenty (third round of creator trials, item 4).
       The per-world rows of such a result carry no "above uninformed" verdict.
     - Where even the reference answer's average is not above the uninformed answers', the check worlds at
       hand cannot separate anything: C4, D2 and D5 are `unchecked` with that reason and a suggestion (a finer
@@ -409,14 +497,37 @@ the end of `tests/check/test_check_usability_trials.py` and of `tests/pack/test_
 19. **D2 and a built-in reference strategy**: usability finding 1.
 20. **E10's empty list**: usability finding 16.
 
-## Full mode: what is not exercised
+## Full mode with Docker: what has run
 
-Docker cannot run on the build machine. Written and never run: `engine.build_image` (the `broadbox` wheel with
-`uv build`, `runtime.docker.prepare_context`, `docker build`, the image digest), test A1, the `docker` backend
-under `check`, E15's look at the build context, and `pack`'s full-mode branch (tested with a recorded quick
-run). `docker_available` and the sentence for a machine without Docker are tested. The worker backend runs the
-whole full-mode test set with real kills at the time limit; A2's second build runs in a second fresh worker
-process, which stands in for "two fresh containers".
+Run on 2026-11-19 on one Linux machine (aarch64/arm64, Ubuntu 24.04, Docker Engine 29.2.1 with a root daemon,
+Python 3.12.3), never on the build Mac, which has no Docker. `check --full` on the four examples and the two
+nutrient fixtures, each ending with exit status 0 and no hard failure or error; `pack` on a copy of
+`recorded-measurements`, which took the full-mode branch; a copy of `nutrient-effects-fixed` whose code imports
+a package that only its `requirements.txt` provides (passes), and one whose `requirements.txt` names a package
+that does not exist (A1 hard failure naming it, exit status 1). What the runtime's docker backend does, and
+what the first run found in it, is in `src/broadbox/runtime/AGENTS.md`.
+
+- **A1** builds the image (`engine.build_image`: `uv build --wheel`, `runtime.docker.prepare_context`,
+  `docker build`, the image id), then starts it once with the worker's own flags (`docker.probe_command`): the
+  worker's module must import, the container must have only the loopback interface, and a connection attempt
+  must fail as unreachable. Its pass carries `measured: {"interfaces": ["lo"], "connection": "unreachable"}`.
+  A build that fails is a hard failure quoting the build's `ERROR:` lines (`docker.build_failure`: pip's "No
+  matching distribution found for ..."), not BuildKit's last lines, which are the Dockerfile. An image that does
+  not start, or that reaches the network, is an `error`: neither is the creator's to fix.
+- **A2's second build** opens a second runtime, which with Docker is a second sandbox and public container pair
+  (seen in `docker events`: started, built the five worlds again, stopped).
+- **E15** also lists the image's `/sandbox` (decision 13).
+- **A11** in a variant with no oracle is skipped as "this variant has no experiments and no oracle to call". The
+  first run said "an earlier test failed", because the early return in `functional.oracle_tests` left it out.
+- **Time.** Every `evaluate` call runs in a fresh container (about 0.5 s to start there), and the random answers
+  of C and D are scored one call each, so full mode takes far longer than quick mode: from about 75 s
+  (`wet-design`) to about 22 minutes (`gene-network`, two variants, five check worlds each). Per-sandbox times
+  are in the repository's `README.md`, under "What works in version 0.1".
+
+Not exercised: Docker Desktop on macOS, Windows (WSL2), amd64, rootless Docker, Podman. The build needs the
+network (the base image and pip); the containers never have it. `docker_available` and the sentence
+for a machine without Docker are tested on the Mac; the A1 probe's verdict, the build-failure message and E15's
+image look are tested there with a faked `subprocess.run` (`tests/check/test_check_full_mode.py`).
 
 ## Easy to get wrong
 

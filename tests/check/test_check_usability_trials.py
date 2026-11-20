@@ -18,8 +18,9 @@ from check_helpers import REPO, by_id, check, copy_sandbox, edit, findings, smal
 
 from broadbox.check import load_policy, run_check
 from broadbox.check.policy import Policy
+from broadbox.spec.ready import ONCE_FULL
 
-READY = "Ready for review once BroadBox's full test passes on the submitted version."
+READY = ONCE_FULL
 
 
 def flat(text: str) -> str:
@@ -91,13 +92,15 @@ def test_a_built_in_strategy_that_stops_is_left_out_with_its_reason_and_is_never
                             f"({NEEDS}), and the sandbox declares no reference strategy of its own (see D6)")
     assert found["D6"] == "flag" and "Write one in `strategies/`" in by_id(result)["D6"]["fix"]
     text = flat(result.text)
-    for name, role in (("group_mean", "reference"), ("global_mean", "shortcut")):
-        assert (f"BroadBox's built-in {role} strategy `{name}` was not played: {NEEDS}. This is a limit of the "
-                "built-in strategy and no fault of the sandbox.") in text
+    # One line beside the tables names both and why (creator trials of 2026-11-20; it used to be in part 4).
+    assert ("BroadBox's built-in strategies `global_mean` (a shortcut) and `group_mean` (a reference strategy) were "
+            f"left out of the tables above, because {NEEDS}. This is a limit of the built-in strategies and no fault "
+            "of the sandbox.") in flat(part(result.text, "3. The two gates", "4. Not tested"))
     assert "Problems in BroadBox itself" not in result.text
     assert "Gate 1, a sensible approach gets somewhere: reachability not demonstrated: no scripted reference " \
            "strategy is declared (see D6)" in text
-    assert "group_mean" not in part(result.text, "3. The two gates", "4. Not tested")     # no row in the table
+    rows = part(result.text, "3. The two gates", "4. Not tested")
+    assert "strategy  group_mean" not in rows and "strategy  global_mean" not in rows     # no row in the table
     # The ValueError's traceback stays in the host-side log.
     assert "ValueError" in (result.folder / ".broadbox" / "check-faults.log").read_text()
 
@@ -109,8 +112,9 @@ def test_a_built_in_strategy_that_the_runtime_says_does_not_apply_is_not_played(
     result = check(sandbox("recorded-measurements"))
     assert result.exit_code == 0 and "error" not in statuses(result).values()
     assert f"`group_mean` does not apply to this sandbox ({why})" in by_id(result)["D2"]["reason"]
-    assert f"BroadBox's built-in reference strategy `group_mean` was not played: {why}." in flat(result.text)
     rows = part(result.text, "3. The two gates", "4. Not tested")
+    assert (f"BroadBox's built-in strategy `group_mean` (a reference strategy) was left out of the tables above, "
+            f"because {why}. This is a limit of the built-in strategy and no fault of the sandbox.") in flat(rows)
     assert "global_mean" in rows and "scripted reference strategy  group_mean" not in rows
 
 
@@ -337,16 +341,20 @@ def test_a_coarse_primary_result_is_compared_over_the_check_worlds_together(enzy
         assert by_name["grid_and_fit"]["above_uninformed"] is True
         assert by_name["always_competitive"]["above_uninformed"] is False
     text = flat(result.text)
-    assert ("Gate 1, a sensible approach gets somewhere: shown (the scripted reference strategy grid_and_fit "
-            "scores 1.00 on average over the 3 check worlds; a random answer's average reaches 0.67 one time in "
-            "twenty. The result takes only 2 different values, so the check worlds are compared together)") in text
+    # A random answer's average reaches 0.67 far more often than one time in twenty: the report says how often
+    # (creator trials of 2026-11-20).
+    assert re.search(r"Gate 1, a sensible approach gets somewhere: shown \(the scripted reference strategy "
+                     r"grid_and_fit scores 1\.00 on average over the 3 check worlds; a random answer's average reaches "
+                     r"0\.67 about one time in [4-9]\. The result takes only 2 different values, so the check worlds "
+                     r"are compared together\)", text)
     assert "Gate 2, an uninformed answer does not: shown (the reference answer, the true answer, scores 1.00 on " \
            "average over the 3 check worlds" in text
     # The report says that the result is coarse, how many values it takes and how many worlds were pooled.
     assert re.search(r"This result is coarse: it took 2 different values over \d+ scored answers\. On one check "
                      r"world a random answer ties the best score too often to compare with, so the tests compare "
                      r"averages over the 3 check worlds: reference answer 1\.00; ", text)
-    assert "grid_and_fit 1.00 (above uninformed)" in text and "a random answer reaches 0.67 one time in twenty" in text
+    assert "grid_and_fit 1.00 (above uninformed)" in text
+    assert re.search(r"a random answer's average reaches 0\.67 about one time in [4-9];", text)
     # The per-world rows of a coarse result carry no verdict, which would only repeat the misreading.
     table = part(result.text, 'Result "mechanism_correct"', 'Result "constants_error"')
     assert "not above uninformed; 16 experiments" not in table and "16 experiments" in table
@@ -466,8 +474,8 @@ def test_the_closing_line_is_followed_by_one_plain_sentence_only_when_nothing_bl
     ready = check(sandbox("recorded-measurements"))
     assert ready.readiness["status"] == READY
     assert flat(ready.text).endswith(
-        READY + " In plain words: the quick check found nothing that blocks submission; BroadBox runs the full "
-        "check itself on the version you submit, and nothing more is needed from you for that.")
+        READY + " In plain words: the quick check found nothing that blocks submission, and the full test needs "
+        "nothing more from you.")
     waiting = check(sandbox("nutrient-effects"))                    # its flag has no note
     assert waiting.readiness["plain"] is None and "In plain words" not in waiting.text
     assert waiting.text.splitlines()[-1] == "Not ready for review: 1 flag without a note."

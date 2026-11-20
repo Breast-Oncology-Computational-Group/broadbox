@@ -273,31 +273,59 @@ def final_evaluation_statement(variant, *, rubrics: dict | None = None) -> list[
                    f"{'has' if len(judged) == 1 else 'have'} no truth to compare with.")
     lines.append(" ".join(six) if six else "No truth is declared.")
 
-    ranked = [r.name for r in computed if r.measure in RANK_MEASURES]
-    by_code = [r.name for r in computed if not r.measure and _from_report(variant, r) is None]
-    by_report = [r.name for r in computed if not r.measure and _from_report(variant, r) is not None]
-    seven = []
-    if ranked:
-        seven.append(f"Tied true values get their average rank in {join_and(ranked)}.")
-    if by_code:
-        seven.append(f"The sandbox's own scoring code computes {join_and(by_code)}, so how "
-                     f"{'it treats' if len(by_code) == 1 else 'they treat'} ties is set by that code.")
-    if by_report:
-        seven.append(f"{join_and(by_report)} {'is' if len(by_report) == 1 else 'are'} read from the oracle's "
-                     "report, so ties are as that report gives them.")
-    if not seven:
-        seven.append("No declared result ranks values, so ties in the true values need no rule.")
-    lines.append(" ".join(seven))
+    # Lines 7 and 8 in plain words (creator trials of 2026-11-20): "how they treat ties is set by that code" and
+    # "BroadBox's computed tie width" told a scientist nothing. Line 7 names the result the task ranks by and the
+    # ones shown beside it; line 8 says how exact the scores are and states the tie rules that exist.
+    seeds = int(variant.final_evaluation.seeds or 1)
 
-    stated = [r for r in results if r.ties_within is not None]
-    if stated:
-        lines.append(" ".join(f"Two scores of {r.name} that differ by no more than {format_number(r.ties_within)} "
-                              "count as tied." for r in stated)
-                     + (" For the other results, BroadBox computes the tie width; when scoring is exact there is "
-                        "none." if len(stated) < len(results) else ""))
+    def equal(r) -> str:
+        if r.ties_within is not None:
+            return (f"two final submissions whose {r.name} differ by no more than {format_number(r.ties_within)} "
+                    "rank equal")
+        if seeds > 1:
+            return f"two final submissions whose {r.name} differ by less than the tie width of line 8 rank equal"
+        return f"two final submissions with the same {r.name} rank equal"
+
+    by_name = {r.name: r for r in results}
+    headline = by_name.get(variant.headline) if variant.headline and variant.headline != "none" else None
+    if headline is not None:
+        beside = [r.name for r in results if r is not headline]
+        seven = f"This task ranks final submissions by {headline.name} alone: {equal(headline)}"
+        if beside:
+            seven += (f", and {join_and(beside)} {'is' if len(beside) == 1 else 'are'} shown beside it without "
+                      "changing the order")
+    elif primary:
+        firsts = [by_name[n] for n in primary]
+        beside = [r.name for r in results if r.name not in primary]
+        seven = (f"There is no single ranking: each of {join_and(primary)} ranks final submissions on its own, and "
+                 + "; ".join(equal(r) for r in firsts))
+        if beside:
+            seven += (f"; {join_and(beside)} {'is' if len(beside) == 1 else 'are'} shown beside them without "
+                      "changing any order")
     else:
-        lines.append("Two scores closer than BroadBox's computed tie width count as tied. When scoring is exact "
-                     "there is no tie width.")
+        seven = "No declared result ranks the final submissions"
+    lines.append(seven + ".")
+
+    eight = []
+    stated = [r for r in results if r.ties_within is not None]
+    for r in stated:
+        eight.append(f"Two scores of {r.name} that differ by no more than {format_number(r.ties_within)} count as "
+                     "tied.")
+    rest = [r.name for r in computed if r.ties_within is None]
+    if rest:
+        # Judged results are people's judgments, so "exact" is said of the computed ones only.
+        which = f" of {join_and(rest)}" if stated or judged else ""
+        if seeds > 1:
+            eight.append(f"Each score{which} is the mean of {format_number(seeds)} scorings, so two such scores "
+                         "closer than a margin BroadBox computes from those scorings (the tie width) count as tied.")
+        else:
+            eight.append(f"Scoring{which} is exact: the same final submission always gets the same score.")
+    ranked = [r.name for r in computed if r.measure in RANK_MEASURES]
+    if ranked:
+        eight.append(f"Tied true values get their average rank in {join_and(ranked)}.")
+    if not eight:
+        eight.append("No result is computed, so no score needs a tie rule beyond line 7.")
+    lines.append(" ".join(eight))
 
     nine = ["An incomplete answer is refused before the lock, at no cost, and can be sent again.",
             "A missing answer gets no number, never 0."]

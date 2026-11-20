@@ -68,3 +68,38 @@ def test_substitute_public_replaces_keyword_values_only():
     assert out == {"type": "array", "maxItems": 4, "items": {"enum": ["A", "C"]}, "description": "public:n",
                    "properties": {"description": {"maxLength": 4}}}
     assert schema["maxItems"] == "public:n"
+
+
+@pytest.mark.parametrize("entry, value", [
+    ("instructions", "local/instructions.md"),
+    ("instructions", "./Local/notes.md"),
+])
+def test_a_file_read_at_run_time_may_not_be_in_local(entry, value):
+    # `local/` stays on the scientist's computer (creator trials of 2026-11-20): `pack` leaves it out of both
+    # archives, so a file the sandbox reads when it runs cannot be there.
+    import json
+
+    from config_testdata import nutrient
+
+    from broadbox.config import read_sandbox_text
+
+    data = nutrient()
+    data[entry] = value
+    problems = read_sandbox_text(json.dumps(data)).problems
+    assert any(f"`{entry}` names a file in `local/`" in p.message for p in problems), problems
+    data[entry] = "notes/instructions.md"
+    assert not [p for p in read_sandbox_text(json.dumps(data)).problems if "local" in p.message]
+
+
+def test_a_rubric_may_not_be_in_local():
+    import json
+
+    from config_testdata import nutrient
+
+    from broadbox.config import read_sandbox_text
+
+    data = nutrient()
+    data["results"].append({"name": "panel", "direction": "higher", "method": "judged",
+                            "meaning": "What the panel thinks.", "rubric": "local/panel.json"})
+    problems = read_sandbox_text(json.dumps(data)).problems
+    assert any("names a file in `local/`" in p.message and "rubrics/" in p.message for p in problems), problems

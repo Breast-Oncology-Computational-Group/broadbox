@@ -8,8 +8,8 @@ Hints given to the agent: none (default)
 
 ## 2. What system will it investigate, and what stays hidden?
 The system: <a simulation, a model, a dataset or a lab system, described as you would to a colleague>
-Oracle (where the feedback comes from): <recorded measurements | a predictive model | rules we wrote | a real lab | nothing is
-measured>
+Oracle (where the feedback comes from): <recorded measurements (replay, in the damp track) | a predictive model (damp) |
+rules we wrote (dry) | a real lab (wet) | nothing is measured (no oracle; every result is judged)>
 The hidden system is: <a real physical system | a real pattern that is not physical | invented, modelled on a real
 field | invented>
 The agent is told it is: <the real thing, with real names | the real thing, with coded names | another real

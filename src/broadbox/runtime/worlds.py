@@ -29,9 +29,11 @@ PART_MARK = "__broadbox_part__"
 class WorldError(RuntimeError):
     """A world that cannot be built, or a stored world that fails the run-start lookup. Host-facing text."""
 
-    def __init__(self, message, detail=""):
+    def __init__(self, message, detail="", *, fix=None, where=None):
         super().__init__(message)
         self.detail = detail
+        self.fix = fix          # what to change, when the message alone does not say
+        self.where = where      # the file to change
 
 
 def split_parts(hidden: dict) -> tuple[dict, dict]:

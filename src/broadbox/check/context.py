@@ -138,8 +138,9 @@ class Run:
     image_digest: str | None = None
     image_tag: str | None = None
     image_context: str | None = None
+    image_files: list | None = None   # [path, sha256] under the image's /sandbox (E15)
     config_broken: bool = False
-    pending_budget: object = None    # static.PendingBudget: `Budget: not sure` with no `budget` written yet
+    pending_budget: object = None    # static.PendingBudget: no `budget` written yet, Budget line not sure or blank
     tmp: tempfile.TemporaryDirectory | None = None
     several_tasks: bool = False
     several_variants: bool = False

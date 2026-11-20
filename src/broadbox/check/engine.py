@@ -11,6 +11,7 @@ local worker process with no container.
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 import time
@@ -96,7 +97,7 @@ def _git(folder: Path) -> tuple[str | None, bool | None]:
 # --- full mode with Docker: the image (test A1) ---------------------------------------------------------------
 
 def build_image(run: Run) -> bool:
-    """Build the sandbox's image and record its digest. NOT EXERCISED on the build machine (no Docker)."""
+    """Build the sandbox's image, record its digest, and start it once with no network (test A1)."""
     from broadbox.runtime import docker
 
     rec = run.rec
@@ -116,16 +117,33 @@ def build_image(run: Run) -> bool:
     tag = docker.image_tag(run.folder)
     out = subprocess.run(docker.build_command(context, tag), capture_output=True, text=True)
     if out.returncode != 0:
-        tail = " ".join((out.stderr or out.stdout).strip().splitlines()[-3:])[:400]
-        rec.fail("A1", f"The sandbox's image did not build. Docker's last lines: {tail}",
+        tail = docker.build_failure((out.stdout or "") + "\n" + (out.stderr or ""))
+        rec.fail("A1", f"The sandbox's image did not build. Docker said: {tail}",
                  "Correct `requirements.txt`: it lists the packages the sandbox's code imports, one per line, "
                  "each installable with no network access at run time.", where="requirements.txt")
         return False
-    run.image_tag = tag
-    run.image_context = str(context)
     inspect = subprocess.run(["docker", "image", "inspect", "--format", "{{.Id}}", tag], capture_output=True,
                              text=True)
-    run.image_digest = inspect.stdout.strip() or None
+    digest = inspect.stdout.strip() or None
+    started = subprocess.run(docker.probe_command(tag, docker.container_name(run.folder, "probe")),
+                             capture_output=True, text=True, timeout=120)
+    try:
+        found = json.loads(started.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        found = None
+    if started.returncode != 0 or not isinstance(found, dict):
+        tail = " ".join((started.stderr or started.stdout).strip().splitlines()[-3:])[:400]
+        rec.error("A1", f"The sandbox's image built, and a container started from it with no network did not run "
+                  f"BroadBox's start-up probe. Docker's last lines: {tail}")
+        return False
+    if not docker.probe_has_no_network(found):
+        rec.error("A1", "A container started from the sandbox's image with `--network none` could still reach the "
+                  f"network ({found}).", measured=found)
+        return False
+    run.image_tag = tag
+    run.image_context = str(context)
+    run.image_digest = digest
+    rec.passed("A1", measured={"interfaces": found["interfaces"], "connection": found["connection"]})
     return True
 
 
@@ -278,12 +296,14 @@ def run_check(folder=".", *, mode: str = QUICK, backend: str | None = None, poli
             problems = list(read.problems)
             run.pending_budget = static.pending_budget(run, read)
             if run.pending_budget is not None:
-                # `Budget: not sure` with no `budget` in the settings: one finding names the number to write.
+                # No `budget` in the settings and a Budget line that says `not sure` or is not answered yet: one
+                # finding names the number to write.
                 problems = [p for p in problems if not (p.kind == "missing_entry" and str(p.path) == "budget")]
                 static.pending_budget_finding(run, run.pending_budget)
             static.config_problems(run, problems)
             run.sandbox = read.sandbox
             static.private_folder_name(run)
+            static.local_folder_uses(run)
         loads = read is not None and run.sandbox is not None and not read.problems
         if run.sandbox is not None and not loads:
             # A configuration with problems is only half read: an entry the reader dropped has no value. The

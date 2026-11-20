@@ -175,6 +175,58 @@ def private_folder_name(run: Run) -> None:
                      measured={"folder": name})
 
 
+# Code that runs when BroadBox runs the sandbox, or when it runs `check` again on the submitted version.
+RUN_TIME_CODE = ("sandbox.py", "public.py")
+_LOCAL_PATH = re.compile(r"(?:^|[\\/])local[\\/]", re.IGNORECASE)
+
+
+def local_folder_uses(run: Run) -> None:
+    """`local/` holds files that stay on the scientist's computer (the key from coded names to real names, a raw
+    lab export). `pack` leaves it out of both archives and the sandbox's image has no such folder, so code that
+    runs at run time, or in BroadBox's own `check` of the submitted version, must not read it. `prepare_table.py`
+    and other scripts run while the table is prepared may; they are not read here.
+
+    Found from the code's text: a string naming a path inside `local/`, or the name `"local"` joined into a path
+    (`folder / "local"`, `os.path.join(folder, "local")`). Comments and docstrings are not code."""
+    files = [f for f in RUN_TIME_CODE if (run.folder / f).is_file()]
+    files += sorted(p.relative_to(run.folder).as_posix() for p in (run.folder / "strategies").glob("*.py")) \
+        if (run.folder / "strategies").is_dir() else []
+    found = []
+    for rel in files:
+        try:
+            tree = ast.parse((run.folder / rel).read_text(encoding="utf-8"))
+        except (OSError, SyntaxError, UnicodeDecodeError):
+            continue        # a file that does not load is reported where it is loaded
+        docstrings = {id(node.body[0].value) for node in ast.walk(tree)
+                      if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                      and node.body and isinstance(node.body[0], ast.Expr)
+                      and isinstance(node.body[0].value, ast.Constant)}
+        parents = {id(child): node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Constant) or not isinstance(node.value, str) or id(node) in docstrings:
+                continue
+            value = node.value.strip()
+            parent = parents.get(id(node))
+            joined = value.lower() in ("local", "./local") and (
+                (isinstance(parent, ast.BinOp) and isinstance(parent.op, ast.Div))
+                or (isinstance(parent, ast.Call) and _call_name(parent) in ("join", "joinpath", "Path", "PurePath")))
+            path_like = " " not in value and bool(_LOCAL_PATH.search("/" + value))
+            if path_like or joined:
+                found.append(f"{rel}, line {node.lineno}")
+    if found:
+        run.rec.fail("H5", "Code that runs when BroadBox runs the sandbox reads the folder `local/`: "
+                     + ", ".join(found[:6]) + (f" and {len(found) - 6} more" if len(found) > 6 else "") + ".",
+                     "`local/` stays on this computer: `pack` leaves it out of both archives, so BroadBox's copy has "
+                     "no such folder. Move the code that reads it into `prepare_table.py` or another script you run "
+                     "while preparing the data, and have that script write what the sandbox needs into `private/`.",
+                     part="local_folder", where=found[0].split(",")[0], measured={"places": found})
+
+
+def _call_name(call: ast.Call) -> str:
+    f = call.func
+    return f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else ""
+
+
 def private_variants(run: Run) -> dict:
     path = run.folder / "private" / "variants.json"
     if not path.is_file():
@@ -205,13 +257,15 @@ def external_problems(run: Run) -> None:
 
 @dataclass
 class PendingBudget:
-    """The specification says `Budget: not sure` and `sandbox.json` has no `budget` yet. `counts` holds, for
-    each variant, how many requests an agent could ask for (None where that cannot be counted)."""
+    """`sandbox.json` has no `budget` yet, and the specification's Budget line says `not sure` or is not answered
+    yet (a first scored draft comes before the scientist answers it). `counts` holds, for each variant, how many
+    requests an agent could ask for (None where that cannot be counted)."""
 
     line_number: int | None
     counts: dict
     why_not: str | None = None      # why nothing could be counted, in plain words
     later: bool = False             # the count can be made once something else is corrected
+    unanswered: bool = False        # the Budget line is not answered yet: the budget to write is provisional
 
     @property
     def possible(self) -> int | None:
@@ -235,7 +289,8 @@ def _free_numbers(schema) -> list[str]:
 
 
 def pending_budget(run: Run, read) -> PendingBudget | None:
-    """Count the possible requests for a `not sure` budget that `sandbox.json` does not hold yet.
+    """Count the possible requests for a budget that `sandbox.json` does not hold yet, where the Budget line says
+    `not sure` or is not answered yet.
 
     The configuration needs a budget before anything can run. So the count is made on a scratch copy of the
     sandbox whose `sandbox.json` holds a provisional budget; the copy is deleted afterwards and the sandbox's
@@ -253,10 +308,12 @@ def pending_budget(run: Run, read) -> PendingBudget | None:
     path = run.folder / SPEC_FILE
     if read.sandbox is None or not missing or not path.is_file():
         return None
-    lines = [ln for ln in read_specification(path).all("B3") if ln.not_sure]
-    if not lines:
+    every = read_specification(path).all("B3")
+    lines = [ln for ln in every if ln.not_sure]
+    unanswered = not lines and bool(every) and not any(ln.answered for ln in every)
+    if not lines and not unanswered:
         return None
-    pending = PendingBudget(lines[0].line_number, {})
+    pending = PendingBudget((lines or every)[0].line_number, {}, unanswered=unanswered)
     try:
         text = (run.folder / "sandbox.json").read_text(encoding="utf-8")
     except OSError:
@@ -320,21 +377,37 @@ def pending_budget(run: Run, read) -> PendingBudget | None:
 
 
 def pending_budget_finding(run: Run, pending: PendingBudget) -> None:
-    """One finding for a `not sure` budget that is not written yet: the number, and where to write it."""
+    """One finding for a budget that is not written yet: the number, and where to write it. For a Budget line
+    that is not answered yet the number is provisional, so the line itself is left for the scientist."""
     from broadbox.spec import not_sure_budget
 
     line = f"; {SPEC_FILE}, line {pending.line_number} (`Budget`)" if pending.line_number else ""
-    lead = ("The specification says `Budget: not sure`, and `sandbox.json` has no `budget` yet. `not sure` gives "
-            "a quarter of everything the agent could ask for")
+    if pending.unanswered:
+        lead = ("The Budget line of the specification is not answered yet, and `sandbox.json` has no `budget`. "
+                "Until the scientist answers, a provisional budget lets `check` describe and score the sandbox. "
+                "It is a quarter of everything the agent could ask for")
+        part = "budget_provisional"
+        then_one = ("Leave the Budget line as it is until the scientist answers it; then write the scientist's "
+                    "number on the Budget line and in sandbox.json.")
+        then_many = ("Leave the Budget lines as they are until the scientist answers them; then write the "
+                     "scientist's numbers on the Budget lines and in sandbox.json.")
+    else:
+        lead = ("The specification says `Budget: not sure`, and `sandbox.json` has no `budget` yet. `not sure` "
+                "gives a quarter of everything the agent could ask for")
+        part = "budget_not_sure"
+        then_one = None
+        then_many = ("Once the scientist accepts the numbers, write them on the Budget lines of the specification "
+                     "too.")
     counted = {name: n for name, n in pending.counts.items() if n is not None}
     if counted and len(counted) == len(pending.counts):
         budgets = {name: int(not_sure_budget(n)) for name, n in counted.items()}
         if len(set(counted.values())) == 1:
             n, k = next(iter(counted.values())), next(iter(budgets.values()))
             run.rec.fail("H5", f"{lead}: {k} of the {n} possible requests.",
-                         f"Write `\"budget\": {k}` in sandbox.json and run `check` again. Once the scientist "
-                         f"accepts the number, write `Budget: {k}` on the Budget line of the specification too.",
-                         part="budget_not_sure", where="sandbox.json: budget" + line,
+                         f"Write `\"budget\": {k}` in sandbox.json and run `check` again. " + (
+                             then_one or f"Once the scientist accepts the number, write `Budget: {k}` on the "
+                                         "Budget line of the specification too."),
+                         part=part, where="sandbox.json: budget" + line,
                          measured={"possible_requests": n, "budget": k})
             return
         listed = "; ".join(f"{budgets[name]} of the {n} possible requests of the variant `{name}`"
@@ -342,20 +415,19 @@ def pending_budget_finding(run: Run, pending: PendingBudget) -> None:
         writes = ", ".join(f"`\"budget\": {k}` for `{name}`" for name, k in budgets.items())
         run.rec.fail("H5", f"{lead}: {listed}.",
                      f"Write the budget of each variant in `variants` of sandbox.json ({writes}) and run `check` "
-                     "again. Once the scientist accepts the numbers, write them on the Budget lines of the "
-                     "specification too.", part="budget_not_sure", where="sandbox.json: variants" + line,
+                     f"again. {then_many}", part=part, where="sandbox.json: variants" + line,
                      measured={"possible_requests": counted, "budget": budgets})
         return
     why = (pending.why_not or "the requests could not be counted").rstrip(".")
     if pending.later:
         run.rec.fail("H5", f"{lead}. BroadBox could not count that yet: {why}.",
                      "Correct that first and run `check` again. It then counts the requests and names the number "
-                     "to write as `\"budget\"` in sandbox.json.", part="budget_not_sure",
+                     "to write as `\"budget\"` in sandbox.json.", part=part,
                      where="sandbox.json: budget" + line, measured={"possible_requests": None})
         return
     run.rec.fail("H5", f"{lead}, and that cannot be counted for this sandbox: {why}.",
                  "Ask the scientist how many experiments the agent may run. Write that number as `\"budget\"` in "
-                 "sandbox.json and on the Budget line of the specification.", part="budget_not_sure",
+                 "sandbox.json and on the Budget line of the specification.", part=part,
                  where="sandbox.json: budget" + line, measured={"possible_requests": None})
 
 
@@ -769,17 +841,32 @@ def text_tests(run: Run, vr: VariantRun, public: dict, opening, describe: dict |
 # --- text that still is a placeholder ---------------------------------------------------------------------------
 
 # Marks that are a placeholder wherever they stand, and words that are one only as a short value of their own:
-# "to be supplied by Dr. Nwosu" is a placeholder, "four supplements, to be added together" is a sentence.
-_PLACEHOLDER = re.compile(r"\bT\.?B\.?[DCA]\b\.?|\bTODO\b|\bFIXME\b|\bx{3,}\b|\blorem ipsum\b", re.IGNORECASE)
+# "to be supplied by Dr. Nwosu" is a placeholder, "four supplements, to be added together" is a sentence. The
+# ready status rests on this, so the common ways of writing "not filled in yet" are all here, in any case
+# (trial of 2026-11-20: "NOT YET SUPPLIED: the lab adds this before submission" passed as an answer). Words that
+# are a real answer stay out: "not known" and "not yet known" for a hidden mechanism, "not yet measured", "to be
+# decided by the agent".
+_STILL_TO_DO = r"(?:supplied|provided|added|filled(?: in)?|entered|written|completed|specified|decided)"
+_PLACEHOLDER = re.compile(
+    r"\bT\.?B\.?[DCA]\b\.?|\bTODO\b|\bFIXME\b|\bx{3,}\b|\blorem ipsum\b"
+    r"|\bnot yet (?:supplied|provided|filled(?: in)?|entered|written|specified)\b"
+    rf"|\bto be {_STILL_TO_DO}(?:\s+by(?:\s+[\w.]+){{1,4}}?)?\s+(?:later|before (?:the )?submission)\b"
+    r"|\bplace-?holder\s*:", re.IGNORECASE)
+_SHOUTED = re.compile(r"\b(?:NOT YET|TO BE|FILL IN)(?: [A-Z]{2,})*\b")    # an editor's capitals, never a sentence
 _PLACEHOLDER_SHORT = re.compile(
-    r"\bto be (?:supplied|provided|determined|decided|confirmed|announced|filled(?: in)?)\b|\bplace-?holder\b"
-    r"|^\s*\?+\s*$|^\s*(?:none yet|unknown yet|coming soon|fill (?:this )?in)\s*$", re.IGNORECASE)
+    r"\bto be (?:supplied|provided|determined|decided|confirmed|announced|completed|specified|written|entered"
+    r"|filled(?: in)?)\b(?!\s+by\s+the\s+agent\b)"
+    r"|\bto be added(?=\s*$|\s*[.,;:)\]]|\s+(?:later|soon|by|before (?:the )?submission)\b)"
+    r"|\bnot yet (?:added|decided|chosen)\b"
+    r"|\bplace-?holder\b|^\s*\?+\s*$|^\s*(?:\.{3}|…)\s*$"
+    r"|^\s*[\[(<]?\s*(?:please\s+)?fill(?:\s+(?:this|it))?\s+in\b(?=\s*(?:$|[.:\])>]|later\b|here\b))"
+    r"|^\s*(?:none yet|unknown yet|coming soon|to come)\s*\.?\s*$", re.IGNORECASE)
 PLACEHOLDER_SHORT_CHARS = 80
 
 
 def placeholder_in(text: str) -> str | None:
     """The part of `text` that looks like a placeholder, or None."""
-    m = _PLACEHOLDER.search(text)
+    m = _PLACEHOLDER.search(text) or _SHOUTED.search(text)
     if m is None and len(text.strip()) <= PLACEHOLDER_SHORT_CHARS:
         m = _PLACEHOLDER_SHORT.search(text)
     return m.group(0).strip() if m is not None else None

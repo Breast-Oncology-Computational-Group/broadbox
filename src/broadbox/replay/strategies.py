@@ -29,10 +29,17 @@ KNOWS = "the public lists only: the key values, the held-out cases and each enti
 def strategy_availability(kit) -> dict:
     """{strategy name: None when it applies to this variant, else why not, in plain words}."""
     out = {"global_mean": None, "group_mean": None}
+    tables = [f.name for f in kit.variant.final_submission.fields.values() if f.scored and f.type == "values"]
+    if len(tables) != 1:
+        # The sandbox's own `evaluate` may score such an answer well; only the built-in strategies cannot fill it.
+        have = ("none" if not tables else
+                f"{len(tables)} (" + ", ".join(f"`{n}`" for n in tables[:-1]) + f" and `{tables[-1]}`)")
+        why = f"they fill exactly one scored table of numbers (a `values` field), and this answer has {have}"
+        return {"global_mean": why, "group_mean": why}
     try:
         slots = kit.slots()
     except Exception as e:  # noqa: BLE001 - KitError, and anything a strange configuration raises
-        why = f"the answer format is not one the kit's strategies can fill: {e}"
+        why = f"the answer format is not one the kit's strategies can fill: {str(e).rstrip('.')}"
         return {"global_mean": why, "group_mean": why}
     if not kit.group_column:
         out["group_mean"] = ("the sandbox names no `oracle.replay.group_column`, so there are no groups to "

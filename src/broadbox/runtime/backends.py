@@ -4,7 +4,8 @@
   timeout, but its thread cannot be stopped and runs on in the background.
 - `worker`: the sandbox worker as a local subprocess: the same protocol as in the container, real kills at the
   time limit, no container.
-- `docker`: the same worker inside the sandbox's image (`docker.py`). Not exercised on the build machine.
+- `docker`: the same worker inside the sandbox's image (`docker.py`). Run on Linux arm64 only; the build
+  machine has no Docker.
 
 Every backend has three channels. `sandbox` answers experiments (`oracle` in experiment mode, `instances`); its
 process holds the private upload without the held-out, truth and reference files. `public` runs the public-only

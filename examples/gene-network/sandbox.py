@@ -1,7 +1,8 @@
 import numpy as np
 
-NOISE = 0.05          # standard deviation of the measurement noise on each gene's change
-LOW, HIGH = 3.0, 7.0  # range of the strength of one direct effect
+# The ranges `instances` draws from and the noise are hidden settings in private/variants.json, read through
+# `variant` and `context.variant`, so that no public file states them: `strength` is the range of the strength
+# of one direct effect, `noise` the standard deviation of the measurement noise on each gene's change.
 
 
 def settle(weights, bias, pins):
@@ -33,6 +34,7 @@ def linked_only_through_others(weights):
 
 def instances(seed, variant):
     genes = variant["genes"]
+    low, high = variant["strength"]
     n = len(genes)
     rng = np.random.default_rng(seed)
     # Draw again until some pair is linked only through another gene, and no feedback loop is strong enough to
@@ -43,7 +45,7 @@ def instances(seed, variant):
             k = rng.choice([0, 1, 2], p=[0.15, 0.5, 0.35])
             regulators = rng.choice([i for i in range(n) if i != target], size=k, replace=False)
             signs = rng.choice([1, -1], size=k, p=[0.6, 0.4])
-            weights[regulators, target] = signs * rng.uniform(LOW, HIGH, size=k)
+            weights[regulators, target] = signs * rng.uniform(low, high, size=k)
         indirect = linked_only_through_others(weights)
         if indirect and max(abs(np.linalg.eigvals(np.abs(weights)))) < 3.6:
             break
@@ -52,7 +54,7 @@ def instances(seed, variant):
     def pair(i, j):
         return f"{genes[i]}->{genes[j]}"
 
-    wiring = {pair(i, j): weights[i, j] / HIGH for i in range(n) for j in range(n) if i != j}
+    wiring = {pair(i, j): weights[i, j] / high for i in range(n) for j in range(n) if i != j}
     return {"public": {"genes": genes, "pairs": list(wiring)},
             "hidden": {"weights": weights.tolist(), "bias": bias.tolist(), "wiring": wiring,
                        "indirect": [pair(i, j) for i, j in indirect],
@@ -64,7 +66,7 @@ def oracle(request, hidden, context):
     weights, bias = np.array(hidden["weights"]), np.array(hidden["bias"])
     pins = {genes.index(g): request["level"] for g in request["pinned"]}
     change = settle(weights, bias, pins) - settle(weights, bias, {})
-    measured = change + context.rng().normal(0, NOISE, len(genes))
+    measured = change + context.rng().normal(0, context.variant["noise"], len(genes))
     return {"change": {g: round(float(v), 3) for g, v in zip(genes, measured)}}
 
 

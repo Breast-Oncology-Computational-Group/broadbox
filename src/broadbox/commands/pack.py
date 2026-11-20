@@ -11,9 +11,11 @@ def register(subparsers) -> None:
     parser = subparsers.add_parser(
         "pack", help="Check the sandbox, then write the public and the private archive to submit.",
         description="Run `check` on the sandbox in FOLDER (full mode with Docker, quick mode without), then write "
-                    "two archives: a public one with everything except private/, and a private one with private/ "
-                    "only. Prints each archive's digest, the ready status and the lines for the form. With a "
-                    "hard failure it prints the report and writes nothing.")
+                    "two archives: a public one with everything except private/ and local/, and a private one "
+                    "with private/ only. local/ is for files that stay on this computer, such as the key from "
+                    "coded names to real names, and goes into neither archive. Prints each archive's digest, the "
+                    "ready status and the lines for the form. With a hard failure it prints the report and "
+                    "writes nothing.")
     parser.add_argument("folder", nargs="?", default=".", help="the sandbox's folder (default: the current folder)")
     parser.add_argument("--out", default=None, help="where to write the archives (default: the sandbox's folder)")
     parser.set_defaults(func=run)
@@ -60,6 +62,9 @@ def form_lines(result, packed) -> list[str]:
         out.append(f"    {len(packed.private.files)} files, {packed.private.size} bytes, {packed.private.digest}")
     else:
         out.append("  Private archive: none. The sandbox has no private/ folder.")
+    if packed.local:
+        n = len(packed.local)
+        out.append(f"  Kept on this computer: local/ ({n} file{'s' if n != 1 else ''}), in neither archive.")
     noted = readiness["flags"] - readiness["flags_without_note"]
     asks_who = packed.private is not None and bool(data_files(packed.private.files))
     out += ["", readiness["status"],
@@ -91,12 +96,35 @@ def form_lines(result, packed) -> list[str]:
     adds += ["on a resubmission, one line on what changed and why", "any model provider the team declines"]
     out += ["", "The scientist adds on the form: " + "; ".join(adds) + "."]
     if report["counts"].get("error"):
-        out.append("A test failed inside BroadBox itself (see the report above). The archives were written; send "
-                   "`.broadbox/check-report.json` to BroadBox with them.")
-    both = "the two archives as they are" if packed.private is not None else "the archive as it is"
-    out += ["", f"What to do now: upload {both} with the hackathon submission form (`SETUP.md` says where it "
-            "is), and paste the lines above into it."]
+        out.append("A test failed inside BroadBox itself (see the report above). The archives were written all the "
+                   "same.")
+    out += ["", *_wrapped(what_to_do(readiness, packed, errors=bool(report["counts"].get("error"))), indent="")]
     return out
+
+
+def what_to_do(readiness: dict, packed, *, errors: bool = False) -> str:
+    """The closing line. It follows the ready status: a sandbox that is not ready is not uploaded, and a private
+    archive is uploaded only after the scientist has said yes to sharing it (trial of 2026-11-20)."""
+    from broadbox.spec.ready import NOT_READY
+
+    if readiness["status"].startswith(NOT_READY):
+        steps = []
+        if readiness.get("hard_failures"):
+            steps.append("fix what part 1 of the report lists")
+        if readiness.get("flags_without_note"):
+            steps.append("for each flag without a note in part 2 of the report, ask the scientist its question, "
+                         "then change the sandbox or write the scientist's answer as that flag's note")
+        if errors:
+            steps.append("send `.broadbox/check-report.json` to BroadBox, because a test failed inside BroadBox "
+                         "itself")
+        named = (": " + "; ".join(steps)) if steps else ""
+        return (f"What to do now: do not upload these archives. First resolve what the status above names{named}. "
+                "Then run `broadbox pack` again, and upload only when its status says ready.")
+    where = "with the hackathon submission form (`SETUP.md` says where it is), and paste the lines above into it"
+    if packed.private is None:
+        return f"What to do now: upload the archive as it is {where}."
+    return ("What to do now: once the scientist has said yes to sharing the private archive, upload the two "
+            f"archives as they are {where}. Until then, do not upload.")
 
 
 NOT_DATA = {"HIDDEN.md", "variants.json"}

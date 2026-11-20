@@ -124,11 +124,13 @@ def build_worlds(run: Run, vr: VariantRun) -> None:
                 message = f"{str(e).rstrip('.')}: {summary} ({label})."
             else:
                 message = f"{e} ({label})"
-            rec.fail("A2", message, "Make `instances` return {\"public\": ..., \"hidden\": ...} of plain JSON "
-                     "values for every seed, and take every random choice from the seed."
-                     if rt.has_instances else "Correct the file named in the message.",
-                     where="sandbox.py: instances" if rt.has_instances else "private/, public.json",
-                     world=label, measured={"seed": seed}, **where)
+            fix = getattr(e, "fix", None) or (
+                "Make `instances` return {\"public\": ..., \"hidden\": ...} of plain JSON values for every "
+                "seed, and take every random choice from the seed." if rt.has_instances
+                else "Correct the file named in the message.")
+            place = getattr(e, "where", None) or ("sandbox.py: instances" if rt.has_instances
+                                                  else "private/, public.json")
+            rec.fail("A2", message, fix, where=place, world=label, measured={"seed": seed}, **where)
             vr.blocked = "a check world could not be built (see A2)"
             return
         fix_noise(world, run.sandbox.name, vr.task, vr.name, seed)
@@ -253,7 +255,7 @@ def _form_words(form) -> str:
 
 def oracle_tests(run: Run, vr: VariantRun) -> None:
     rec, rt, where = run.rec, vr.rt, run.where(vr)
-    ids = ("A3", "A7", "A8", "A10", "H2")
+    ids = ("A3", "A7", "A8", "A10", "H2") + (("A11",) if run.mode == "full" else ())
     if not vr.sends_requests or "oracle" not in rt.functions:
         reason = "this variant has no experiments and no oracle to call"
         for test in ids:
@@ -973,12 +975,10 @@ def pipeline(run: Run, vr: VariantRun) -> None:
             # E18: a result over fewer than 10 cases is held until the answer key closes (9.7).
             if cw is vr.worlds[0]:
                 held = {n: e.get("cases") for n, e in results.items() if e.get("held")}
+                vr.facts["held_results"] = held          # the review sheet says which results the agent sees
                 if held:
-                    listed = ", ".join(f"`{n}` ({c} case{'s' if c != 1 else ''})" for n, c in held.items())
-                    rec.info("E18", f"Kept back until this set of hidden answers is no longer used for scoring, "
-                             f"because they rest on fewer than 10 cases: "
-                             f"{listed}. An agent is not shown these values after it hands in.",
-                             measured={"held": held}, **where)
+                    rec.info("E18", held_words(vr, held, per_round=rt.has_instances), measured={"held": held},
+                             **where)
                 else:
                     rec.passed("E18", measured={"held": {}}, **where)
             # G3: a wet sandbox is evaluated on its sample results, and every number is labelled sample only.
@@ -1055,6 +1055,41 @@ def _strategy_error(outcome) -> str:
     frames = re.findall(r'File "[^"]*strategies/([^"]+)", line (\d+)', error)
     place = f" at strategies/{frames[-1][0]} line {frames[-1][1]}" if frames else ""
     return f"it stopped with {last[:200]}{place}"
+
+
+def held_over(variant, result) -> str | None:
+    """The held-out set a result is computed over, or None when it compares the answer's own values (a
+    mechanism, a hidden setting): `server.evaluation.case_count` counts the one or the other."""
+    over = result.over if isinstance(result.over, tuple) else (result.over,)
+    return next((name for name in over if name in variant.held_out), None)
+
+
+def held_words(vr: VariantRun, held: dict, *, per_round: bool) -> str:
+    """E18's sentence: which results the agent is not shown after it hands in, what their few cases are, and
+    until when. In a sandbox that draws its hidden system from a seed, "4 cases" of a result over no held-out
+    set are the 4 values the answer gives about that one system, which a trial scientist could not place."""
+    results = {r.name: r for r in vr.variant.results}
+    by_words: dict = {}
+    for name, count in held.items():
+        r = results.get(name)
+        plural = "s" if count != 1 else ""
+        where = held_over(vr.variant, r) if r is not None else None
+        if where is not None:
+            words = f"{count} case{plural} of the held-out set `{where}`"
+        elif r is not None and r.reads:
+            fields = " and ".join(", ".join(f"`{f}`" for f in r.reads).rsplit(", ", 1))
+            whose = "the run's one hidden system" if per_round else "the hidden system"
+            words = f"{count} compared value{plural}: the agent's answers for {fields} on {whose}"
+        else:
+            words = f"{count} case{plural}"
+        by_words.setdefault(words, []).append(f"`{name}`")
+    listed = "; ".join(f"{' and '.join(names)} ({'each ' if len(names) > 1 else ''}{words})"
+                       for words, names in by_words.items())
+    until = ("This sandbox draws its hidden system from a seed, and everyone who enters one submission round plays "
+             "the same hidden systems, so these results are shown once that round ends."
+             if per_round else "They are shown once BroadBox stops using these hidden answers for scoring.")
+    return (f"Kept back from the agent after it hands in, because each rests on fewer than 10 cases or compared "
+            f"values, and a score over so few can give the hidden answers away: {listed}. {until}")
 
 
 def builtin_gaps(vr: VariantRun) -> dict:
@@ -1149,12 +1184,8 @@ def strategies(run: Run, vr: VariantRun) -> None:
                 failed = True
         finally:
             server.shutdown()
-    for name, why in not_played.items():
-        role = "reference" if name == "group_mean" else "shortcut"
-        line = (f"BroadBox's built-in {role} strategy `{name}` was not played: {why.rstrip('.')}. This is a limit "
-                "of the built-in strategy and no fault of the sandbox.")
-        if line not in vr.not_tested:
-            vr.not_tested.append(line)
+    # Which built-in strategies were left out, and why, is printed beside the score tables (`report.py`), where
+    # their rows would otherwise be missing without a word (creator trials of 2026-11-20).
     if failed:
         return
     if not vr.strategies and locked_ok is None:

@@ -24,7 +24,17 @@ from .table import Table, as_decimal, json_number, key_text, sort_key
 
 
 class KitError(Exception):
-    """A defect of the kit's configuration or of a hidden state handed to it."""
+    """A defect of the kit's configuration or of a hidden state handed to it. `fix` is what to do where the kit
+    would compute the results itself; a caller that knows the sandbox has its own `evaluate` says something
+    else (the reference answer then comes from `private/reference.json`)."""
+
+    def __init__(self, message, fix=None):
+        super().__init__(message)
+        self.fix = fix
+
+
+# Where the kit's own scoring cannot serve the answer format: the sandbox scores with its own code instead.
+OWN_EVALUATE_FIX = "Write `evaluate` in `sandbox.py` instead."
 
 
 @dataclass(frozen=True)
@@ -501,7 +511,7 @@ class ReplayKit:
         values = [f for f in fields if f.type == "values"]
         if len(values) != 1:
             raise KitError("The replay kit compares one scored `values` field with the held-out truths; this "
-                           f"configuration has {len(values)}. Write `evaluate` in `sandbox.py` instead.")
+                           f"configuration has {len(values)}.", fix=OWN_EVALUATE_FIX)
         return values[0]
 
     def slots(self) -> list[Slot]:

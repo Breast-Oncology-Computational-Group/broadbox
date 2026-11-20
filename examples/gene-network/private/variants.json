@@ -1,0 +1,4 @@
+{
+  "small": {"noise": 0.05, "strength": [3.0, 7.0]},
+  "large": {"noise": 0.05, "strength": [3.0, 7.0]}
+}

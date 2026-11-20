@@ -10,8 +10,9 @@ from check_helpers import by_id, check, edit
 from broadbox.check import run_check
 from broadbox.check.drafts import REPLACE
 from broadbox.runtime import open_runtime
+from broadbox.spec.ready import ONCE_FULL
 
-READY = "Ready for review once BroadBox's full test passes on the submitted version."
+READY = ONCE_FULL
 
 
 def rename(folder, old="drug-response-replay", new="my-own-screen") -> None:
@@ -62,7 +63,7 @@ def test_a_renamed_sandbox_is_told_why_its_copied_example_answer_no_longer_fits(
     result = run_check(folder)
     assert result.exit_code == 0 and by_id(result)["B1"]["status"] == "pass"
     assert result.report["counts"]["hard_failure"] == result.report["counts"]["flag"] == 0
-    assert result.readiness["status"] == READY and READY in result.text
+    assert result.readiness["status"] == READY and READY in " ".join(result.text.split())
     draft = example(folder)
     assert list(draft) == ["predictions", "claims"] and draft["claims"] == ""
     assert list(draft["predictions"]) == now

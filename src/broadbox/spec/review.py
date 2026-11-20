@@ -52,6 +52,13 @@ class MainResultScores:
     reference_answer_kind: str | None = None       # true_answer, best_known, sample
     random_p95: object = None                      # random answers reach this one time in twenty
     coarseness: str | None = None                  # "because only 10 compounds are held out"
+    random_mean: object = None                     # what random answers score on average
+    random_meaning: str | None = None              # the kind of random answer quoted, in words
+    random_others: list = field(default_factory=list)  # [(another kind, in words; its 95th percentile)]
+    random_over_worlds: int | None = None          # random_p95 is of an average over this many check worlds
+    random_how_often: str | None = None            # how often that average is reached ("about one time in 6")
+    averaged: str | None = None                    # "each number is an average over the 3 check worlds, ..."
+    few_worlds: str | None = None                  # a yes-or-no result over few check worlds, in one sentence
 
 
 @dataclass
@@ -65,6 +72,8 @@ class ReviewFacts:
     refused_requests: int | None = None            # requests refused because they name a held-out case
     held_out_cases: dict | None = None             # set name -> the cases BroadBox picked
     held_out_counts: dict | None = None            # set name -> how many cases (for a set read from a file)
+    held_results: dict | None = None               # result name -> cases, for each result kept back after hand-in
+    held_per_round: bool = False                   # the hidden system is drawn from a seed for each run
     scores: MainResultScores | None = None
     table: TableSummary | None = None
     drafted_answers: list | None = None            # labels; None: read from the specification
@@ -129,7 +138,7 @@ def _percent(frac: Fraction) -> str:
     return f"{round(pct)}%"
 
 
-def _share(budget, possible, *, not_sure: bool = False) -> str:
+def _share(budget, possible, *, not_sure: bool = False, provisional: bool = False) -> str:
     if possible is None or budget is None:
         return f"the share of all possible requests it covers is {NOT_MEASURED}"
     if possible <= 0:
@@ -137,9 +146,12 @@ def _share(budget, possible, *, not_sure: bool = False) -> str:
     if budget >= possible:
         return (f"enough for all {format_number(possible)} requests the agent could ask for, which leaves it no "
                 "decisions to make")
-    if not_sure and budget == not_sure_budget(possible) and Fraction(Decimal(budget)) / possible != Fraction(1, 4):
+    rounded = budget == not_sure_budget(possible) and Fraction(Decimal(budget)) / possible != Fraction(1, 4)
+    if not_sure and rounded:
         return (f"a quarter of the {format_number(possible)} the agent could ask for, rounded to a whole number "
                 "(the rule for a budget answered \"not sure\")")
+    if provisional and rounded:
+        return f"a quarter of the {format_number(possible)} the agent could ask for, rounded to a whole number"
     frac = Fraction(Decimal(budget)) / possible
     names = {Fraction(1, 4): "a quarter", Fraction(1, 2): "half", Fraction(1, 3): "a third",
              Fraction(3, 4): "three quarters", Fraction(1, 10): "a tenth", Fraction(1, 5): "a fifth"}
@@ -203,16 +215,98 @@ def _chosen(ln, variant, facts) -> str:
     return f"{sl.label}: {ln.option or sl.default}"
 
 
+def _random_line(sc: MainResultScores) -> str:
+    """What random answers score on the main result: their average, the bar one in twenty reaches, and, where
+    there are two kinds of random answer, which bar is quoted and why (creator trials of 2026-11-20)."""
+    kind = f" ({sc.random_meaning})" if sc.random_meaning else ""
+    bits = []
+    if sc.random_mean is not None:
+        bits.append(f"score {_score(sc.random_mean)} on average")
+    if sc.random_p95 is not None:
+        if sc.random_over_worlds:
+            many = "s" if sc.random_over_worlds != 1 else ""
+            bits.append(f"their average over the {sc.random_over_worlds} check world{many} reaches "
+                        f"{_score(sc.random_p95)} {sc.random_how_often or 'one time in twenty'}")
+        else:
+            bits.append(f"{'they ' if bits else ''}reach {_score(sc.random_p95)} one time in twenty"
+                        + (f", {sc.coarseness}" if sc.coarseness else ""))
+    line = f"Random answers{kind} " + "; ".join(bits) + "."
+    often = "" if sc.random_over_worlds else " one time in twenty"
+    for words, m in sc.random_others:
+        line += f" The other kind of random answer, {words}, reaches {_score(m)}{often}."
+    if sc.random_others:
+        line += (" The sheet quotes the harder of the two to beat, because an answer must beat both to count as "
+                 "better than guessing.")
+    return line
+
+
 def _left_as_template(spec, variant, line_id) -> bool:
-    """The scientist was not asked: the line is absent or still says "(default)"."""
+    """The line still shows the standard setting: it is absent, or it still says "(default)"."""
     if spec is None:
         return True
     ln = spec.line(line_id, variant.name)
     return ln is None or (ln.default_mark and not ln.not_sure)
 
 
-def _standard_settings(spec, v) -> list[str]:
-    """Standard settings a scientist cares about that were never set, in plain words."""
+KEPT_BACK = "kept back until BroadBox stops using those hidden answers for scoring"
+# A sandbox that draws its hidden system from a seed: everyone who enters one submission round plays the same
+# hidden systems (contract 9.7, `per_world_set`).
+KEPT_BACK_ROUND = ("kept back until the submission round ends, since everyone who enters a round plays the same "
+                   "hidden systems")
+# A line still marked "(default)" may have been asked about and answered with the default, so the sheet says only
+# what it can see.
+STILL_STANDARD = ("Still at BroadBox's standard setting (its line in your specification says \"(default)\", or "
+                  "there is no line for it): ")
+
+
+def _names(results) -> str:
+    return join_and([r.replace("_", " ") for r in results])
+
+
+def _clauses(parts: list[str]) -> str:
+    """Clauses that hold "and" themselves: "a, b, and c"."""
+    return parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + ", and " + parts[-1]
+
+
+def _after_hand_in(v, facts) -> str:
+    """What `status` shows the agent once its final submission is locked, with `results_to_agent: after_lock`
+    (contract 9.7; `broadbox.server.evaluation.released_to_agent`). A judged result, and a result waiting for a
+    lab's measurement, is "pending" then; a scored result over fewer than 10 cases is held until its key closes
+    (E18, which `check` measures as `facts.held_results`)."""
+    wet = v.oracle.kind == "wet"
+    judged = [r.name for r in v.results if r.method == "judged"]
+    lab = [r.name for r in v.results if r.method == "computed" and wet and r.truth == "measured"]
+    waiting = set(judged + lab)
+    known = facts.held_results is not None
+    held = [r.name for r in v.results if r.name in (facts.held_results or {}) and r.name not in waiting]
+    shown = [r.name for r in v.results if r.name not in waiting and r.name not in held]
+    why = []
+    if held:
+        one = len(held) == 1
+        # A result over no held-out set counts the values the answer gives about the hidden system, not cases.
+        over_sets = all(any(o in v.held_out for o in (r.over if isinstance(r.over, tuple) else (r.over,)))
+                        for r in v.results if r.name in held)
+        noun = "cases" if over_sets or not facts.held_per_round else "compared values"
+        kept = KEPT_BACK_ROUND if facts.held_per_round else KEPT_BACK
+        why.append(f"{_names(held)} {'rests' if one else 'rest'} on fewer than 10 {noun} and {'is' if one else 'are'} "
+                   f"{kept}")
+    if lab:
+        why.append(f"{_names(lab)} {'waits' if len(lab) == 1 else 'wait'} for the lab's measurement")
+    if judged:
+        why.append(f"{_names(judged)} {'waits' if len(judged) == 1 else 'wait'} for the judges")
+    unknown = "" if known or not shown else (
+        f" (a result that rests on fewer than 10 cases is {KEPT_BACK})")
+    if not why:
+        return "the agent sees its results right after it hands in its final submission" + unknown
+    if not shown:
+        return "the agent sees none of its results right after it hands in its final submission, because " + \
+            _clauses(why)
+    return (f"the agent sees {_names(shown)} right after it hands in its final submission{unknown}, and not the "
+            "other results, because " + _clauses(why))
+
+
+def _standard_settings(spec, v, facts) -> list[str]:
+    """Standard settings a scientist cares about that no answer or entry has changed, in plain words."""
     out = []
     written = v.written
     if not v.web_access:
@@ -226,7 +320,7 @@ def _standard_settings(spec, v) -> list[str]:
     if not v.told_hints and _left_as_template(spec, v, "A12"):
         out.append("no hints given to the agent")
     if v.results_to_agent == "after_lock" and "results_to_agent" not in written:
-        out.append("the agent sees its results right after it hands in its final submission")
+        out.append(_after_hand_in(v, facts))
     if _left_as_template(spec, v, "B5"):
         out.append("not considered for the public site without your consent")
     return out
@@ -247,15 +341,29 @@ def review_sheet(spec: Specification | None, sandbox, variant=None, facts: Revie
         text = " ".join(ln.value.split())
         return text if text.endswith((".", "?", "!")) else text + "."
 
-    question = answer("A2")
-    g[1].append(f"The question, in your words: {question}" if question else
-                "The question, in your words: not given, because no specification was read.")
+    def quoted(line_id, what):
+        """A written answer quoted on the sheet, saying whose words it is in, or why there is none."""
+        ln = spec.line(line_id, v.name) if spec is not None else None
+        text = answer(line_id)
+        if text is not None:
+            whose = "drafted by your assistant and confirmed by you" if ln.drafted_mark else "in your words"
+            return f"{what}, {whose}: {text}"
+        if spec is None:
+            return f"{what}: not given, because no specification was read."
+        label = T.BY_ID[line_id].label
+        if ln is None:
+            return f"{what}: not answered yet. The specification has no \"{label}\" line."
+        state = "still holds the template's prompt, the text in angle brackets" if ln.blank else "is empty"
+        return f"{what}: not answered yet. The \"{label}\" line of the specification {state}."
+
+    g[1].append(quoted("A2", "The question"))
 
     # The three framing properties (change 8 of 2026-11-18), each stated once in the scientist's words of 4.5,
     # so that, for example, "a predictive model" and "an invented system" cannot be fused into one claim.
     kind = v.oracle.kind
     b1, b6, b7 = T.BY_ID["B1"], T.BY_ID["B6"], T.BY_ID["B7"]
-    g[2].append(f"Where the feedback comes from: {T.option_text(b1, kind) or kind}.")
+    tag = f" ({T.KIND_TAGS[kind]})" if kind in T.KIND_TAGS else ""
+    g[2].append(f"Where the feedback comes from: {T.option_text(b1, kind) or kind}{tag}.")
     if kind != "none":
         g[2].append(f"What the hidden system is: {T.option_text(b6, v.framing.origin) or 'not stated'}.")
     g[2].append(f"What the agent is told it is: {T.option_text(b7, v.framing.context) or 'not stated'}.")
@@ -287,8 +395,15 @@ def review_sheet(spec: Specification | None, sandbox, variant=None, facts: Revie
     else:
         unit = "experiments" if (v.experiment.price is None or v.experiment.price == 1) else "credits"
         b3 = spec.line("B3", v.name) if spec is not None else None
-        share = _share(v.budget, facts.possible_requests, not_sure=bool(b3 is not None and b3.not_sure))
-        g[3].append(f"Budget: {format_number(v.budget)} {unit}, {share}.")
+        # A first scored draft comes before the scientist answers the Budget line: `sandbox.json` then holds a
+        # provisional budget, and the sheet must not read as if the scientist chose it.
+        provisional = spec is not None and v.budget is not None and (
+            b3 is None or (not b3.answered and not b3.not_sure))
+        share = _share(v.budget, facts.possible_requests, not_sure=bool(b3 is not None and b3.not_sure),
+                       provisional=provisional)
+        g[3].append(f"Budget: {format_number(v.budget)} {unit}, {share}."
+                    + (" This is a provisional number, used until the Budget line of your specification is "
+                       "answered." if provisional else ""))
         g[3].append("A repeated request returns the earlier result free." if v.repeats == "same"
                  else "A repeated request is a new measurement and is charged.")
 
@@ -301,14 +416,19 @@ def review_sheet(spec: Specification | None, sandbox, variant=None, facts: Revie
         n = pick if pick is not None else (facts.held_out_counts or {}).get(hs.name)
         if n is None and cases is not None:
             n = len(cases)
-        count = f"{format_number(n)} cases" if n is not None else f"a number of cases ({NOT_MEASURED})"
+        # Only the number can be unknown here. "Not measured" would read as if the cases had no measurement.
+        count = f"{format_number(n)} cases" if n is not None else "cases (how many is not counted yet)"
         what = ""
         if hs.kind == "new_entity" and hs.same_case:
             what = f", each a whole {join_and(hs.same_case)} the agent can never measure"
         elif hs.kind == "new_condition":
             what = ", each a new condition of things the agent can otherwise measure"
-        who = "picked by BroadBox" + (" and listed below" if cases else "") if pick is not None else \
-            "listed by the team"
+        if pick is not None:
+            who = "picked by BroadBox" + (" and listed below" if cases else "")
+        elif isinstance(hs.cases, str) and hs.cases.startswith("private:"):
+            who = "listed by the team in private/" + hs.cases[len("private:"):]
+        else:
+            who = "listed by the team"
         told_words = "the agent is told which cases they are" if hs.mode == "listed" else \
             "the agent is not told which cases they are"
         refused = (f"{format_number(facts.refused_requests)} requests are refused"
@@ -336,9 +456,7 @@ def review_sheet(spec: Specification | None, sandbox, variant=None, facts: Revie
     if res:
         g[5].append(f"Results: {join_and(res)}.")
 
-    why = answer("A11")
-    g[6].append(f"Why the experiments are informative, in your words: {why}" if why else
-                "Why the experiments are informative, in your words: not given.")
+    g[6].append(quoted("A11", "Why the experiments are informative"))
     sc = facts.scores
     if sc is None:
         g[5].append(f"On the main result, what an uninformed baseline ({UNINFORMED}), a scripted reference strategy "
@@ -359,15 +477,22 @@ def review_sheet(spec: Specification | None, sandbox, variant=None, facts: Revie
                "sample": "the sample answer"}.get(sc.reference_answer_kind or "true_answer", "the reference answer")
         bits.append(f"the reference answer ({REFERENCE}; here: {ref}) {_score(sc.reference_answer)}")
         sentence = "On the main result " + join_and(bits)
-        if sc.random_p95 is not None:
-            sentence += f"; random answers reach {_score(sc.random_p95)} one time in twenty"
-            if sc.coarseness:
-                sentence += f", {sc.coarseness}"
+        if sc.averaged:
+            sentence += f"; {sc.averaged}"
         g[5].append(sentence + ".")
+        if sc.random_p95 is not None or sc.random_mean is not None:
+            g[5].append(_random_line(sc))
+        if sc.few_worlds:
+            g[5].append(sc.few_worlds)
         if sc.reference_answer is not None and sc.uninformed is not None:
-            g[5].append(f"How to read these numbers: {_score(sc.reference_answer)} is the reference answer's score "
-                        f"and {_score(sc.uninformed)} is what an answer made with no knowledge gets; a score between "
-                        "them shows how far an answer got from knowing nothing toward the reference answer.")
+            ref, lazy = _score(sc.reference_answer), _score(sc.uninformed)
+            worse = ""
+            if ref != lazy:
+                side = "below" if float(sc.reference_answer) > float(sc.uninformed) else "above"
+                worse = f", and a score {side} {lazy} is worse than that uninformed baseline"
+            g[5].append(f"How to read these numbers: {ref} is the reference answer's score and {lazy} is the "
+                        "uninformed baseline's; a score between them shows how far an answer got from knowing nothing "
+                        f"toward the reference answer{worse}.")
         if not sc.reference_strategy_name:
             g[6].append("No scripted reference strategy was written; one is encouraged, never required.")
 
@@ -422,13 +547,14 @@ def review_sheet(spec: Specification | None, sandbox, variant=None, facts: Revie
         undecided = [_chosen(ln, v, facts) for ln in spec.not_sure] if spec is not None else []
     closing.append("You answered \"not sure\" here, so BroadBox chose: " + "; ".join(undecided) + "."
                    if undecided else "You did not answer \"not sure\" anywhere.")
-    standard = _standard_settings(spec, v)
-    closing.append("Left at BroadBox's standard setting without being asked: "
-                   + ("; ".join(standard) if standard else "nothing") + ".")
+    standard = _standard_settings(spec, v, facts)
+    closing.append(STILL_STANDARD + ("; ".join(standard) if standard else "nothing") + ".")
     if facts.drafted_answers is not None:
         drafted = list(facts.drafted_answers)
     else:
-        drafted = [ln.label for ln in spec.drafted] if spec is not None else []
+        # This variant's lines only, each label once: a line written per variant appears in each variant's sheet.
+        drafted = list(dict.fromkeys(ln.label for ln in spec.drafted if ln.variant in (None, v.name))) \
+            if spec is not None else []
     closing.append("Answers drafted by your assistant and confirmed by you: "
                    + (", ".join(drafted) if drafted else "none") + ".")
 

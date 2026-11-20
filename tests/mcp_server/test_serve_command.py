@@ -3,6 +3,7 @@
 import json
 import os
 import queue
+import shutil
 import signal
 import subprocess
 import sys
@@ -97,6 +98,14 @@ def serve(tmp_path, home):
     started = []
 
     def start(*args, sandbox=RECORDED):
+        sandbox = Path(sandbox)
+        if tmp_path not in sandbox.resolve().parents:
+            # Serve a clean copy: a starter example in a checkout may hold `.broadbox/` or `runs/` left by an
+            # earlier `check` or `serve`, and what `serve` prints depends on them.
+            clean = tmp_path / "served" / sandbox.name
+            if not clean.exists():
+                shutil.copytree(sandbox, clean, ignore=shutil.ignore_patterns(".broadbox", "runs", "__pycache__"))
+            sandbox = clean
         served = Served(sandbox, "--runs-dir", tmp_path / "runs", *args, env={**os.environ, "HOME": str(home)})
         started.append(served)
         return served
@@ -116,7 +125,7 @@ def test_serve_prints_what_a_creator_needs_and_a_whole_session_ends_on_the_lock(
     assert sorted(p.name for p in agent_dir.iterdir()) == ["lab"]
     assert served.line("Opening message:").endswith(str(run_dir / "opening-message.txt"))
     assert "so the agent does not start among your sandbox's files" in text and "Warning" not in text
-    assert "skip this trial and let BroadBox's own runs, which are isolated, be the first agent" in text
+    assert "skip this trial and let BroadBox's own runs, which will not let the agent see your files, be the first agent" in text
     assert "This sandbox has several" not in text and "agent-view" not in text
     assert served.url.startswith("http://127.0.0.1:") and served.url.endswith("/mcp")
     assert served.credential.startswith("bbx_") and len(served.credential) >= 30
@@ -352,10 +361,8 @@ def test_a_sandbox_with_hard_failures_is_not_served_and_every_failure_is_listed(
 
 
 def test_serve_points_to_the_agent_view_check_writes_when_it_exists(serve, tmp_path):
-    import shutil
-
     folder = tmp_path / "with-view"
-    shutil.copytree(RECORDED, folder, ignore=shutil.ignore_patterns("__pycache__", "runs"))
+    shutil.copytree(RECORDED, folder, ignore=shutil.ignore_patterns("__pycache__", "runs", ".broadbox"))
     (folder / ".broadbox" / "agent-view").mkdir(parents=True)
     served = serve(sandbox=folder)
     line = served.line("To read what the agent reads without starting a run")

@@ -66,7 +66,11 @@ def test_truth_lists_computed_results_only_and_says_pending():
 
 def test_ties_are_mentioned_only_where_a_result_ranks():
     variant, rubrics = wet()
-    seven = final_evaluation_statement(variant, rubrics=rubrics)[6]
-    assert seven == ("7. The sandbox's own scoring code computes measured_viability and prediction_error, so how they "
-                     "treat ties is set by that code.")
-    assert "ranks" not in seven
+    lines = final_evaluation_statement(variant, rubrics=rubrics)
+    # Line 7 names the result the task ranks by and the ones shown beside it (creator trials of 2026-11-20).
+    assert lines[6] == ("7. This task ranks final submissions by measured_viability alone: two final submissions with "
+                        "the same measured_viability rank equal, and prediction_error, panel_feasibility and "
+                        "panel_scientific_quality are shown beside it without changing the order.")
+    # Exactness is claimed for the computed results only, never for the panel's judgments; no rank tie rule.
+    assert lines[7] == ("8. Scoring of measured_viability and prediction_error is exact: the same final submission "
+                        "always gets the same score.")

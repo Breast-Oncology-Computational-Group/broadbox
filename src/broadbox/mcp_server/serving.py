@@ -47,8 +47,8 @@ NOT_ISOLATED = ("An agent connected this way is not isolated. It runs on your ma
                 "including this sandbox's private data. This run is your own trial: it is labelled as a "
                 "creator's run on its own sandbox, self-reported, and it is never an official score. In "
                 "practice the agent can open your unpublished data and pass it to its model provider; if that is "
-                "not acceptable, skip this trial and let BroadBox's own runs, which are isolated, be the first "
-                "agent your sandbox meets.")
+                "not acceptable, skip this trial and let BroadBox's own runs, which will not let the agent see your "
+                "files, be the first agent your sandbox meets.")
 AGENT_VIEW = Path(".broadbox") / "agent-view"   # written by `broadbox check`: what the agent reads, without a run
 PROBLEMS_SHOWN = 10
 
