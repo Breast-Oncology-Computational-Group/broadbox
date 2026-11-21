@@ -86,8 +86,14 @@ Line ids: `A1.name`, `A1.authors`, `B5`, `A2`, `A12`, `A3`, `B1`, `B6`, `B7`, `A
     item 24): uninformed baseline, scripted
     reference strategy, human-designed baseline, reference answer; with no scripted reference strategy it says
     one "is encouraged, never required" (change 7). Result names are shown with spaces for underscores. The
-    "Not used" list is BroadBox's set of section 4.6 settings at their default; the two worked examples (4.9
-    and 13.8) list different subsets.
+    "Not used" list is BroadBox's set of section 4.6 settings at their default, limited to those this version
+    builds; the two worked examples (4.9 and 13.8) list different subsets. Whether an option is built comes
+    from the configuration reader's catalogue (`review._settings`: `config.availability()`, an `Enum`'s
+    `unavailable` values, `FIELD_BASE["abstain"]`, `FIELD_TYPES_NOT_BUILT`), so stages, prices, notes on
+    experiments, a minimum, estimates for combinations never measured, undetermined answers and a program as the
+    answer are not offered in version 0.1, and a newly built option appears without a change here. With nothing
+    left to list the line is left out, in the readable report and in the JSON copies alike (review against Arya
+    Rao's asks, 2026-11-20: every example's sheet offered options `sandbox.json` would refuse).
 12. **Ready status** without a reviewer leaves the reviewer's part out, as `check`'s own line in 13.8 does.
     Not ready names only what is missing (hard failures, flags without notes, reviewer fails without notes,
     unanswered reviewer questions), as 15.7's example does.
@@ -255,3 +261,12 @@ Line ids: `A1.name`, `A1.authors`, `B5`, `A2`, `A12`, `A3`, `B1`, `B6`, `B7`, `A
       answer is scored (the agent reads this text too)" (`review.STATEMENT_HEADING`), with one line above it
       (`ReviewSheet.statement_lead`, not part of the ten lines the agent reads): "In short: the answer the agent
       hands in is scored once, on <the result it ranks by>; <the others> are shown beside it."
+25. **The One experiment prompt names the specimen and the assay** (review against Arya Rao's asks,
+    2026-11-20). The Science Sandboxes preprint calls the two parts of an experiment the specimen and the assay,
+    and neither word appeared anywhere a scientist reads. The A5 prompt is now "the specimen (what the agent
+    chooses to test, such as a compound at a dose or a change to the system), which settings it chooses, what
+    makes a request valid, and the assay (the measurement that comes back)". Only the prompt changed: the label
+    `One experiment` and every other parsed label are as before, so existing specifications read unchanged. A
+    prompt left beside an answer is found by its words (`template.all_prompt_segments`), so the prompt in
+    `SPECIFICATION-TEMPLATE.md` and in `template.py` must be the same; `tests/spec/test_spec_reader.py` checks
+    every prompt of the file against the catalogue.

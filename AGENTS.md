@@ -39,9 +39,9 @@ The `AGENTS.md` files under `src/` are for the people who build BroadBox and do 
 - The **scientist** knows the science. The **creator** is the scientist or the team. The **core team** is the
   BroadBox organizers who review and accept sandboxes.
 - The **specification** is `SPECIFICATION.md`: the sandbox in the scientist's own words, with no code.
-- The **oracle** is where the feedback comes from: recorded measurements, a predictive model trained on real
-  data, rules the team wrote, or a real lab. People who judge an answer are part of the evaluation, never the
-  oracle.
+- The **oracle** is where the feedback comes from: recorded measurements, a predictive model trained on
+  experimental data, rules the team wrote, or a real lab. People who judge an answer are part of the evaluation,
+  never the oracle.
 - **Framing** is three separate answers: where the feedback comes from, what the hidden system is, and what the
   agent is told it is.
 - **Public** means treated as visible to the agent, and read by BroadBox's reviewers. It never means published
@@ -199,7 +199,7 @@ results and never added to them. Nothing in a sandbox asks for any of this.
    | The team has | Copy | Code you write |
    |---|---|---|
    | A table of measurements | `recorded-measurements` | None. BroadBox's replay kit reads the table |
-   | A predictive model trained on real data | `small-model` | `oracle`, which asks the model |
+   | A predictive model trained on experimental data | `small-model` | `oracle`, which asks the model |
    | Rules or a simulator | `gene-network` | `oracle`, `evaluate`, and `instances` when each run gets its own hidden system |
    | A lab that will measure later | `wet-design` | `evaluate` only, on a results file |
    | Nothing measured; people judge the answer | `wet-design` (for its judged results) | None. Such a sandbox is accepted and labelled "judged; no objective measure of discovery yet" |

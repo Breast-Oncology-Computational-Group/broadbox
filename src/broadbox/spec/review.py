@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from fractions import Fraction
 
+from ..config.entries import FIELD_BASE, FIELD_TYPES_NOT_BUILT, RESULT, availability, entry_spec
 from . import template as T
 from .budget import not_sure_budget
 from .framing import JUDGED_LABEL, framing_label, framing_meaning, one_round_label, summary_label
@@ -163,33 +164,47 @@ def _share(budget, possible, *, not_sure: bool = False, provisional: bool = Fals
     return (f"{format_number(budget)} of the {possible:,} the agent could ask for (about {_percent(frac)})")
 
 
-# Settings of contract 4.6 that the review sheet reads back: (noun for "Not used", test, words when used).
-def _settings(variant, sandbox) -> list[tuple[str, bool, str]]:
+def _value_built(path: str, value) -> bool:
+    """Whether this version builds the entry at `path` with this value (`oracle.gap_rule: model` is not)."""
+    return availability()[path] and value not in getattr(entry_spec(path), "unavailable", ())
+
+
+# Settings of contract 4.6 that the review sheet reads back: (noun for "Not used", test, words when used,
+# whether this version builds it). The last part comes from the configuration reader's catalogue, so the sheet
+# never offers an option that `sandbox.json` would refuse as not available in this version.
+def _settings(variant, sandbox) -> list[tuple[str, bool, str, bool]]:
     eff = variant.effective
     exp = eff.get("experiment", {})
     fields = variant.final_submission.fields.values()
     results = variant.results
+    built = availability()
     rows = [
-        ("stages", bool(eff.get("stages")), "the answer is handed in in stages"),
+        ("stages", bool(eff.get("stages")), "the answer is handed in in stages", built["stages"]),
         ("versions", len(sandbox.task(variant.task).variants) > 1 if sandbox else False,
-         "the task has several variants"),
-        ("judged parts", any(r.method == "judged" for r in results), "a part is judged by people or a model"),
-        ("prices", exp.get("price", 1) != 1, f"each experiment costs {format_number(exp.get('price', 1))} credits"),
-        ("notes on experiments", bool(exp.get("notes_schema")), "the agent writes notes with each experiment"),
+         "the task has several variants", built["variants"]),
+        ("judged parts", any(r.method == "judged" for r in results), "a part is judged by people or a model",
+         "judged" not in RESULT.entries["method"].unavailable),
+        ("prices", exp.get("price", 1) != 1, f"each experiment costs {format_number(exp.get('price', 1))} credits",
+         built["experiment.price"]),
+        ("notes on experiments", bool(exp.get("notes_schema")), "the agent writes notes with each experiment",
+         built["experiment.notes_schema"]),
         ("a minimum", bool(exp.get("minimum")), f"at least {format_number(exp.get('minimum') or 0)} experiments "
-                                                 "before the final submission"),
+                                                 "before the final submission", built["experiment.minimum"]),
         ("an experiment limit", exp.get("limit") is not None,
-         f"at most {format_number(exp.get('limit') or 0)} experiments"),
+         f"at most {format_number(exp.get('limit') or 0)} experiments", built["experiment.limit"]),
         ("new measurements on a repeat", variant.repeats == "fresh",
-         "a repeated experiment is a new measurement and is charged"),
+         "a repeated experiment is a new measurement and is charged", _value_built("repeats", "fresh")),
         ("estimates for combinations never measured", variant.oracle.gap_rule == "model",
-         "a combination never measured is estimated with a model"),
-        ("give-away words", bool(variant.giveaway_words), "give-away words: " + join_and(variant.giveaway_words)),
+         "a combination never measured is estimated with a model", _value_built("oracle.gap_rule", "model")),
+        ("give-away words", bool(variant.giveaway_words), "give-away words: " + join_and(variant.giveaway_words),
+         built["giveaway_words"]),
         ("repeated scoring", (variant.final_evaluation.seeds or 1) > 1,
-         f"each score is the mean of {format_number(variant.final_evaluation.seeds or 1)} scorings"),
+         f"each score is the mean of {format_number(variant.final_evaluation.seeds or 1)} scorings",
+         built["final_evaluation.seeds"]),
         ("undetermined answers", any(f.declaration.get("abstain") for f in fields),
-         "a part may be answered \"undetermined\""),
-        ("a program as the answer", any(f.type == "program" for f in fields), "the answer is a program"),
+         "a part may be answered \"undetermined\"", FIELD_BASE["abstain"].available),
+        ("a program as the answer", any(f.type == "program" for f in fields), "the answer is a program",
+         "program" not in FIELD_TYPES_NOT_BUILT),
     ]
     return rows
 
@@ -552,8 +567,8 @@ def review_sheet(spec: Specification | None, sandbox, variant=None, facts: Revie
         used, unused = list(facts.settings_not_at_default), []
     else:
         rows = _settings(v, sandbox)
-        used = [words for _, on, words in rows if on]
-        unused = [noun for noun, on, _ in rows if not on]
+        used = [words for _, on, words, _ in rows if on]
+        unused = [noun for noun, on, _, built in rows if not on and built]
     closing.append("Options you changed from BroadBox's standard settings (your answers above are not counted "
                    "here): " + ("; ".join(used) if used else "none") + ".")
     if unused:

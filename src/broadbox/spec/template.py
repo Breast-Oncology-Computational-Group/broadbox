@@ -132,9 +132,11 @@ LINES: tuple[LineSpec, ...] = (
     LineSpec("A14", "What a well-read agent could guess with no experiments", WRITTEN, 2,
              ('a sentence, or "I don\'t know"',),
              aliases=("What a well read agent could guess with no experiments",)),
+    # The specimen and the assay are the Science Sandboxes preprint's words for the two parts of an experiment.
     LineSpec("A5", "One experiment", WRITTEN, 3,
-             ("what the agent sends in or changes, which settings it chooses, what makes a request valid, and what "
-              "comes back",)),
+             ("the specimen (what the agent chooses to test, such as a compound at a dose or a change to the system), "
+              "which settings it chooses, what makes a request valid, and the assay (the measurement that comes "
+              "back)",)),
     LineSpec("A7", "Example (invented numbers; only the form matters)", EXAMPLE, 3, ("one request", "its report"),
              aliases=("Example",)),
     LineSpec("B2", "Results before the final answer", CHOICE, 3, options=B2_OPTIONS,

@@ -135,6 +135,12 @@ def test_the_review_sheet_holds_what_check_measured(recorded):
     assert "group_mean, a short program built into BroadBox that plays the sandbox sensibly, with no AI: 0." \
         in sheet
     assert "40 compound values, 8 dose values, 3 replicates per condition, every combination measured" in sheet
+    # The options it says the sandbox does not use are only ones this version builds (no stages, prices, minimum,
+    # undetermined answers or program), in the readable report and in both JSON copies of the sheet.
+    offered = ("Options BroadBox has that your sandbox does not use: versions, judged parts, an experiment limit, "
+               "new measurements on a repeat, give-away words, repeated scoring.")
+    for copy in (sheet, result.report["variants"][0]["review_sheet"], " ".join(result.text.split())):
+        assert offered in copy
     facts = result.report["variants"][0]["facts"]
     assert facts["budget_share_of_requests"] == 0.25 and facts["reports_differ"] is True
     assert facts["table_summary"]["key_counts"] == {"compound": 40, "dose": 8}

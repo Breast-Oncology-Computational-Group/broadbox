@@ -139,17 +139,24 @@ def test_store_in_memory_is_the_default():
     assert isinstance(rt.store, WorldStore) and rt.store.folder is None
 
 
-def test_context_log_hides_rationale_and_notes_from_oracle_and_shows_them_to_evaluate(make_sandbox):
+@pytest.mark.parametrize("backend", ["inline", "worker"])
+def test_context_log_hides_rationale_and_notes_from_oracle_and_evaluate(make_sandbox, backend):
+    # The agent's reasoning is reviewed by people and never judged by code, so no creator function sees it, in
+    # experiment mode or in final mode (change 1 of 2026-11-18).
     folder = make_sandbox("""
         def oracle(request, hidden, context):
             return {"growth": 1, "keys": sorted(context.log[0])}
         def evaluate(hidden, submission, context):
-            return {"effect_error": float(len(context.log[0]))}
+            kept = ["cost", "experiment", "report", "request"]
+            return {"effect_error": 1.0 if sorted(context.log[0]) == kept else 0.0}
     """)
-    rt = open_runtime(folder)
-    world = rt.build_world()
-    item = {"experiment": 1, "request": {"nutrients": []}, "rationale": "why", "notes": {"p": 1},
-            "report": {"growth": 3}, "cost": 1}
-    assert rt.oracle(world, {"nutrients": []}, Call(log=[item])).report["keys"] == [
-        "cost", "experiment", "report", "request"]
-    assert rt.evaluate(world, {"effects": {}}, Call(mode="final", log=[item])).results["effect_error"].value == 6.0
+    with open_runtime(folder, backend=backend) as rt:
+        world = rt.build_world()
+        item = {"experiment": 1, "request": {"nutrients": []}, "rationale": "why", "notes": {"p": 1},
+                "report": {"growth": 3}, "cost": 1}
+        kept = ["cost", "experiment", "report", "request"]
+        assert rt.oracle(world, {"nutrients": []}, Call(log=[item])).report["keys"] == kept
+        assert rt.oracle(world, {"nutrients": []}, Call(mode="final", log=[item])).report["keys"] == kept
+        out = rt.evaluate(world, {"effects": {}}, Call(mode="final", log=[item]))
+        assert out.results["effect_error"].value == 1.0
+        assert item["rationale"] == "why" and item["notes"] == {"p": 1}    # the caller's log is left whole

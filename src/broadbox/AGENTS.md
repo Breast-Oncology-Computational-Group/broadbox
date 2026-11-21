@@ -79,10 +79,11 @@ repository owner; it is not copied here.
    sandbox that has experiments: plain text, 1 to 4,000 characters, saying why the agent runs this experiment
    and what it expects. A missing or empty rationale is refused free with `invalid_request` and the field
    `rationale`. The box server stores it in the experiment log with the row's stamp before `oracle` is called.
-   It appears in `status`, in `lab/experiments.jsonl` and in the reasoning record. It never reaches `oracle`, is
-   never judged by code, and is not part of a request's identity (repeat detection and noise draws ignore it).
-   Items of `context.log` carry it as `rationale`. This is separate from the creator's optional structured
-   `notes` (contract 7.13), which stays an extension.
+   It appears in `status`, in `lab/experiments.jsonl` and in the reasoning record. It never reaches creator code,
+   is never judged by code, and is not part of a request's identity (repeat detection and noise draws ignore it):
+   the runtime removes `rationale` and `notes` from every `context.log` item, in `oracle` and in `evaluate` alike
+   (`runtime/facade.py`, `_strip_log`), so the scientific reasoning stays apart from quantitative scoring. This
+   is separate from the creator's optional structured `notes` (contract 7.13), which stays an extension.
 2. **The notebook protocol is the same in every sandbox.** Three platform rules, each a free refusal with
    `notebook_required`, none of which a sandbox can turn off:
    - before the first experiment the notebook holds at least one entry (the initial working theory);

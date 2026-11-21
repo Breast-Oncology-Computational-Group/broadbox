@@ -82,7 +82,7 @@ What the box server passes with `oracle` and `evaluate`. Plain data; `to_dict()`
 | Field | Default | Meaning |
 |---|---|---|
 | `mode` | `"experiment"` | `"final"` for a call after the lock. `evaluate` is always final |
-| `log` | `[]` | The run's charged experiments: `{experiment, request, rationale, notes, report, cost}`. `oracle` gets them without `rationale` and `notes`; `evaluate` gets them whole |
+| `log` | `[]` | The run's charged experiments: `{experiment, request, rationale, notes, report, cost}`. Creator code gets them without `rationale` and `notes`, in `oracle` and in `evaluate` alike (`_strip_log`): the agent's reasoning is never judged by code |
 | `counts` | `{}` | The run's noise counts, `{key_id: earlier charged draws}` |
 | `stage` | None | The current stage's name |
 | `overlap` | None | Per secret set, ids the run also measured (final mode only) |
@@ -498,9 +498,10 @@ in the worker (every call carries its hidden state); `oracle.gap_rule: model`.
 15. **Kit strategy reads.** 5.8: "read measurements spread evenly"; the algorithm is the one above (it matches
     `maintainers/make_drug_response_table.py`'s `even_reads`).
 16. **After Arya Rao's reply**: `run_experiment(request, rationale=None)` on the strategy box (the adapter fills
-    the rationale and the two notebook entries); `context.log` items carry `rationale`, removed for `oracle`
-    together with `notes`; judged results and `oracle.kind: none` need no function and nothing here assumes an
-    oracle or a computed result.
+    the rationale and the two notebook entries); `Call.log` items carry `rationale`, which the runtime removes,
+    together with `notes`, before any creator function sees `context.log` (`oracle` and, since 2026-11-20,
+    `evaluate` too, so the reasoning is never judged by code); judged results and `oracle.kind: none` need no
+    function and nothing here assumes an oracle or a computed result.
 
 17. **A wet sandbox's result set.** 14.1: "`evaluate`, which reads the results from `hidden["result_set"]` ... At the
     hackathon BroadBox puts the sample results file there as it is". The contract names no entry or path for

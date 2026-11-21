@@ -192,7 +192,9 @@ is an experiment being measured. A call that fails between its two writes gives 
   `request` (results read by `from_report`). Seeds come from `runtime.evaluation_seeds` and the run's
   secret (the host's, or the one drawn for this run); only their count and `seed_secret` (which of the two, not
   the value) are recorded. A fault makes every computed result `evaluation_error`, with the traceback in the
-  operator log.
+  operator log. The `Call.log` passed is the run's charged experiments with their rationales; the runtime
+  removes `rationale` and `notes` before creator code reads `context.log`, so no score rests on the agent's
+  reasoning (change 1).
 - A result whose `reads` names an absent field is `missing`, whatever creator code returned.
 - Judged results are `pending`, with one packet per rubric in `judging/`.
 - A wet task with no result set: computed results with `truth: measured` are `pending` and `evaluate` is not

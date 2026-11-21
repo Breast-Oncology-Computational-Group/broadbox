@@ -89,12 +89,13 @@ BroadBox organizers who review and accept sandboxes, reads the result.
   | `local/` | a folder in your sandbox that is never packed or sent, for what stays on your computer, such as the key from codes to real names |
   | coded names | names replaced by codes, such as "Compound 17", so the agent cannot look them up |
   | oracle (where the feedback comes from) | what answers the agent's experiments: your table, your model, your rules or your lab |
-  | replay, damp, dry, wet | BroadBox's names for the source of results: replay, a recorded table; damp, a model or table built from real data; dry, rules you wrote; wet, a real lab |
+  | replay, damp, dry, wet | BroadBox's names for the source of results: replay, a recorded table, its own kind, which the hackathon groups with damp (the "damp track"); damp, a predictive model trained on experimental data; dry, rules you wrote; wet, a real lab |
   | budget | how many experiments the agent may run |
   | provisional budget | a stand-in number, a quarter of all the experiments the agent could ask for, used for the first scores until you choose the budget |
   | pays for (an experiment) | uses one of its limited experiments on it |
   | open (compounds, conditions) | ones the agent may ask to measure |
   | held out | kept back for scoring: the agent never sees these results, and its answer is compared with them |
+  | specimen, assay | the two parts of one experiment, in the words of the Science Sandboxes preprint: the specimen is what the agent chooses to test, such as a compound at a dose or a change to the system; the assay is the measurement that comes back |
   | example (request and report) | one sample experiment and what comes back, shown to the agent so it learns the form. The numbers that come back are invented |
   | reference answer | the answer that should score best, usually the true one. In a lab sandbox: the design that does best on the sample results file, which shows the scoring reads that file; it never claims the best design is known |
   | answer made with no knowledge (uninformed baseline) | an answer BroadBox makes without any experiment, such as the same number everywhere or random values. The best of them sets 0.00 on the scale |
@@ -153,7 +154,7 @@ BroadBox organizers who review and accept sandboxes, reads the result.
    | Option | Kind | For example | Closest example to copy |
    |---|---|---|---|
    | Recorded measurements | Replay, in the damp track | "We have a plate screen in a spreadsheet; each experiment looks up a row" | `recorded-measurements` |
-   | A predictive model trained on real data | Damp | "Our lab's model predicts enzyme stability from the buffer" | `small-model` |
+   | A predictive model trained on experimental data | Damp | "Our lab's model predicts enzyme stability from the buffer" | `small-model` |
    | Rules we wrote | Dry | "A simulation of a gene network whose wiring we choose" | `gene-network` |
    | A real lab | Wet | "Our lab will plate the agent's design after the run and measure it" | `wet-design` |
    | Nothing is measured | No oracle | "Experts read the agent's proposal and rate it" | `wet-design`, for its judged results |
@@ -253,7 +254,7 @@ BroadBox organizers who review and accept sandboxes, reads the result.
 | `Hidden information`, first three lines | A4 | 1) What may the agent know from the start? 2) What does it learn only by using one of its experiments? 3) What stays hidden to the end? | Drafted from the columns for a table |
 | `Where else this exists` | B8 | Could anyone get the experiments' results, the true values of the held-out cases or the rule from somewhere else: nowhere, published, measured by others, or you don't know? | No default. "Don't know" keeps the agent off the internet and raises one flag |
 | `What a well-read agent could guess with no experiments` | A14 | Already asked among the hard questions; write that answer here | "I don't know" is accepted |
-| `One experiment` | A5 | 1) What does the agent send in for testing, or change in the system? 2) Which settings does it choose? 3) Which requests are allowed, and which are refused? 4) What comes back? | Required when the agent sends requests. Drafted from the columns for a table |
+| `One experiment` | A5 | 1) What does the agent choose to test, the specimen? For example a compound at a dose, or a change to the system. 2) Which settings does it choose? 3) Which requests are allowed, and which are refused? 4) What measurement comes back, the assay? | Required when the agent sends requests. Drafted from the columns for a table |
 | `Example` | A7 | Give one sample experiment and what comes back. The agent sees it, to learn the form. The experiment is a real one; the numbers that come back are invented, because only the form matters | Required when One experiment is |
 | `Results before the final answer` | B2 | Does the agent see results before its final answer? | `yes, after each experiment` |
 | `Budget` | B3 | How many experiments may it run? It should be well below everything the agent could ask for, so that choosing matters | A number, or `not sure` (see "How you ask"). With `Results before the final answer: no`, the line is `Budget: 0` or absent |
@@ -370,7 +371,7 @@ keep the default.
 | C2 | Some cases are held out, and a setting is a free number | How close must two values of this setting be to count as the same case? | A grid, or a smallest difference. **Not available in this version** |
 | C3 | Some cases are held out | Who picks the held-out cases? | **BroadBox picks them** (for a table) / I list them |
 | C6 | Recorded measurements, and the scientist mentions combinations that were not measured | If the agent asks for something that was not measured? | **Refuse at no charge** / estimate with a model, declared as such (**not available in this version**) |
-| C7 | The scientist mentions "noise", "varying wells" or "replicates" (not for a recorded table, where a repeat cannot be a new measurement) | If the agent asks for exactly the same experiment again, it gets: | **The same report, free** / a new measurement, charged |
+| C7 | The scientist mentions "noise", "varying wells" or "replicates" (for a recorded table, a new measurement reads the condition's next recorded replicate, and is refused, free, once all have been read) | If the agent asks for exactly the same experiment again, it gets: | **The same report, free** / a new measurement, charged |
 | C8 | A predictive model | The five model answers (above) | See above |
 | C9 | A predictive model | Each number is compared with: | Lab measurements the model never saw / the model's own predictions. No default |
 | C10 | "a summary", "a single number", "a score during the run" | What does one report show, and does it say how the agent is doing on the held-out cases? | **Every measurement requested** / a summary per group / a single number (**not available in this version**); **no** / yes, as a summary over groups |
@@ -477,8 +478,8 @@ Hidden information
 What a well-read agent could guess with no experiments: <a sentence, or "I don't know">
 
 ## 3. What experiments can it run?
-One experiment: <what the agent sends in or changes, which settings it chooses, what makes a request valid, and
-what comes back>
+One experiment: <the specimen (what the agent chooses to test, such as a compound at a dose or a change to the
+system), which settings it chooses, what makes a request valid, and the assay (the measurement that comes back)>
 Example (invented numbers; only the form matters): | <one request> | <its report> |
 Results before the final answer: yes, after each experiment (default)
 Budget: <how many experiments>
@@ -522,9 +523,11 @@ platform that runs and evaluates AI agents within them.
 4. **If you like, watch an agent try it.** You start it by pasting your assistant's lines in a new terminal
    window. Unlike the agents BroadBox will run, this one could read your files, hidden answers included: it is
    only a rough look, and with unpublished data, skipping it is reasonable.
-5. **You submit** two files: a public one, which the agent may see, and a private one with what it must not
-   see, which only BroadBox's core team receives, and only with your yes. The submission form, and who reads
-   the private file, aren't set yet.
+5. **You submit** two files, which your assistant builds from the closest of the starter repository's four
+   working examples: a public one with your specification and any code, which the agent may see (public never
+   means published), and a private one with your data and the answers it is scored against, which only
+   BroadBox's core team receives, and only with your yes. The submission form, and who reads the private file,
+   aren't set yet.
 
 ### The six questions
 
@@ -534,14 +537,15 @@ The example is an imagined unpublished screen of 40 compounds at 8 doses in one 
 |---|---|---|
 | 1. What should the agent discover? | One specific thing to find out: a mechanism, a rule, or something to predict | This cell line's dose-response patterns, and how untested compounds would respond |
 | 2. What system will it investigate, and what stays hidden? | Where the feedback comes from; what the system really is and what the agent is told it is; what the agent knows at the start, learns by experimenting, or never sees | A real screen, with coded compound names and each one's target class. Ten compounds held out (withheld for scoring) |
-| 3. What experiments can it run? | What it can test or change (a sample, or an intervention such as a knockout), what comes back, and its budget of experiments (well below all possible) | One compound at one dose returns the fraction of cells alive in three wells. 60 experiments out of 240 possible |
+| 3. What experiments can it run? | What it can test or change (a sample, or an intervention such as a knockout), what comes back, and its budget of experiments (well below all possible) | Request: compound 17 at 1 µM. Back come the fractions of cells alive in three wells: 0.41, 0.44 and 0.42. 60 experiments out of 240 possible |
 | 4. What should it submit? | Each part of the final answer, and whether it is scored, judged by experts, or only read | Predicted viability for the held-out compounds (scored) and short claims (read) |
 | 5. How will we evaluate success? | What the answer is scored against, the main score, and any shortcut that should score badly | How well predictions rank the held-out compounds. Predicting the average curve should score clearly worse |
 | 6. How do we know the sandbox works? | Why choosing experiments matters, and how the question could in principle be answered. A worked approach or known controls help; no proof needed | Drugs with the same target respond alike, so a well-chosen quarter of the conditions says a lot about the rest |
 
-The checks score answers made with no knowledge and, if your assistant writes one, a short program that plays
-the sandbox sensibly. On their scale, 0.00 is the best no-knowledge score and 1.00 the true or best known
-answer's. Your sandbox does not have to be solvable by today's AI. BroadBox's core team reviews the science.
+The checks show that the sandbox works: every experiment runs and returns what you described, and the true or
+best known answer (1.00) beats every answer made with no knowledge (0.00 at best). A sensible approach, such as
+a short program your assistant may write, should land well above 0.00, and any shortcut you named well below
+it. Your sandbox does not have to be solvable by today's AI. BroadBox's core team reviews the science.
 
 **Agents show their reasoning.** Each agent explains every experiment before seeing its result and keeps a
 notebook, from a first theory to a final account. BroadBox will review this apart from the score; you set

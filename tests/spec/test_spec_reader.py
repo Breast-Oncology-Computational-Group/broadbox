@@ -1,10 +1,13 @@
 """Reading SPECIFICATION.md (contract 4.3, "How a line is read")."""
 
+import re
+
 import pytest
 
 from broadbox.spec import (
     LINES, completeness_problems, read_hidden_notes, read_specification, read_specification_text,
 )
+from broadbox.spec.template import all_prompt_segments
 from spec_testdata import FIXTURES, RECORDED, TEMPLATE, edited_spec, spec_text
 
 ALL_IDS = [line.id for line in LINES]
@@ -60,6 +63,31 @@ def test_wrapped_choice_lines_of_the_template_are_read_as_one_line():
     assert b6.value.endswith("invented, modelled on a real field | invented>")
     assert (b7.line_number, b7.end_line) == (15, 16)
     assert b7.value.endswith("nothing beyond the question>")
+
+
+def test_every_prompt_in_the_template_file_is_one_the_reader_knows():
+    # A prompt left beside an answer makes the line partly blank only when the reader knows the prompt's words
+    # (`template.all_prompt_segments`), so the file and the catalogue must say the same.
+    text = TEMPLATE.read_text(encoding="utf-8")
+    segments = {" ".join(s.lower().split()) for s in re.findall(r"<([^<>]*)>", text)}
+    assert segments and segments <= all_prompt_segments(), segments - all_prompt_segments()
+
+
+def test_the_one_experiment_prompt_names_the_specimen_and_the_assay():
+    # The Science Sandboxes preprint's words for the two parts of an experiment, each explained in plain words. The
+    # label itself is unchanged, so every specification already written still reads.
+    a5 = read_specification(TEMPLATE).line("A5")
+    assert a5.label == "One experiment" and a5.blank and (a5.line_number, a5.end_line) == (25, 26)
+    assert "the specimen (what the agent chooses to test, such as a compound at a dose or a change to the system)" \
+        in a5.value
+    assert "the assay (the measurement that comes back)" in a5.value
+    prompt = a5.value
+    answered = TEMPLATE.read_text(encoding="utf-8").replace(
+        "One experiment: <", "One experiment: one compound at one dose; back come three wells. <", 1)
+    partly = read_specification_text(answered).line("A5")
+    assert partly.value == "one compound at one dose; back come three wells. " + prompt
+    assert partly.partly_blank and not partly.blank
+    assert any(p.line == "A5" for p in completeness_problems(read_specification_text(answered)))
 
 
 def test_blank_template_fails_h1_with_one_message_per_line():

@@ -22,8 +22,8 @@ Hidden information
 What a well-read agent could guess with no experiments: <a sentence, or "I don't know">
 
 ## 3. What experiments can it run?
-One experiment: <what the agent sends in or changes, which settings it chooses, what makes a request valid, and
-what comes back>
+One experiment: <the specimen (what the agent chooses to test, such as a compound at a dose or a change to the
+system), which settings it chooses, what makes a request valid, and the assay (the measurement that comes back)>
 Example (invented numbers; only the form matters): | <one request> | <its report> |
 Results before the final answer: yes, after each experiment (default)
 Budget: <how many experiments>

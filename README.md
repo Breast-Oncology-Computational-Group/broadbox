@@ -33,10 +33,10 @@ REFERENCE.md               the formats of every file the assistant writes
 SPECIFICATION-TEMPLATE.md  the blank specification the assistant fills in with your answers
 review/                    the reviewer's instructions and questions, and the draft notebook rubric
 examples/                  four example sandboxes to copy
-  recorded-measurements/   a table of measurements; no code     the answer is a list of predicted values
-  gene-network/            rules we wrote; two sizes            experiments change it; the answer is its wiring
-  small-model/             a model trained on real data         one design, scored by the model
-  wet-design/              a real lab; no results yet           one design from a list, measured after the run
+  recorded-measurements/   a table of measurements; no code       the answer is a list of predicted values
+  gene-network/            rules we wrote; two sizes              experiments change it; the answer is its wiring
+  small-model/             a model trained on experimental data   one design, scored by the model
+  wet-design/              a real lab; no results yet             one design from a list, measured after the run
 sandboxes/                 your own sandbox goes here, copied from the closest example; its local/ folder
                            holds what never leaves your computer
 src/, tests/               BroadBox itself; never edited by a creator

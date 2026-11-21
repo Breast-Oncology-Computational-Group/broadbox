@@ -8,6 +8,8 @@ from broadbox.spec import (
 )
 from spec_testdata import NUTRIENT, RECORDED, raw_config, sandbox_of
 
+GENE_NETWORK = RECORDED.parent / "gene-network"
+
 
 def recorded_variant(raw=None):
     return sandbox_of(RECORDED, raw).variants[0]
@@ -110,7 +112,8 @@ def test_review_sheet_without_measured_facts_says_not_measured_yet():
     assert "a well-read agent could guess" in text
     assert "Web access: off." not in text
     assert "Options you changed from BroadBox's standard settings (your answers above are not counted here): none." in text
-    assert "Options BroadBox has that your sandbox does not use: stages, versions, judged parts" in text
+    assert ("Options BroadBox has that your sandbox does not use: versions, judged parts, an experiment limit, new "
+            "measurements on a repeat, give-away words, repeated scoring.") in text
     assert 'You did not answer "not sure" anywhere.' in text
     assert ("Still at BroadBox's standard setting (its line in your specification says \"(default)\", or there is "
             "no line for it): web access off; a repeated request returns the earlier result free;") in text
@@ -241,6 +244,41 @@ def test_review_sheet_is_short_lines_under_the_six_headings():
     assert "?." not in sheet.text
     assert sheet.held_out_lines == []
     assert sheet.text.endswith(sheet.statement[-1])
+
+
+# Options the configuration reader refuses as "not available in this version" (REFERENCE.md, the list after the
+# settings table): the review sheet must never offer them to a scientist.
+NOT_BUILT_OPTIONS = ("stages", "prices", "notes on experiments", "a minimum",
+                     "estimates for combinations never measured", "undetermined answers", "a program as the answer")
+NOT_USED = "Options BroadBox has that your sandbox does not use: "
+
+
+def test_options_not_used_lists_only_what_this_version_builds():
+    examples = RECORDED.parent
+    for name in ("recorded-measurements", "small-model", "gene-network", "wet-design"):
+        folder = examples / name
+        sandbox = sandbox_of(folder)
+        for variant in sandbox.task("default").variants:
+            lines = review_sheet(read_specification(folder), sandbox, variant).lines
+            offered = [ln for ln in lines if ln.startswith(NOT_USED)]
+            assert len(offered) == 1, (name, variant.name)
+            listed = offered[0][len(NOT_USED):].rstrip(".").split(", ")
+            assert not set(listed) & set(NOT_BUILT_OPTIONS), (name, variant.name, listed)
+
+
+def test_options_not_used_line_is_left_out_when_every_built_option_is_used():
+    raw = raw_config(GENE_NETWORK)       # two variants, and a repeat is a new measurement
+    raw["experiment"]["limit"] = 5
+    raw["giveaway_words"] = ["feedback loop"]
+    raw["final_evaluation"] = {**raw.get("final_evaluation", {}), "seeds": 3}
+    raw["results"].append({"name": "panel", "method": "judged", "direction": "higher",
+                           "rubric": "rubrics/panel.json", "meaning": "Whether the account is sound."})
+    sandbox = sandbox_of(GENE_NETWORK, raw)
+    sheet = review_sheet(None, sandbox, sandbox.variants[0])
+    assert not any(ln.startswith(NOT_USED) for ln in sheet.lines)
+    assert NOT_USED not in sheet.paragraph
+    assert sheet.closing[0].startswith("Options you changed from BroadBox's standard settings")
+    assert sheet.closing[1] == 'You did not answer "not sure" anywhere.'
 
 
 def test_line_1_says_which_answer_is_collected_as_the_box_server_does():

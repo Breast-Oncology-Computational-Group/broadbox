@@ -490,7 +490,7 @@ In `evaluate`:
 | `context.mode` | `"experiment"` during a run; `"final"` after the lock |
 | `context.variant` | The variant's settings (above) |
 | `context.settings` | `final_evaluation.settings`, in a final-mode call |
-| `context.log` | In `evaluate`, the run's charged experiments: `{experiment, request, rationale, report, cost}` |
+| `context.log` | In `evaluate`, the run's charged experiments: `{experiment, request, report, cost}`. It never holds the agent's rationale: the agent's reasoning is read by people and never scored by code |
 | `context.repeat_index` | With `repeats: fresh`, how many times this run already measured this exact request |
 
 The generators are numpy's: `rng.normal(0, 1)`, `rng.choice(items)`, `rng.integers(4)`, `rng.uniform(a, b)`.
@@ -760,7 +760,7 @@ one variant only.
 | A2 | `Question` | The default instruction file |
 | A3 | `The system` | Read at review only |
 | A4 | `Hidden information`, first three lines | Classes by source of each value; `never_shown` and `bought` are not available in this version |
-| A5 | `One experiment` | The request format and its rules; the examples that must be refused; the report format |
+| A5 | `One experiment`: the specimen (what the agent chooses to test) and the assay (the measurement that comes back) | The request format and its rules, from the specimen; the examples that must be refused; the report format, from the assay |
 | A7 | `Example` | `examples/request.json` and `examples/report.json` |
 | A8 | `Final submission` | `final_submission.fields`, each with its `role` and `used_for` |
 | A9 | `Evaluation` | `results`, each with its `role`; `headline`. A part judged by people: a judged result and its rubric |
@@ -774,7 +774,7 @@ one variant only.
 
 | # | Line, and where it stands | Options (default in bold) | Becomes |
 |---|---|---|---|
-| B1 | `Oracle (where the feedback comes from)`, heading 2 | `recorded measurements` (replay, in the damp track) / `a predictive model` (trained on real data; damp) / `rules we wrote` (dry) / `a real lab` (wet) / `nothing is measured` (no oracle; people judge the answer). The tag in brackets may be kept or left out. No default | `oracle.kind`: `replay`, `damp`, `dry`, `wet`, `none` |
+| B1 | `Oracle (where the feedback comes from)`, heading 2 | `recorded measurements` (replay, in the damp track) / `a predictive model` (trained on experimental data; damp) / `rules we wrote` (dry) / `a real lab` (wet) / `nothing is measured` (no oracle; people judge the answer). The tag in brackets may be kept or left out. No default | `oracle.kind`: `replay`, `damp`, `dry`, `wet`, `none` |
 | B2 | `Results before the final answer`, heading 3 | **`yes, after each experiment`** / `no` (one design, or predictions, with no report first) | `no`: `"budget": 0` |
 | B3 | `Budget`, heading 3 | A number. `not sure` gives a quarter of everything the agent could ask for, where that can be counted; otherwise it must be answered. With B2 `no`: `Budget: 0` or absent | `budget` |
 | B4 | `Held-out cases`, heading 5 | `none` / `told to the agent` (it cannot request them) / `hidden from the agent` (not available in this version), then how many and what is new. Default for recorded measurements: **`told to the agent, a quarter of the <specimens>, whole, picked by BroadBox`**; otherwise **`none`** | No `held_out` / `"mode": "listed"`; `kind` `new_entity` (whole things) or `new_condition` (settings); `cases` |

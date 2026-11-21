@@ -80,7 +80,7 @@ class Call:
 
     - `mode`: `experiment` for a call the agent caused, `final` for a call after the lock.
     - `log`: this run's charged experiments, in order: `{experiment, request, rationale, notes, report, cost}`.
-      `oracle` receives the items without `rationale` and `notes`.
+      Creator code (`oracle` and `evaluate`) receives the items without `rationale` and `notes`.
     - `counts`: the run's noise counts, `{key_id: earlier charged draws}` (the `draws` of charged reports,
       summed). Only `repeats: fresh` experiment calls read them.
     - `stage`: the current stage's name. `overlap`: per secret set, the ids the run also measured (final only).
@@ -152,11 +152,13 @@ def _sort_unordered(value, schema):
     return value
 
 
-def _strip_log(log, for_oracle: bool) -> list:
+def _strip_log(log) -> list:
+    """`context.log` as creator code sees it, in `oracle` and `evaluate` alike: never the agent's `rationale` or
+    `notes`. The agent's reasoning is reviewed by people and never judged by code (change 1 of 2026-11-18)."""
     out = []
     for item in log or ():
         if isinstance(item, dict):
-            item = {k: v for k, v in item.items() if not (for_oracle and k in ("notes", "rationale"))}
+            item = {k: v for k, v in item.items() if k not in ("notes", "rationale")}
         out.append(item)
     return out
 
@@ -620,14 +622,14 @@ class Runtime:
             out["result_set"] = call.result_set
         return out
 
-    def _context(self, world: World, call: Call, *, for_oracle: bool, request=None) -> dict:
+    def _context(self, world: World, call: Call, *, request=None) -> dict:
         settings = call.settings
         if call.mode == "final" and settings is None:
             settings = self.variant.final_evaluation.settings
         ctx = {
             "variant": self.merged_variant(), "task": self.task, "mode": call.mode,
             "settings": settings if call.mode == "final" else None,
-            "log": _strip_log(call.log, for_oracle), "stage": call.stage,
+            "log": _strip_log(call.log), "stage": call.stage,
             "overlap": call.overlap if call.mode == "final" else None,
             "repeats": self.variant.repeats, "noise_key": world.noise_key.hex(),
             "counts": dict(call.counts), "evaluation_seed": call.evaluation_seed,
@@ -649,7 +651,7 @@ class Runtime:
         try:
             hidden = wire.hidden_to_plain(self._hidden_for(world, "oracle", call.mode, call, state))
             args = {"request": wire.to_plain(request), "hidden": hidden}
-            ctx = self._context(world, call, for_oracle=True, request=request)
+            ctx = self._context(world, call, request=request)
         except wire.WireError as e:
             return Fault("bad_return", f"the call's arguments are not JSON: {e}", "oracle")
         if call.mode == "final":
@@ -691,7 +693,7 @@ class Runtime:
         hidden = self._hidden_for(world, "evaluate", "final", call)
         try:
             args = {"hidden": wire.hidden_to_plain(hidden), "submission": wire.to_plain(submission)}
-            ctx = self._context(world, call, for_oracle=False)
+            ctx = self._context(world, call)
         except wire.WireError as e:
             return Fault("bad_return", f"the call's arguments are not JSON: {e}", "evaluate")
         limit = _seconds(self.variant.final_evaluation.max_minutes, 10) * 60

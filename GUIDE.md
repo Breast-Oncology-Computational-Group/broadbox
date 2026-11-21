@@ -21,9 +21,11 @@ platform that runs and evaluates AI agents within them.
 4. **If you like, watch an agent try it.** You start it by pasting your assistant's lines in a new terminal
    window. Unlike the agents BroadBox will run, this one could read your files, hidden answers included: it is
    only a rough look, and with unpublished data, skipping it is reasonable.
-5. **You submit** two files: a public one, which the agent may see, and a private one with what it must not
-   see, which only BroadBox's core team receives, and only with your yes. The submission form, and who reads
-   the private file, aren't set yet.
+5. **You submit** two files, which your assistant builds from the closest of the starter repository's four
+   working examples: a public one with your specification and any code, which the agent may see (public never
+   means published), and a private one with your data and the answers it is scored against, which only
+   BroadBox's core team receives, and only with your yes. The submission form, and who reads the private file,
+   aren't set yet.
 
 ## The six questions
 
@@ -33,14 +35,15 @@ The example is an imagined unpublished screen of 40 compounds at 8 doses in one 
 |---|---|---|
 | 1. What should the agent discover? | One specific thing to find out: a mechanism, a rule, or something to predict | This cell line's dose-response patterns, and how untested compounds would respond |
 | 2. What system will it investigate, and what stays hidden? | Where the feedback comes from; what the system really is and what the agent is told it is; what the agent knows at the start, learns by experimenting, or never sees | A real screen, with coded compound names and each one's target class. Ten compounds held out (withheld for scoring) |
-| 3. What experiments can it run? | What it can test or change (a sample, or an intervention such as a knockout), what comes back, and its budget of experiments (well below all possible) | One compound at one dose returns the fraction of cells alive in three wells. 60 experiments out of 240 possible |
+| 3. What experiments can it run? | What it can test or change (a sample, or an intervention such as a knockout), what comes back, and its budget of experiments (well below all possible) | Request: compound 17 at 1 µM. Back come the fractions of cells alive in three wells: 0.41, 0.44 and 0.42. 60 experiments out of 240 possible |
 | 4. What should it submit? | Each part of the final answer, and whether it is scored, judged by experts, or only read | Predicted viability for the held-out compounds (scored) and short claims (read) |
 | 5. How will we evaluate success? | What the answer is scored against, the main score, and any shortcut that should score badly | How well predictions rank the held-out compounds. Predicting the average curve should score clearly worse |
 | 6. How do we know the sandbox works? | Why choosing experiments matters, and how the question could in principle be answered. A worked approach or known controls help; no proof needed | Drugs with the same target respond alike, so a well-chosen quarter of the conditions says a lot about the rest |
 
-The checks score answers made with no knowledge and, if your assistant writes one, a short program that plays
-the sandbox sensibly. On their scale, 0.00 is the best no-knowledge score and 1.00 the true or best known
-answer's. Your sandbox does not have to be solvable by today's AI. BroadBox's core team reviews the science.
+The checks show that the sandbox works: every experiment runs and returns what you described, and the true or
+best known answer (1.00) beats every answer made with no knowledge (0.00 at best). A sensible approach, such as
+a short program your assistant may write, should land well above 0.00, and any shortcut you named well below
+it. Your sandbox does not have to be solvable by today's AI. BroadBox's core team reviews the science.
 
 **Agents show their reasoning.** Each agent explains every experiment before seeing its result and keeps a
 notebook, from a first theory to a final account. BroadBox will review this apart from the score; you set

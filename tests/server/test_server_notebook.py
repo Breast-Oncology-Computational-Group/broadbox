@@ -3,6 +3,8 @@ gates, each a free refusal with `notebook_required`; a required rationale on eve
 strategy that passes all of them without writing anything.
 """
 
+import json
+
 from server_helpers import NUTRIENT_FIXED, ZEROS, assert_books_balance, is_free_refusal, nutrients
 
 from broadbox.server import StrategyBox
@@ -33,15 +35,18 @@ def test_an_experiment_without_a_rationale_is_refused_free_with_the_field_ration
     assert_books_balance(box)
 
 
-def test_the_rationale_is_stored_before_the_oracle_runs_and_never_reaches_it(nutrient_box):
+def test_the_rationale_is_stored_before_the_oracle_runs_and_never_reaches_oracle_or_evaluate(nutrient_box):
+    # `evaluate` returns 0 only when it read both charged experiments from `context.log` and neither carried a
+    # rationale or notes: the reasoning is reviewed by people, never judged by code.
     box = nutrient_box("""
         def oracle(request, hidden, context):
             assert set(request) == {"nutrients"}, request
             assert all(set(item) == {"experiment", "request", "report", "cost"} for item in context.log), context.log
             return {"growth": len(context.log)}
         def evaluate(hidden, submission, context):
-            assert [item["rationale"] for item in context.log] == ["First look.", "Second look."], context.log
-            return {"effect_error": 0.0}
+            kept = {"experiment", "request", "report", "cost"}
+            ok = len(context.log) == 2 and all(set(item) == kept for item in context.log)
+            return {"effect_error": 0.0 if ok else 1.0}
     """)
     seen = []
     real = box.rt.oracle
@@ -60,7 +65,11 @@ def test_the_rationale_is_stored_before_the_oracle_runs_and_never_reaches_it(nut
     assert '"rationale":"First look."' in lines
     box.write_notebook({"entry": "Done."})
     assert box.submit({"answer": ZEROS}).content["locked"]
-    assert box.evaluate()["results"]["effect_error"]["status"] == "scored"   # `evaluate` saw the rationales
+    result = box.evaluate()["results"]["effect_error"]
+    assert result["status"] == "scored" and result["value"] == 0.0      # `evaluate` saw no rationale
+    # The reasoning record, which people read, still carries every rationale.
+    reasoning = json.dumps(box.reasoning_record())
+    assert "First look." in reasoning and "Second look." in reasoning
 
 
 def test_a_rationale_is_not_part_of_a_requests_identity(nutrient_box):
