@@ -17,7 +17,7 @@ FIXED_FIELDS = ("report", "report_version", "check_version", "policy", "mode", "
                 "review_sheet", "variants", "readiness")
 VARIANT_FIELDS = ("variant", "stage", "digests", "worlds", "tests", "baselines", "gates", "facts", "not_tested")
 SECTIONS = ("Your sandbox as BroadBox understood it", "1. Hard failures: fix each one, or ask the core team for an exception",
-            "2. Flags: questions for the scientist, whose confirmed answers go to the core team",
+            "2. Flags: questions for the scientist, and technical points the assistant may answer itself",
             "3. The two gates and the baselines", "4. Not tested by this run",
             "Not run in this version of BroadBox")
 
@@ -85,7 +85,7 @@ def test_counts_are_per_test_and_a_test_this_version_does_not_run_is_never_a_pas
     policy = load_policy()
     assert sum(counts[k] for k in ("pass", "hard_failure", "flag", "skipped", "unchecked", "error", "not_run")) \
         == len(policy.tests) == 77
-    assert counts["not_run"] == len([t for t in policy.tests.values() if not t.built]) == 18
+    assert counts["not_run"] == len([t for t in policy.tests.values() if not t.built]) == 19      # D4 since 2026-11-21
     assert counts["hard_failure"] == counts["error"] == 0
     not_run = {t["id"] for t in result.report["not_run_in_this_version"]}
     for test_id, entry in by_id(result).items():
@@ -109,7 +109,7 @@ def test_both_gates_are_shown_on_the_recorded_example_with_no_creator_code(recor
     assert world["reference"]["kind"] == "true_answer" and world["reference"]["score"] == 1.0
     strategies = {s["name"]: s for s in world["strategies"]}
     assert strategies["group_mean"]["role"] == "reference" and strategies["group_mean"]["above_uninformed"]
-    assert strategies["group_mean"]["experiments"] == 60 and strategies["group_mean"]["scaled"] > 0.5
+    assert strategies["group_mean"]["experiments"] == 60 and strategies["group_mean"]["score"] > 0.5
     assert strategies["global_mean"]["role"] == "shortcut" and not strategies["global_mean"]["above_uninformed"]
     families = {u["family"]: u for u in world["uninformed"]}
     assert set(families) == {"random_within_bounds", "reference_permuted"}
@@ -132,7 +132,7 @@ def test_the_review_sheet_holds_what_check_measured(recorded):
     sheet = result.report["review_sheet"]
     assert "a quarter of the 240 the agent could ask for" in sheet
     assert "the 80 requests it could make for them are refused" in sheet
-    assert "group_mean, a short program built into BroadBox that plays the sandbox sensibly, with no AI: 0." \
+    assert "group_mean, a short program built into BroadBox that runs the experiments sensibly, with no AI: 0." \
         in sheet
     assert "40 compound values, 8 dose values, 3 replicates per condition, every combination measured" in sheet
     # The options it says the sandbox does not use are only ones this version builds (no stages, prices, minimum,

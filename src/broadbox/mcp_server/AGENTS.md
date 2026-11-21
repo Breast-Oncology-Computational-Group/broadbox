@@ -178,10 +178,10 @@ the run-limits block states; default this machine's CPUs, memory, free disk, "no
    why it ended, "Experiments used: 12 of 60." (credits when prices vary), refused requests by tool and code,
    each code with its meaning (`CODE_WORDS`, from `box.refused_calls()`), whether the agent handed in its answer
    (with the local time and how often it checked it first), it was collected (8.12) or there is none, each
-   result as a raw score or "no score (<status>: <reason>)" under "Results (raw scores, not scaled; ...)", where
-   `reasoning.md` and `run.json` are, and that the trial's score proves little because the agent could read the
-   scientist's files. The run record keeps the contract's labels (`self_reported`, `agent_isolated: false`);
-   only the printed words are plain.
+   result as a raw score or "no score (<status>: <reason>)" under "Results (raw scores; ...)" (no scaled score
+   since 2026-11-21), where `reasoning.md` and `run.json` are, and that the trial's score proves little because
+   the agent could read the scientist's files. The run record keeps the contract's labels (`self_reported`,
+   `agent_isolated: false`); only the printed words are plain.
 5. `--list` lists run folders with their state and agent's folder (from `run.json`). `--resume RUN_FOLDER`
    reopens an interrupted run with `reopen_run` (experiments, budget and notebook kept, stale reservations
    released; the lab folder is the one the run started with), writes `resume-message.txt` into the run folder

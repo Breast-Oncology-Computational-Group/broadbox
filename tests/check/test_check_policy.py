@@ -15,7 +15,8 @@ ALL_TESTS = (
 # The first workflow of contract 18.1, piece 1i.
 FIRST_WORKFLOW = ("A1 A2 A3 A4 A5 A6 A7 A8 A11 B1 B2 B4 B5 B6 C1 C2 C3 C4 C7 D1 D2 D5 D7 E1 E2 E3 E6 E15 F4 H1 H2 "
                   "H5").split()
-NOT_BUILT = "A9 A14 B3 B7 B9 B11 E4 E8 E9 E11 E13 E14 E19 F5 G1 G2 G5 G6".split()
+# D4 since 2026-11-21: its `reach` part was removed (raw scores are the record) and `unreached_part` is not built.
+NOT_BUILT = "A9 A14 B3 B7 B9 B11 D4 E4 E8 E9 E11 E13 E14 E19 F5 G1 G2 G5 G6".split()
 
 
 def test_the_policy_file_has_one_entry_for_every_test_of_13_7():
@@ -144,3 +145,79 @@ def test_e7_runs_its_spelling_half_as_a_hard_failure_and_says_its_numeric_half_i
     e7 = load_policy().test("E7")
     assert e7.built and e7.severity_for("spelling_variant") == "hard_failure"
     assert e7.severity_for("near_copy") == "flag" and raw["parts_not_built"] == ["near_copy"]
+
+
+# --- who answers a flag (2026-11-21) ---------------------------------------------------------------------------
+
+# The routing of 2026-11-21: these parts turn on the science; every other flag is technical.
+FOR_THE_SCIENTIST = {("C3", "best_known"), ("C4", None), ("C12", "cannot_separate"), ("D2", None),
+                     ("D4", "unreached_part"), ("D5", "shortcut"), ("D5", "model_prior"), ("D6", "true_answer"),
+                     ("D6", "best_known"), ("E10", "empty_list"), ("E16", None), ("E17", None), ("H3", "not_sure")}
+
+
+def test_every_flag_says_who_answers_it_as_the_routing_table_gives():
+    raw = json.loads(POLICY_FILE.read_text(encoding="utf-8"))["checks"]
+    policy = load_policy()
+    routed_parts = set()
+    for test_id, entry in raw.items():
+        severity = entry["severity"]
+        flags = [p for p, s in severity.items() if s == "flag"] if isinstance(severity, dict) else \
+            ([None] if severity == "flag" else [])
+        if not flags:
+            assert "answered_by" not in entry, test_id
+            continue
+        routed = entry["answered_by"]
+        parts = list(routed) if isinstance(routed, dict) else [None]
+        if isinstance(severity, dict):
+            assert set(parts) == set(flags), test_id          # every flag part, and only those, is routed
+        t = policy.test(test_id)
+        for part in parts:
+            by_kind = t.severity_by == "reference_kind"
+            who = t.answered_by_for(None if by_kind else part, reference_kind=part if by_kind else None)
+            assert who in ("scientist", "assistant"), (test_id, part)
+            wanted = "scientist" if (test_id, part) in FOR_THE_SCIENTIST else "assistant"
+            assert who == wanted, (test_id, part, who)
+            routed_parts.add((test_id, part))
+    assert FOR_THE_SCIENTIST <= routed_parts
+    # D5's shortcut findings carry no part name (so older notes still match) and go to the scientist.
+    assert policy.test("D5").answered_by_for(None) == "scientist"
+    for test_id in ("A5", "A10", "A13", "B5", "B8", "B10", "C2", "C5", "C10", "D3", "E3", "F1", "F2", "F3", "H1"):
+        assert "scientist" not in json.dumps(raw[test_id]["answered_by"]), test_id
+
+
+# What only the assistant reads: the technical parts of the report. A question for the scientist names none of it.
+TECHNICAL = ("shuffled", "permuted", "random famil", "random answer", "percentile", "floor", "tie width", "scaled",
+             "scale", "uninformed", "check world", "seed")
+
+
+def test_a_question_for_the_scientist_names_only_what_a_scientist_knows():
+    policy = load_policy()
+    for test_id, part in FOR_THE_SCIENTIST:
+        question = policy.test(test_id).question_for(None if part in ("true_answer", "best_known") else part)
+        low = question.lower()
+        assert not [w for w in TECHNICAL if w in low], (test_id, part, question)
+
+
+def test_d5_has_a_part_for_a_models_answer_without_experiments_with_its_own_question():
+    from broadbox.check.outcome import Recorder
+
+    d5 = load_policy().test("D5")
+    assert d5.severity_for("shortcut") == d5.severity_for("model_prior") == d5.severity_for(None) == "flag"
+    rec = Recorder(load_policy())
+    assert rec.question("D5", "model_prior", model_score="0.70", compare_score="0.83",
+                        compare="a short program that runs the experiments") == (
+        "A model that answered from what it already knows, with no experiments, scores 0.70, against 0.83 for a "
+        "short program that runs the experiments. Can this question be answered without experiments, and if so, "
+        "what would make the experiments matter?")
+    assert rec.question("D5") == rec.question("D5", "shortcut")      # the shortcut part's findings have no part
+    assert "gains over a guess" in rec.question("D5")
+
+
+def test_d4_is_not_run_and_no_name_or_question_mentions_a_scaled_score():
+    raw = json.loads(POLICY_FILE.read_text(encoding="utf-8"))
+    assert raw["checks"]["D4"]["built"] is False
+    for test_id, entry in raw["checks"].items():
+        assert "scaled" not in entry["name"], test_id
+        questions = entry.get("question")
+        for q in (questions.values() if isinstance(questions, dict) else [questions] if questions else []):
+            assert "scale" not in q, test_id

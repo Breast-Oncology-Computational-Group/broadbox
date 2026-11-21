@@ -81,13 +81,23 @@ class Finding:
     # count that grows with the number of check worlds), because a note is compared with them later (13.8).
     measured: dict | None = None
     question: str | None = None    # the flag's fixed question for the scientist
+    answered_by: str | None = None  # for a flag: who answers it, "scientist" or "assistant" (policy `answered_by`)
     # The creator's note from `check_notes`: on a flag its answer, on a hard failure an exception request.
     note: dict | None = None
-    note_state: str | None = None  # "answered", "changed" (measured values differ from the note's) or None
+    # "answered"; "changed" (measured values differ from the note's); "needs_scientist" (a note by the assistant
+    # on a flag the scientist answers, or on a hard failure); or None.
+    note_state: str | None = None
+
+    @property
+    def note_by(self) -> str | None:
+        """Who answered the note: "assistant" when it says `"by": "assistant"`, else the scientist confirmed it."""
+        if self.note is None:
+            return None
+        return "assistant" if self.note.get("by") == "assistant" else "scientist"
 
     def to_dict(self) -> dict:
         out = {"id": self.test, "severity": self.severity, "status": self.status}
-        for key in ("part", "world", "result", "reason", "where", "message", "fix", "question"):
+        for key in ("part", "world", "result", "reason", "where", "message", "fix", "question", "answered_by"):
             value = getattr(self, key)
             if value is not None:
                 out[key] = value
@@ -95,6 +105,7 @@ class Finding:
             out["measured"] = clean(self.measured)
         if self.note is not None:
             out["note"] = self.note.get("note")
+            out["note_by"] = self.note_by
             out["note_state"] = self.note_state
         if self.status == HARD_FAILURE:
             out["exception_request"] = self.note is not None and self.note_state == "answered"
@@ -120,6 +131,8 @@ class Recorder:
         f = Finding(test=test, status=status, severity=severity, part=part, **kw)
         if status == FLAG and f.question is None:
             f.question = self.question(test, part, reference_kind, **words)
+        if status == FLAG:
+            f.answered_by = t.answered_by_for(part, reference_kind)
         self.findings.append(f)
         return f
 

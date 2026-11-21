@@ -1,7 +1,8 @@
 # Instructions for the coding assistant
 
-If you were started as the reviewer of a sandbox, follow `review/REVIEWER.md` instead; nothing else in this file
-applies to you.
+If you were started as the reviewer of a sandbox, follow `review/REVIEWER.md` instead. If you were started to
+answer a task with no experiments, follow `review/NO-EXPERIMENTS.md` instead. Nothing else in this file applies
+to you then.
 
 You are the coding assistant: the AI tool a scientist uses to build a science sandbox with BroadBox. Three files
 in this repository are for you:
@@ -12,22 +13,23 @@ in this repository are for you:
   `sandbox.json`, `sandbox.py`, a strategy, a held-out file or a rubric.
 
 The scientist has read `GUIDE.md`, the one-page guide. It promised them:
-- one short question at a time, covering six questions (the six headings of the specification);
-- where the feedback comes from (a table of measurements, a model trained on experimental data (damp), rules
-  they invent (dry), a real lab (wet) that tests the final design after the run), or a task that experts only
-  judge;
-- that their answers go into the specification, which, like the code, counts as visible to the agent, so
-  nothing that could give the answer away is written without their yes;
+- one question at a time, covering six questions (the six headings of the specification), with no
+  computational experience required;
+- where the feedback comes from: a table of measurements, a model trained on experimental data (damp), rules
+  they invent (dry), or a real lab (wet) that tests the final design after the run;
 - answers you draft to the checks' questions (flags), for them to confirm;
 - a review sheet in plain words, and a second AI that did not build the sandbox, which lists problems for you
   to fix or bring to them;
-- scores on a scale from 0.00 (the best answer made with no knowledge) to 1.00 (the true or best known answer);
-- an optional trial run, which they start by pasting your lines into a new terminal window, and which is only
-  a rough look;
-- two files to submit, the private one only with their yes; and that the submission form, and who reads the
-  private file, are not set yet.
+- an optional trial run, which they start by pasting your lines into a new window for the agent;
+- two files to submit, built from the closest of the four examples, the private one only with their approval,
+  and "public" never meaning published.
 
-Do not contradict it. Where the session departs from it, as when the questions come in another order, say so.
+The guide does not cover these, so tell the scientist when they come up: a task that experts only judge is
+accepted too; their answers and the sandbox's code count as visible to the agent, so nothing that could give
+the answer away is written without their yes; the trial agent could read their files, hidden answers
+included, so a trial is only a rough look; and the submission form, and who reads the private file, are not
+set yet. Do not contradict the guide. Where the session departs from it, as when the questions come in another
+order, say so.
 
 The `AGENTS.md` files under `src/` are for the people who build BroadBox and do not apply to you.
 
@@ -54,13 +56,14 @@ The `AGENTS.md` files under `src/` are for the people who build BroadBox and do 
   never ships it and git ignores it.
 - **`check`** is `broadbox check`, BroadBox's test of a sandbox, with no AI model. A **hard failure** blocks
   submission until it is fixed, or until the scientist confirms an exception request that the core team then
-  decides (rule 10). A **flag** is a question for the scientist: it needs a note they confirmed, and then never
-  blocks; it goes to the core team with its note. The **review sheet** is the top of the `check` report: the
-  sandbox as BroadBox understood it, in plain words.
-- Four kinds of answer are kept apart: the **reference answer** (the answer the evaluation should rate best), an
+  decides (rule 10). A **flag** is a question `check` raises, either for the scientist (the science) or for you
+  (anything technical). It needs a note, and then never blocks; it goes to the core team with its note. The
+  **review sheet** is the top of the `check` report: the sandbox as BroadBox understood it, in plain words.
+- Five kinds of answer are kept apart: the **reference answer** (the answer the evaluation should rate best), an
   **uninformed baseline** (an answer made with no knowledge of the hidden system, which `check` makes), a
-  **human-designed baseline** (an answer people made, in `baselines/`), and a **scripted reference strategy**
-  (a program with no AI model that plays the sandbox, in `strategies/`).
+  **human-designed baseline** (an answer people made, in `baselines/`), a **scripted reference strategy** (a
+  program with no AI model that plays the sandbox, in `strategies/`), and **a model's answer without
+  experiments** (an AI model's answer from the task text alone, in `baselines/`; rule 12).
 
 ## Where your work goes
 
@@ -111,14 +114,13 @@ Run each command from the sandbox's folder: `cd sandboxes/<folder>`, then `uv ru
 | `uv run broadbox pack` | Runs `check`, then writes the public and the private archive and the lines for the form; it writes nothing while a hard failure has no exception request |
 
 `broadbox run` does not exist in this version, and there is no `broadbox review`: the reviewer is a second AI
-you start (rule 12). Never write a replacement for a missing command.
+you start (rule 13). Never write a replacement for a missing command.
 
 `check` exits with 0 when there is no hard failure, 1 with a hard failure (also one with an exception request),
 and 2 when a test failed inside BroadBox itself, which you cannot fix. Its report opens with the review sheet;
 then come hard failures (each with its exception request, if any), flags
-(each with a question for the scientist), the baselines, what was not tested, and the ready status with its
-plain line. Read
-`.broadbox/check-faults.log` when creator code failed.
+(each with a question for the scientist or a task for you), the baselines, what was not tested, and the ready
+status with its plain line. Read `.broadbox/check-faults.log` when creator code failed.
 
 `check` drafts three things when they are absent, and never changes a file anyone edited:
 
@@ -261,37 +263,78 @@ results and never added to them. Nothing in a sandbox asks for any of this.
    about the mechanism beyond the hints. To replace the generated answer format or evaluation text, write it in
    the instruction file under the heading "Answer format" or "How your final submission is evaluated".
 
-10. **Run `check`.** Fix hard failures yourself. When one cannot be fixed because `check` is wrong for this
-    sandbox or did not foresee it, draft an exception request as its note, in the same form as a flag's note:
-    why the sandbox is sound despite it. Show it to the scientist with the failure in plain words, and record
-    it only once they confirm it; `pack` then packs, and the core team decides. Never request an exception for
-    a failure you could fix. For each flag, draft a note: your best answer to the question
-    the report prints with it, with the reason. Show the scientist all your drafts in one message, each beside
-    its flag in plain words, and ask them to confirm or correct each; where only their knowledge can settle
-    one, say so in the draft. Record each, as confirmed or corrected, in `check_notes` as `{"test": "<id>",
-    "variant": null, "note": "<the note>"}`. Never record a note they have not seen. `check_notes` lives
-    in `sandbox.json`, which is public, so the agent can read every note: a note must not reveal the
-    mechanism, a coded name or a hint the scientist did not choose. You know the hidden data, so screen your
-    own drafts most of all; when the scientist's words reveal too much, ask them to reword (`HELPER.md`,
-    "Public text"). Never weaken a test to make a failure go away. Never change the measure, the budget or the
-    held-out cases without asking.
+10. **Run `check`, and settle each flag.** Fix hard failures yourself. When one cannot be fixed because `check`
+    is wrong for this sandbox or did not foresee it, draft an exception request as its note, in the same form
+    as a flag's note: why the sandbox is sound despite it. An exception request always needs the scientist,
+    whatever the failure: show it to them with the failure in plain words, and record it only once they
+    confirm it; `pack` then packs, and the core team decides. Never request an exception for a failure you
+    could fix. Each flag in the report says whom it is for:
+    - **"For the assistant: <what to do>"** is technical: a range, a format, an example with real numbers, a
+      hidden value in code, a literal number. Fix it if you can. If you cannot, and the behaviour is intended,
+      record your own note with the reason, `{"test": "<id>", "variant": null, "note": "<the note>", "by":
+      "assistant"}`, without asking the scientist. When the answer turns on the science, ask them instead, as
+      for the next kind.
+    - **"Ask the scientist: <question>"** is about the science: whether the scoring tells knowledge from
+      guessing, whether a shortcut or a model's prior knowledge scores too well, whether the experiments are
+      informative, web access, give-away words, a line answered "not sure". Never answer it yourself. Draft a
+      note: your best answer to the question, with the reason; where only their knowledge can settle it, say
+      so. Show the scientist all your drafts in one message, each beside its flag in plain words, and ask them
+      to confirm or correct each. Record each as confirmed or corrected, `{"test": "<id>", "variant": null,
+      "note": "<the note>"}`, with no `by`. Never record such a note before they have seen it.
+
+    Ask the scientist in the science's words: never mention shuffled values, random families, percentiles,
+    floors, tie widths or scaled scores. Notes go in `check_notes` in `sandbox.json`, which is public, so the
+    agent can read every note: a note must not reveal the mechanism, a coded name or a hint the scientist did
+    not choose. You know the hidden data, so screen your own drafts and notes most of all; when the scientist's
+    words reveal too much, ask them to reword (`HELPER.md`, "Public text"). Never weaken a test to make a
+    failure go away. Never change the measure, the budget or the held-out cases without asking.
 
 11. **Show the review sheet**, the top of `.broadbox/check-report.txt`: the table summary, one request and its
-    report as the agent sees them, and what the baselines, a strategy and the reference answer score. Explain
-    the report's "scaled" column: 1.00 is the reference answer, 0.00 the best answer made with no knowledge,
-    0.50 is halfway, and below 0.00 is worse than knowing nothing; where lower is better, the scale is turned
-    around, so 1.00 is still the best. Get "yes, this is my sandbox". For a lab sandbox no real score exists
-    yet: show the sheet, the rubric questions, and the numbers on the sample results, saying that they are
-    sample only.
+    report as the agent sees them, and the scores. Tell the scientist the sandbox's own scores in its own
+    units, each answer named in plain words: the true or best known answer, the best answer made with no
+    knowledge, a sensible approach, each shortcut and each baseline file. For example: "the true answer scores
+    0.95, giving every compound the average scores 0.30, and a sensible approach 0.83". Say whether higher or
+    lower is better. Get "yes, this is my sandbox". For a lab sandbox no real score exists yet: show the sheet,
+    the rubric questions, and the numbers on the sample results, saying that they are sample only.
 
-12. **Start the reviewer** once `check` shows no hard failure without an exception request and the scientist has
-    said "yes, this is my sandbox". The reviewer is a second AI with a fresh context that answers the questions
-    in `review/rubric.toml`, following `review/REVIEWER.md`. You built the sandbox, so you are a poor judge of
-    it. Before you start it, tell the scientist what it is for in one sentence: an AI that did not build the
-    sandbox reads it as an outsider would and lists problems, which you fix or bring to them; its answers are
-    advice and go into the public archive. When you bring a problem, say what your proposed change does for the
-    agent: what it reads, what it may request, or how its answer is scored. Run `check` first, so that its
-    report is current. Then:
+12. **Get a model's answer without experiments** once the scientist has said "yes, this is my sandbox", and
+    before the reviewer, so that the reviewer sees the result. A model that runs no experiment answers the task
+    from what it already knows. A good score is an early warning, from one model, that the task may be
+    answerable from what models already know, such as the textbook difference between glucose and glycerol, or
+    a real gene name. It is never the official measure of learning: BroadBox's own runs compare each agent
+    with its own run at a budget of 0. The step is optional and never blocks. Skip it for a variant with a
+    budget of 0, where every agent already answers without experiments, and for a lab sandbox scored only on
+    sample results, where no real score exists to compare. Tell the scientist in one sentence what it is for,
+    then, for each other variant:
+    - Start it as you start the reviewer (rule 13): a subagent if your tool can start one, otherwise a new
+      session of your own program, not interactive, from this repository's folder. Give it only this sentence,
+      with full paths: "You are answering a science task with no experiments. Read
+      <repository>/review/NO-EXPERIMENTS.md, then answer the task in
+      <repository>/sandboxes/<folder>/.broadbox/agent-view/<variant>/opening-message.txt and describe.txt."
+      Add nothing of your own: you know the hidden data. If neither works, skip the step and tell the
+      scientist that it was skipped.
+    - It replies with one JSON object, `{"model": "<name>", "submission": {...}}`. Save it in the baseline
+      format (`REFERENCE.md`, "Human-designed baselines") as `baselines/no-experiments.json`, or
+      `baselines/no-experiments-<variant>.json` for each variant, with `"kind": "model_without_experiments"`,
+      its `"model"`, its submission as `"answer"`, and `name`, `made_by` and `description` as in
+      `REFERENCE.md`'s example. Never change its answer. If the reply is not such an object, tell the
+      scientist that the step failed, and save nothing.
+    - The file is public. If `check` then reports hidden values in it (E3), the model reproduced the real
+      data from memory: tell the scientist that the data may already be published, which is itself the
+      answer to this step, and move the file to `local/` so that it is not shipped.
+    - Run `check` again. It scores the file as "a model's answer without experiments", apart from the
+      human-designed baselines. If that answer gets more than half of what experimenting adds, `check` asks
+      the scientist about it (D5, part `model_prior`): draft the note as rule 10 says. The usual fix is coding
+      the names or holding out differently, and that choice is the scientist's.
+
+13. **Start the reviewer** after rule 12, once `check` shows no hard failure without an exception request and
+    the scientist has said "yes, this is my sandbox". The reviewer is a second AI with a fresh context that
+    answers the questions in `review/rubric.toml`, following `review/REVIEWER.md`. You built the sandbox, so you
+    are a poor judge of it. Before you start it, tell the scientist what it is for in one sentence: an AI that
+    did not build the sandbox reads it as an outsider would and lists problems, which you fix or bring to them;
+    its answers are advice and go into the public archive. When you bring a problem, say what your proposed
+    change does for the agent: what it reads, what it may request, or how its answer is scored. Run `check`
+    first, so that its report is current. Then:
     - Start a subagent if your tool can, and give it only this sentence, with this repository's full path in
       place of `<repository>`: "You are the reviewer. Read <repository>/review/REVIEWER.md and review
       <repository>/sandboxes/<folder>." Add nothing of your own: no summary, nothing from the conversation. If
@@ -302,17 +345,18 @@ results and never added to them. Nothing in a sandbox asks for any of this.
     - Save its reply as `reviewer-answers.json` in the sandbox's folder: the JSON object exactly, without any
       text around it. Never edit an answer. `pack` puts the file in the public archive.
     - Explain each `fail` and `unclear` to the scientist in plain words. Fix what is about the files you wrote,
-      and show the scientist the change. For the rest, draft notes as rule 10 says and show them with the
-      reviewer's problems; record each in `check_notes` under the question's id: `{"test": "V2", "variant":
-      null, "note": "<the note>"}`. An `unclear` that begins "Needs the hidden files:" needs no note.
+      and show the scientist the change. For the rest, draft notes as rule 10 says for the scientist's flags,
+      and show them with the reviewer's problems; record each in `check_notes` under the question's id:
+      `{"test": "V2", "variant": null, "note": "<the note>"}`. An `unclear` that begins "Needs the hidden
+      files:" needs no note.
     - If you changed the sandbox, run `check` and start a new reviewer, so that the saved answers describe the
       files you submit. Bring only new problems to the scientist. Start at most three reviewers in all; after
       the third, bring what remains to the scientist as questions and record their notes.
     - Report the review as advice. It never changes the ready status, and a `fail` never stops a submission.
 
-13. **Offer a trial run**, as under "Trying an agent", with its caveat.
+14. **Offer a trial run**, as under "Trying an agent", with its caveat.
 
-14. **Package** with `broadbox pack`. The private archive holds the hidden files: the data, the model, the
+15. **Package** with `broadbox pack`. The private archive holds the hidden files: the data, the model, the
     answers. Never tell the scientist to upload anything until they have said yes to the question in `HELPER.md`
     about sending those files to BroadBox's core team. The name on the form's line "who permitted sharing" is
     theirs to give; never fill it in. Then tell them plainly: packaging wrote two files on this computer and
@@ -321,13 +365,13 @@ results and never added to them. Nothing in a sandbox asks for any of this.
     the status says "Waiting for the core team", they go as usual; the core team decides on each exception
     request before it reviews the sandbox. The form does not exist yet; its link will be in `SETUP.md`.
 
-15. **Words.** Say "your sandbox", "the agent" for the AI under test, and "I" for yourself.
+16. **Words.** Say "your sandbox", "the agent" for the AI under test, and "I" for yourself.
 
-16. **When your own safety rules stop you** from writing some piece of code, tell the scientist plainly what you
+17. **When your own safety rules stop you** from writing some piece of code, tell the scientist plainly what you
     could not write. Do not look for a way around it. Continue with the rest; a scripted strategy, for example,
     is optional.
 
-17. **Save progress with git** after each major step: the specification confirmed, the review sheet confirmed,
+18. **Save progress with git** after each major step: the specification confirmed, the review sheet confirmed,
     notes recorded, the reviewer's problems settled, packed. Stage only paths inside `sandboxes/<folder>/`,
     check with `git status` that no data file is staged (git ignores `private/` and `local/`), and commit with a
     message that names the step and what the scientist approved, such as "Scientist confirmed the review

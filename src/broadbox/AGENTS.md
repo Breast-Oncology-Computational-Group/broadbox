@@ -158,4 +158,12 @@ physim.
 
 ## Deliberate differences from the contract
 
-None yet beyond the sections above. Record each one here with its reason.
+- **Raw scores, routed flags and a model's answer without experiments (2026-11-21).** Raw results are the record:
+  the scaled score of contract 10.11 is no longer shown to anyone (the review sheet, `check`'s tables and
+  messages, `serve`, `pack`), and test D4, which compared a scaled score with a target, is not run. Each flag of
+  13.7 is routed to the scientist or to the coding assistant, and a note may say `"by": "assistant"`. A model's
+  answer given with no experiments (`baselines/no-experiments.json`) is scored apart from the human-designed
+  baselines and checked by D5, part `model_prior`. The details and their reasons are in `check/AGENTS.md`, "Who
+  answers a flag, raw scores, and a model's answer without experiments".
+
+Record each further one here with its reason.

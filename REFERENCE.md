@@ -13,7 +13,7 @@ Words are those of `AGENTS.md`. The **agent** is the AI under test; **public** m
 
 | File, in the sandbox's folder | What it holds |
 |---|---|
-| `.broadbox/check-report.txt` | The last `check` report: the review sheet, hard failures (each with its exception request, if any), flags with their questions, the baselines |
+| `.broadbox/check-report.txt` | The last `check` report: the review sheet, hard failures (each with its exception request, if any), flags (each with its question for the scientist or its task for you), the baselines |
 | `.broadbox/check-report.json` | The same report as data |
 | `.broadbox/agent-view/<variant>/` | What the agent will read: `opening-message.txt` (its first message) and `describe.txt` (what the tool `describe` returns) |
 | `.broadbox/check-faults.log` | The full error of creator code that failed during `check`. Read it instead of printing values yourself |
@@ -34,11 +34,11 @@ shapes are below. A message you print can end up in your context, and you must n
 | `public.json` | You | Yes | The public description of a sandbox with one fixed hidden system and no `instances` |
 | `examples/` | You | Yes | `request.json`, `report.json`, `submission.json`, `refused/*.json`; per variant `examples/<variant>/` |
 | `strategies/*.py` | You | Yes | Scripted strategies |
-| `baselines/*.json` | You, from the scientist | Yes | Human-designed baselines |
+| `baselines/*.json` | You, from the scientist or a model's reply | Yes | Human-designed baselines, and a model's answer without experiments (`AGENTS.md`, rule 12) |
 | `rubrics/*.json` | You, from the scientist | Yes | The questions of a judged result |
 | `requirements.txt` | You | Yes | Python packages beyond `numpy` |
 | `prepare_table.py` | You | Yes | Turns the lab's file into the replay table |
-| `reviewer-answers.json` | The reviewer; you save it | Yes | The reviewer's answers (`AGENTS.md`, rule 12) |
+| `reviewer-answers.json` | The reviewer; you save it | Yes | The reviewer's answers (`AGENTS.md`, rule 13) |
 | `.broadbox/reviewer-idea.json` | The reviewer; you save it | No | The idea review's answers, before code exists |
 | `private/` | You | No | The hidden files BroadBox needs: data, `HIDDEN.md`, `reference.json`, held-out files, `variants.json`, sample results |
 | `local/` | You and the scientist | No, and never packed | What stays on the scientist's computer: the key from coded names to real names, raw lab exports with real names or notes, anything else they want kept there. Git ignores it |
@@ -136,7 +136,7 @@ A small simulator with three functions (the agent picks nutrients and reads grow
 | `results_to_agent` | `after_lock` | After the lock the agent sees each result, except a result that rests on fewer than 10 cases, which is kept back until BroadBox stops using those hidden answers for scoring, and a judged result or one waiting for a lab, which shows as pending |
 | `variants` | One variant, `default` | Versions of the task (see "Variants") |
 | `tasks` | One task | Several questions in one sandbox |
-| `check_notes` | None | The answers to flags, exception requests on hard failures, and the answers to the reviewer's questions (`V1` to `V17`), each confirmed by the scientist: `{"test", "variant", "note"}`; `check` adds `measured` to a note on a flag or a hard failure |
+| `check_notes` | None | The answers to flags, exception requests on hard failures, and the answers to the reviewer's questions (`V1` to `V17`): `{"test", "variant", "note"}`. A note without `by` was confirmed by the scientist; a note you wrote yourself on a flag for the assistant, which the scientist never saw, adds `"by": "assistant"`. `check` adds `measured` to a note on a flag or a hard failure |
 | `release.public_review` | `false` | `true`: may be considered for the public site |
 
 Not available in this version (a hard failure if written): `budget_advisory`, `experiment.price`,
@@ -206,7 +206,7 @@ A request uses `minimum` and `maximum`. A final-submission field uses `min` and 
   entry by its path, such as `{{held_out.held_out_compounds.cases.pick}}` or `{{settings.genes}}`. BroadBox
   fills them in the instruction file, in every `description` and `used_for`, in each result's `meaning`, and in
   a rubric shown to the agent. An unknown variable is a hard failure. A literal number equal to a value you
-  configured is flagged (F2); if it only happens to be equal, the scientist says so in the flag's note.
+  configured is flagged for you (F2); if it only happens to be equal, say so in your own note.
 
 ## Final-submission fields
 
@@ -218,8 +218,9 @@ Each field has a `type` and a `description`. Every field may also have:
   truth". Write it whenever the use is anything else;
 - `required`: `true` by default.
 
-Give every number its `min` and `max`. `check` draws answers made with no knowledge of the system between
-them, and the agent is told them.
+Give every number its `min` and `max`: the lowest and highest sensible value from the scientist's answer to the
+Final submission question (`HELPER.md`, A8). `check` draws answers made with no knowledge of the system between
+them, and the agent is told them, so never take them from the data's own lowest and highest values.
 
 ```json fields
 {
@@ -302,7 +303,7 @@ Each result has a `name` (letters, digits, underscores), a `meaning` (one senten
 | `truth` | `measured`, `model_generated`, `invented` or `none`. Required for a predictive model |
 | `reads` | The fields the result reads; a result is `missing` when one of them is unanswered |
 | `over` | The held-out set it is computed over, when there are several. The replay kit scores one `values` field, so with an answer table per set you write `evaluate` (see "Two answer tables") |
-| `ties_within` | The smallest difference that counts as a difference |
+| `ties_within` | The smallest difference in this result the scientist would call real (`HELPER.md`, A9). Write it when scoring is exact. Without it, `check` counts any difference as real, and only an exact tie as unable to tell knowledge from guessing |
 | `from_report` | When the oracle's report on the final design is the evaluation: the field of that report |
 | `measure`, `per`, `within`, `column`, `k` | Only with the replay kit (below) |
 
@@ -310,7 +311,7 @@ Each result has a `name` (letters, digits, underscores), a `meaning` (one senten
 [
   {"name": "mechanism_correct", "direction": "higher",
    "meaning": "One if the stated mechanism is the true one, otherwise zero."},
-  {"name": "constants_error", "direction": "lower",
+  {"name": "constants_error", "direction": "lower", "ties_within": 0.05,
    "meaning": "The average error of the stated constants, on a log scale."}
 ]
 ```
@@ -723,8 +724,8 @@ Otherwise you write it in `private/reference.json` (or `private/<variant>/refere
 
 Its kind is set in `final_evaluation.reference`: `true_answer` (the default: the truth itself), `best_known`
 (the best answer anyone has found; `chosen` says in one sentence how it was found) or `sample` (a lab
-sandbox). The creator supplies a `best_known` answer; `check` does not compute it. `check` scores it, and
-everything else is scaled against it.
+sandbox). The creator supplies a `best_known` answer; `check` does not compute it. `check` scores it and shows
+its score beside every other answer's, in the result's own units.
 
 ## Human-designed baselines
 
@@ -740,6 +741,20 @@ informative. It never changes a test's outcome.
 
 `answer` is a whole final submission; the snippet shortens it. Add `"variant": "<name>"` when the answer is for
 one variant only.
+
+**A model's answer without experiments** (`AGENTS.md`, rule 12) has the same format, plus `"kind":
+"model_without_experiments"` and `"model"`, the name in the model's reply. `answer` is the reply's `submission`,
+unchanged. Save it as `baselines/no-experiments.json`, or `baselines/no-experiments-<variant>.json` with
+`"variant"` for each variant. `check` scores it as "a model's answer without experiments", apart from the
+human-designed baselines. When it gets more than half of what experimenting adds, `check` asks the scientist
+about it (D5, part `model_prior`).
+
+```json
+{"name": "no experiments", "made_by": "a subagent of the coding assistant",
+ "description": "A model's answer from the task text alone, with no experiment.",
+ "kind": "model_without_experiments", "model": "<the name in its reply>",
+ "answer": {"predictions": {"Compound 03": {"0.01": 0.95, "0.03": 0.93}}, "claims": "Typical curves by class."}}
+```
 
 ## A lab (wet)
 
@@ -762,8 +777,8 @@ one variant only.
 | A4 | `Hidden information`, first three lines | Classes by source of each value; `never_shown` and `bought` are not available in this version |
 | A5 | `One experiment`: the specimen (what the agent chooses to test) and the assay (the measurement that comes back) | The request format and its rules, from the specimen; the examples that must be refused; the report format, from the assay |
 | A7 | `Example` | `examples/request.json` and `examples/report.json` |
-| A8 | `Final submission` | `final_submission.fields`, each with its `role` and `used_for` |
-| A9 | `Evaluation` | `results`, each with its `role`; `headline`. A part judged by people: a judged result and its rubric |
+| A8 | `Final submission` | `final_submission.fields`, each with its `role` and `used_for`; each number's lowest and highest sensible value as its `min` and `max` |
+| A9 | `Evaluation` | `results`, each with its `role`; `headline`; the smallest real difference in an exactly scored result as its `ties_within`. A part judged by people: a judged result and its rubric |
 | A10 | `Shortcuts` | Strategies with the role `shortcut` |
 | A11 | `Why the experiments are informative` | A strategy with the role `reference`, where the route can be written down |
 | A12 | `Hints given to the agent` | `told.hints` |

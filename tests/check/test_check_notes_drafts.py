@@ -49,7 +49,7 @@ def test_a_note_answers_its_flag_and_check_writes_the_measured_values_once(sandb
     assert result.readiness["status"] == ONCE_FULL
     assert result.readiness["status"] in " ".join(result.text.split())
     assert "Questions for you (flags): 1, answered." in " ".join(result.text.split())
-    assert f"Note: \"{E10_NOTE['note']}\"" in " ".join(result.text.split())
+    assert f"Note, confirmed by the scientist: \"{E10_NOTE['note']}\"" in " ".join(result.text.split())
     # `check` wrote `measured`, and nothing else in the file changed.
     written = notes_of(folder)[0]
     assert written["measured"] == e10["measured"] == {"framing": "No physical meaning", "giveaway_words": 0}

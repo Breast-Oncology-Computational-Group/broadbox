@@ -457,8 +457,8 @@ def summary_text(served: Served, evaluation: dict | None, *, evaluation_error: s
     if evaluation_error:
         lines.append(f"The evaluation could not run: {evaluation_error}")
     elif evaluation is not None:
-        lines.append("Results (raw scores, not scaled; the score tables in the report of BroadBox's test show where "
-                     "such scores fall):")
+        lines.append("Results (raw scores; part 3 of the report of BroadBox's test shows what other answers score "
+                     "on the same results):")
         for name, result in (evaluation.get("results") or {}).items():
             status = result.get("status")
             text = f"  {name.replace('_', ' ')}: "

@@ -127,9 +127,12 @@ def what_to_do(readiness: dict, packed, *, errors: bool = False) -> str:
         if readiness.get("hard_failures_without_request", readiness.get("hard_failures")):
             steps.append("for each hard failure in part 1 of the report without an exception request, fix it, or "
                          "record the exception request the scientist confirmed")
-        if readiness.get("flags_without_note"):
+        if readiness.get("flags_without_note_for_scientist", readiness.get("flags_without_note")):
             steps.append("for each flag without a note in part 2 of the report, draft a note, show it to the "
                          "scientist, then change the sandbox or record the note they confirmed")
+        if readiness.get("flags_without_note_for_assistant"):
+            steps.append("for each technical flag marked \"For the assistant\" without a note, fix it, or record a "
+                         "note with \"by\": \"assistant\" that says why it is intended")
         if errors:
             steps.append("send `.broadbox/check-report.json` to BroadBox, because a test failed inside BroadBox "
                          "itself")

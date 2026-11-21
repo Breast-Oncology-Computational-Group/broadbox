@@ -17,7 +17,7 @@ from broadbox.spec.review import STATEMENT_HEADING
 from .context import Run
 from .notes import answered
 from .outcome import COUNTED, ERROR, FLAG, HARD_FAILURE, NOT_RUN, PASS, SKIPPED, UNCHECKED, clean, worst
-from .policy import INFO
+from .policy import ASSISTANT, INFO, SCIENTIST
 from .scoring import best
 from .semantic import few_worlds_sentence, reaches
 from .uninformed import family_label, family_meaning
@@ -27,18 +27,28 @@ REPORT_VERSION = 1
 SHEET_HEADING = ("Your sandbox as BroadBox understood it (the review sheet). If it describes your sandbox, say \"yes, "
                  "this is my sandbox\"; if not, say what is wrong.")
 PART_1 = "1. Hard failures: fix each one, or ask the core team for an exception"
-PART_2 = "2. Flags: questions for the scientist, whose confirmed answers go to the core team"
+PART_2 = "2. Flags: questions for the scientist, and technical points the assistant may answer itself"
 # "A flag never blocks" beside "Not ready for review: 1 flag without a note" confused scientists (rehearsals).
-FLAGS_LEAD = ("A flag needs an answer; a fix is never required. Once it has a note the scientist confirmed, it does "
-              "not block submission. Draft a note for each one with your best answer to its question, show all the "
-              "drafts to the scientist with each flag in plain words, and record only what they confirm or correct.")
+# Since 2026-11-21 each flag says who answers it (policy `answered_by`).
+FLAGS_LEAD = (
+    "A flag needs an answer; a fix is never required. Once it has its note, it does not block submission. Each flag "
+    "says who answers it. \"Ask the scientist\" marks a question about the science: draft a note for each one with "
+    "your best answer to its question, show all the drafts to the scientist with each flag in plain words, and "
+    "record only what they confirm or correct. \"For the assistant\" marks a technical point: fix it if you can, or "
+    "record a note with \"by\": \"assistant\" that says why it is intended. Take a technical point to the scientist "
+    "instead when its answer turns on the science; then record their confirmed answer without \"by\".")
 # Part 1's opening, printed when there is a hard failure.
 HARD_FAILURES_LEAD = (
     "A hard failure blocks submission until it is fixed or has an exception request. Fix it if you can. If `check` "
     "is wrong for this sandbox, or met a case it did not foresee, draft a note that says why, show it to the "
     "scientist, and record it only once they confirm it, in `check_notes` of `sandbox.json` as {\"test\": \"<id>\", "
     "\"variant\": null, \"note\": \"...\"}. That note is the exception request. The core team then decides on it, "
-    "before it reviews the sandbox.")
+    "before it reviews the sandbox. A note with \"by\": \"assistant\" is never an exception request.")
+NOTE_BY_SCIENTIST = "Note, confirmed by the scientist"
+NOTE_BY_ASSISTANT = "Note, answered by the assistant (the scientist has not seen it)"
+FOR_ASSISTANT = ("Fix it if you can. If it is intended, record a note that says why, with \"by\": \"assistant\".")
+NEEDS_SCIENTIST = ("A note with \"by\": \"assistant\" does not answer this question: it needs the scientist. Show "
+                   "them the question and the note, and record the answer they confirm without \"by\".")
 NOT_LOADED_LEAD = ("A hard failure blocks submission until it is fixed or has an exception request. `sandbox.json` "
                    "does not load yet, so `check` cannot read an exception request from it: fix what stops it "
                    "loading first.")
@@ -57,16 +67,24 @@ def _how_many(n: int, k: int, words: str, none: str = "") -> str:
 
 def counts_line(readiness: dict) -> str:
     """The counts under the status, in words a scientist knows (rehearsals of 2026-11-20: "defaults taken without
-    a decision" meant nothing to them). `check` and `pack` both print it."""
-    hard, flags = readiness["hard_failures"], readiness["flags"]
+    a decision" meant nothing to them). `check` and `pack` both print it. Since 2026-11-21 flags the assistant may
+    answer itself are counted apart from the questions for the scientist; a readiness without that split (an older
+    report) counts every flag as a question."""
+    hard = readiness["hard_failures"]
     requested = readiness.get("hard_failures_with_request") or 0
-    noted = flags - readiness["flags_without_note"]
-    return (f"Problems that block submission (hard failures): {hard}"
+    flags = readiness.get("flags_for_scientist", readiness["flags"])
+    noted = flags - readiness.get("flags_without_note_for_scientist", readiness["flags_without_note"])
+    line = (f"Problems that block submission (hard failures): {hard}"
             f"{_how_many(hard, requested, 'with a request for an exception')}. "
             f"Questions for you (flags): {flags}"
-            f"{_how_many(flags, noted, 'answered', 'not answered yet' if flags == 1 else 'none answered yet')}. "
-            f"Lines you answered \"not sure\", left at BroadBox's standard setting: "
-            f"{readiness['defaults_without_decision']}.")
+            f"{_how_many(flags, noted, 'answered', 'not answered yet' if flags == 1 else 'none answered yet')}. ")
+    technical = readiness.get("flags_for_assistant") or 0
+    if technical:
+        done = technical - (readiness.get("flags_without_note_for_assistant") or 0)
+        none = "not answered yet" if technical == 1 else "none answered yet"
+        line += f"Technical flags your assistant answers: {technical}{_how_many(technical, done, 'answered', none)}. "
+    return line + (f"Lines you answered \"not sure\", left at BroadBox's standard setting: "
+                   f"{readiness['defaults_without_decision']}.")
 
 
 MODE_WORDS = {("quick", "inline"): "quick mode", ("full", "docker"): "full mode",
@@ -123,6 +141,7 @@ def build_report(run: Run, sheets: dict, *, commit, dirty, unused_notes, seconds
     unanswered = sorted({f.test for f in rec.findings if f.status == FLAG and not answered(f)
                          and overall[f.test] == FLAG})
     counts["flags_without_note"] = len(unanswered)
+    counts.update(_routed_counts(rec, overall))
     # A test whose status is a hard failure has an exception request when every one of its hard failures, and
     # every flag it also raised, has a note that still holds.
     unrequested = sorted({f.test for f in rec.findings if f.status in (HARD_FAILURE, FLAG) and not answered(f)
@@ -136,8 +155,8 @@ def build_report(run: Run, sheets: dict, *, commit, dirty, unused_notes, seconds
     readiness = {"full_mode": full, "hard_failures": counts[HARD_FAILURE],
                  "hard_failures_with_request": counts["hard_failures_with_request"],
                  "hard_failures_without_request": len(unrequested), "flags": counts[FLAG],
-                 "flags_without_note": len(unanswered), "defaults_without_decision": not_sure,
-                 "errors": counts[ERROR]}
+                 "flags_without_note": len(unanswered), **_routed_counts(rec, overall),
+                 "defaults_without_decision": not_sure, "errors": counts[ERROR]}
     readiness["status"] = ready_status(hard_failures=counts[HARD_FAILURE],
                                        hard_failures_without_request=len(unrequested), flags=counts[FLAG],
                                        flags_without_note=len(unanswered), defaults_without_decision=not_sure,
@@ -152,7 +171,11 @@ def build_report(run: Run, sheets: dict, *, commit, dirty, unused_notes, seconds
                                "the sandbox causes it. Send `.broadbox/check-report.json` to BroadBox.")
     readiness["plain"] = plain_status(hard_failures=counts[HARD_FAILURE],
                                       hard_failures_without_request=len(unrequested), flags=counts[FLAG],
-                                      flags_without_note=len(unanswered), full_mode=full, errors=len(broken))
+                                      flags_without_note=len(unanswered), full_mode=full, errors=len(broken),
+                                      flags_for_assistant=readiness["flags_for_assistant"],
+                                      flags_for_scientist=readiness["flags_for_scientist"],
+                                      flags_without_note_for_assistant=readiness["flags_without_note_for_assistant"],
+                                      flags_without_note_for_scientist=readiness["flags_without_note_for_scientist"])
     variants = []
     for vr in run.variants:
         found = _variant_findings(run, vr)
@@ -197,6 +220,26 @@ def build_report(run: Run, sheets: dict, *, commit, dirty, unused_notes, seconds
     if report["tests"] is None:
         del report["tests"]
     return clean_report(report)
+
+
+def _routed_counts(rec, overall: dict) -> dict:
+    """The flags by who answers them (2026-11-21). The unit is a test, once for each person who answers part of
+    it: C12 with a flag of each kind counts once among the questions for the scientist and once among the
+    assistant's technical flags. A test counts as answered for a person when every flag finding routed to them has
+    an answering note. `flags_answered_by_assistant` counts the assistant's answered tests whose answer is a note
+    by the assistant, which the scientist never saw."""
+    groups: dict = {SCIENTIST: {}, ASSISTANT: {}}
+    for f in rec.findings:
+        if f.status == FLAG and overall.get(f.test) == FLAG:
+            groups[ASSISTANT if f.answered_by == ASSISTANT else SCIENTIST].setdefault(f.test, []).append(f)
+    out = {}
+    for who, tests in groups.items():
+        out[f"flags_for_{who}"] = len(tests)
+        out[f"flags_without_note_for_{who}"] = sum(1 for fs in tests.values() if not all(answered(f) for f in fs))
+    out["flags_answered_by_assistant"] = sum(
+        1 for fs in groups[ASSISTANT].values()
+        if all(answered(f) for f in fs) and any(f.note_by == "assistant" for f in fs))
+    return out
 
 
 def clean_report(value):
@@ -318,7 +361,12 @@ def _entry_lines(run: Run, group: list, *, flag: bool) -> list[str]:
     pad, first = 8, "    - "
     scope = _scope(run, group).strip()
     lines = []
-    if flag and f.question:
+    technical = flag and f.answered_by == ASSISTANT
+    if technical:
+        # A technical flag (policy `answered_by`): what the assistant does comes first.
+        lines.append(_wrap(f"For the assistant: {f.fix + ' ' if f.fix else ''}{FOR_ASSISTANT}", pad, first=first))
+        first = "      "
+    elif flag and f.question:
         # The plain question comes first: it is what the assistant drafts an answer to and brings to the scientist.
         lines.append(_wrap(f"Ask the scientist: \"{f.question}\"", pad, first=first))
         first = "      "
@@ -331,29 +379,47 @@ def _entry_lines(run: Run, group: list, *, flag: bool) -> list[str]:
     if f.message:
         lines.append(_wrap(f"Found: {f.message}", pad, first=first))
         first = "      "
-    if f.fix:
+    if f.fix and not technical:
         lines.append(_wrap(("What to do: " if flag else "Fix: ") + f.fix, pad, first=first))
+    if technical and f.question:
+        lines.append(_wrap(f"If the answer turns on the science, ask the scientist instead: \"{f.question}\"", pad,
+                           first="      "))
     if flag:
-        states = {x.note_state for x in group}
-        noted = [x for x in group if x.note is not None]
-        if noted and len(noted) == len(group) and states == {"answered"}:
-            lines.append(_wrap(f"Note: \"{noted[0].note.get('note')}\"", pad, first="      "))
-        elif noted and "changed" in states:
-            lines.append(_wrap(f"Note: \"{noted[0].note.get('note')}\"", pad, first="      "))
-            lines.append(_wrap("The measured values changed since this note was written, so the flag counts as "
-                               "new. Ask the question again, update the note, and delete the note's `measured` "
-                               "entry in `sandbox.json`; `check` writes it again.", pad, first="      "))
-        else:
-            missing = [x.variant for x in group if x.note is None and x.variant]
-            which = f" for {', '.join(missing)}" if noted and missing else ""
-            lines.append(_wrap(f"No note yet{which}. Write the note the scientist confirmed in `check_notes` of "
-                               f"`sandbox.json`: {{\"test\": \"{f.test}\", \"variant\": "
-                               + (f"\"{f.variant}\"" if f.variant and run.several_variants
-                                  and len({x.variant for x in group}) < len(run.variants) else "null")
-                               + ", \"note\": \"...\"}.", pad, first="      "))
+        lines += _note_lines(run, group, pad, technical)
     elif _holds_notes(run):
         lines += _request_lines(run, group, pad)
     return lines
+
+
+def _note_lines(run: Run, group: list, pad: int, technical: bool) -> list[str]:
+    """Under a flag: its note, saying who answered it, or the JSON form of the note still to write."""
+    f = group[0]
+    states = {x.note_state for x in group}
+    noted = [x for x in group if x.note is not None]
+    lines = []
+    if noted:
+        label = NOTE_BY_ASSISTANT if noted[0].note_by == "assistant" else NOTE_BY_SCIENTIST
+        lines.append(_wrap(f"{label}: \"{noted[0].note.get('note')}\"", pad, first="      "))
+    if noted and len(noted) == len(group) and states == {"answered"}:
+        return lines
+    if "needs_scientist" in states:
+        return lines + [_wrap(NEEDS_SCIENTIST, pad, first="      ")]
+    if noted and "changed" in states:
+        return lines + [_wrap("The measured values changed since this note was written, so the flag counts as new. "
+                              "Ask the question again, update the note, and delete the note's `measured` entry in "
+                              "`sandbox.json`; `check` writes it again.", pad, first="      ")]
+    missing = [x.variant for x in group if x.note is None and x.variant]
+    which = f" for {', '.join(missing)}" if noted and missing else ""
+    variant = (f"\"{f.variant}\"" if f.variant and run.several_variants
+               and len({x.variant for x in group}) < len(run.variants) else "null")
+    if technical:
+        return lines + [_wrap(f"No note yet{which}. If it is intended, write in `check_notes` of `sandbox.json`: "
+                              f"{{\"test\": \"{f.test}\", \"variant\": {variant}, \"by\": \"assistant\", \"note\": "
+                              "\"...\"}; with the scientist's confirmed answer, leave out \"by\".", pad,
+                              first="      ")]
+    return lines + [_wrap(f"No note yet{which}. Write the note the scientist confirmed in `check_notes` of "
+                          f"`sandbox.json`: {{\"test\": \"{f.test}\", \"variant\": {variant}, \"note\": \"...\"}}.",
+                          pad, first="      ")]
 
 
 def _holds_notes(run: Run) -> bool:
@@ -367,6 +433,11 @@ def _request_lines(run: Run, group: list, pad: int) -> list[str]:
     noted = [x for x in group if x.note is not None]
     if noted and len(noted) == len(group) and states == {"answered"}:
         return [_wrap(f"Exception requested: \"{noted[0].note.get('note')}\"", pad, first="      ")]
+    if "needs_scientist" in states:
+        return [_wrap(f"{NOTE_BY_ASSISTANT}: \"{noted[0].note.get('note')}\"", pad, first="      "),
+                _wrap("This is no exception request: only the scientist can ask for an exception. Show them the hard "
+                      "failure and the note, and record it without \"by\" once they confirm it.", pad,
+                      first="      ")]
     if noted and "changed" in states:
         return [_wrap(f"Exception requested: \"{noted[0].note.get('note')}\"", pad, first="      "),
                 _wrap("This hard failure changed since the request was written, so the request counts as none. "
@@ -426,11 +497,11 @@ def _gate_detail(run: Run, vr, gate: str) -> str:
             f"{m.get('uninformed_total')} random answers and every fixed answer{many})")
 
 
-def _row(label: str, score, scaled_value, remark: str = "") -> str:
+def _row(label: str, score, remark: str = "") -> str:
     head = ""
     if len(label) > 47:     # a long label gets a line of its own, so that nothing is cut
         head, label = _wrap(label, 6, first="    ") + "\n", ""
-    line = f"    {label:<48}{score:>9}{scaled_value:>9}"
+    line = f"    {label:<48}{score:>14}"
     return head + ((line + "   " + remark).rstrip() if remark else line.rstrip())
 
 
@@ -445,7 +516,12 @@ def _above(flag) -> str:
     return {True: "above uninformed", False: "not above uninformed", None: ""}[flag]
 
 
+MODEL_LABEL = "a model's answer without experiments"
+
+
 def _table(vr, name: str, b: dict, w: dict) -> list[str]:
+    """One result on one check world, as raw scores (since 2026-11-21 the scaled column is gone: raw results are
+    the record)."""
     direction = {"higher": "higher is better", "lower": "lower is better"}.get(b["direction"], "never ranked")
     role = "primary" if b["role"] == "primary" else f"{b['role'] or 'supporting'}; information only"
     sample = "; sample only" if w.get("sample_only") else ""
@@ -461,7 +537,7 @@ def _table(vr, name: str, b: dict, w: dict) -> list[str]:
     if b["role"] == "primary" and not b.get("pooled") and len(scored_families) > 1:
         top = best([u["p95"] for u in scored_families if u.get("p95") is not None], b["direction"])
         quoted = next((u["family"] for u in scored_families if u.get("p95") == top), None)
-    lines.append(f"    {'':<48}{'score':>9}{'scaled':>9}")
+    lines.append(f"    {'':<48}{'score':>14}")
     floor_marked = False
 
     def mark(score):
@@ -477,12 +553,11 @@ def _table(vr, name: str, b: dict, w: dict) -> list[str]:
         kind_words = {"true_answer": "true answer", "best_known": "best known answer",
                       "sample": "sample answer"}.get(ref["kind"], "reference")
         lines.append(_row(f"reference answer ({kind_words})", _score(ref["score"], ref.get("status")),
-                          _score(ref["scaled"]),
                           f"SD {_score(ref['sd'])} across evaluation seeds" if ref.get("sd") else ""))
     if w["ceilings"].get("replicates"):
         lo, hi = w["ceilings"]["replicates"]
         digits = 3 if _score(lo) == _score(hi) and lo != hi else 2
-        lines.append(_row("your replicates against each other", f"{lo:.{digits}f} to {hi:.{digits}f}", "",
+        lines.append(_row("your replicates against each other", f"{lo:.{digits}f} to {hi:.{digits}f}",
                           "about the best any answer can expect"))
     role_words = {"reference": "scripted reference strategy", "shortcut": "scripted shortcut strategy",
                   "uninformed": "scripted uninformed strategy"}
@@ -491,56 +566,56 @@ def _table(vr, name: str, b: dict, w: dict) -> list[str]:
             if s["role"] != kind:
                 continue
             remark = "; ".join(x for x in (_above(s["above_uninformed"]), f"{s['experiments']} experiments") if x)
-            lines.append(_row(f"{role_words[kind]}  {s['name']}", _score(s["score"], s.get("status")),
-                              _score(s["scaled"]), remark))
-    for h in w["human_designed"]:
-        if h["problem"]:
-            lines.append(_row(f"human-designed baseline  {h['name']}", "n/a", "n/a", "not scored; see below"))
-            continue
-        lines.append(_row(f"human-designed baseline  {h['name']}", _score(h["score"], h.get("status")),
-                          _score(h["scaled"]), _above(h["above_uninformed"])))
+            lines.append(_row(f"{role_words[kind]}  {s['name']}", _score(s["score"], s.get("status")), remark))
+    for key, label in (("human_designed", "human-designed baseline"), ("model_without_experiments", MODEL_LABEL)):
+        for h in w.get(key) or ():
+            if h["problem"]:
+                lines.append(_row(f"{label}  {h['name']}", "n/a", "not scored; see below"))
+                continue
+            lines.append(_row(f"{label}  {h['name']}", _score(h["score"], h.get("status")),
+                              _above(h["above_uninformed"])))
     for u in w["uninformed"]:
         words = u["words"]
         if u["family"] == "reference_permuted":
             words = ("true" if kind_words == "true answer" else "reference") + " values permuted"
         if not u.get("scored"):
-            lines.append(_row(f"uninformed, {words}", "n/a", "n/a", f"{u['draws']} draws, none with a value"))
+            lines.append(_row(f"uninformed, {words}", "n/a", f"{u['draws']} draws, none with a value"))
             continue
         average = f", average {_score(u['mean'])}" if u.get("mean") is not None else ""
         sheet = "; the review sheet quotes this one" if u["family"] == quoted else ""
-        lines.append(_row(f"uninformed, {words}", _score(u["median"]), _score(u["scaled_median"]),
+        lines.append(_row(f"uninformed, {words}", _score(u["median"]),
                           f"{mark(u['median'])}{u['draws']} draws, median shown{average}, SD {_score(u['sd'])}, "
                           f"95th percentile {_score(u['p95'])}, best {_score(u['best'])}{sheet}"))
     ex = w.get("example_submission")
     if ex and ex.get("drafted_by_check"):
         lines.append(_row("the example final submission (check's draft)", _score(ex["score"], ex.get("status")),
-                          _score(ex["scaled"]), "placeholder values that check wrote; not a baseline"))
+                          "placeholder values that check wrote; not a baseline"))
     elif ex:
         lines.append(_row("the example final submission (examples/)", _score(ex["score"], ex.get("status")),
-                          _score(ex["scaled"]), "the creator's example; not a baseline"))
+                          "the creator's example; not a baseline"))
     unscored: dict = {}
     for f in w["fixed"]:
         if f["score"] is None:
             unscored[f.get("status")] = unscored.get(f.get("status"), 0) + 1
             continue
         label = "uninformed, " + (f["shape"].replace("_", " ") if f["kind"] == "prior" else f["words"])
-        lines.append(_row(label, _score(f["score"]), _score(f["scaled"]), mark(f["score"]).strip("; ")))
+        lines.append(_row(label, _score(f["score"]), mark(f["score"]).strip("; ")))
     for f in w["placeholders"]:
         if f["score"] is None:
             unscored[f.get("status")] = unscored.get(f.get("status"), 0) + 1
             continue
-        lines.append(_row("placeholder, " + f["words"], _score(f["score"]), _score(f["scaled"]),
+        lines.append(_row("placeholder, " + f["words"], _score(f["score"]),
                           mark(f["score"]) + "BroadBox labels it a placeholder"))
     for status, n in unscored.items():
         why = " (the sample results hold no measurement of them)" if w.get("sample_only") else ""
         lines.append(_wrap(f"{n} fixed uninformed answer{'s' if n != 1 else ''} got the status "
                            f"`{status}` and no value{why}.", 4))
     for o in w.get("other_world_reference") or ():
-        lines.append(_row(f"another instance's reference answer ({o['from']})", _score(o["score"]), "",
-                          "control"))
-    for h in w["human_designed"]:
-        if h["problem"]:
-            lines.append(_wrap(f"`{h['file']}` was not scored: {h['problem']}.", 4))
+        lines.append(_row(f"another instance's reference answer ({o['from']})", _score(o["score"]), "control"))
+    for key in ("human_designed", "model_without_experiments"):
+        for h in w.get(key) or ():
+            if h["problem"]:
+                lines.append(_wrap(f"`{h['file']}` was not scored: {h['problem']}.", 4))
     if w.get("not_applicable"):
         lines.append(_wrap("Not offered, because a rule of `validate_submission` refuses them: "
                            + ", ".join(w["not_applicable"]) + ".", 4))
@@ -566,6 +641,12 @@ def _who(vr) -> list[str]:
                     seen.add(h["name"])
                     lines.append(_wrap(f"The human-designed baseline {h['name']} was made by {h['made_by']}: "
                                        f"{str(h['description']).rstrip('.')}.", 4))
+            for h in w.get("model_without_experiments") or ():
+                if h["name"] not in seen and not h["problem"]:
+                    seen.add(h["name"])
+                    lines.append(_wrap(f"The model's answer without experiments {h['name']} ({h['file']}) came "
+                                       f"from {h['model']}, run by {h['made_by']}, which saw only what the agent "
+                                       f"sees at the start: {str(h['description']).rstrip('.')}.", 4))
     return lines
 
 
@@ -602,7 +683,7 @@ def _pooled_lines(b: dict, full_worlds: int | None = None) -> list[str]:
     bits = []
     if p.get("reference") is not None:
         bits.append(f"reference answer {_score(p['reference'])}")
-    for s in p["strategies"]:
+    for s in p["strategies"] + list(p.get("model_without_experiments") or ()):
         bits.append(f"{s['name']} {_score(s['mean'])} ({_above(s['above_uninformed']) or 'no comparison'})")
     marks = reaches(p)
     if marks:
@@ -631,9 +712,9 @@ def _full_worlds(run: Run, vr) -> int | None:
 
 
 def how_to_read(run: Run) -> list[str]:
-    """What the columns, the floor, a scaled value below 0 and each kind of random answer mean, said once before
-    the tables (creator trials of 2026-11-20: "Floor 0.00" read as "guessing scores zero", and nobody could say
-    what a scaled -1.12 meant or which of two random rows the review sheet quoted)."""
+    """What the score column, the floor and each kind of random answer mean, said once before the tables (creator
+    trials of 2026-11-20: "Floor 0.00" read as "guessing scores zero", and nobody could say which of two random
+    rows the review sheet quoted). Since 2026-11-21 the tables hold raw scores only: raw results are the record."""
     families: dict = {}
     two = False
     for vr in run.variants:
@@ -648,12 +729,11 @@ def how_to_read(run: Run) -> list[str]:
                         families.setdefault(family_label(u["family"], u["words"], kind), meaning)
     if not families and not any(vr.baselines for vr in run.variants):
         return []
-    text = ("How to read the tables: \"score\" is the result itself. \"scaled\" puts every result on one scale: "
-            "1.00 is the reference answer's score and 0.00 is the floor, so 0.50 is halfway from knowing nothing "
-            "to the reference answer, and a scaled value below 0 means the answer did worse than the floor. The "
-            "floor is the best score among the answers made with no knowledge: each fixed answer, and the middle "
-            "score (the median) of each kind of random answer. On a yes-or-no result most random answers score 0, "
-            "so their median is 0 although some are right; each table gives their average beside it.")
+    text = ("How to read the tables: \"score\" is the result itself, in its own units, as the sandbox's scoring "
+            "gives it. Compare the rows with each other and with the floor. The floor is the best score among the "
+            "answers made with no knowledge: each fixed answer, and the middle score (the median) of each kind of "
+            "random answer. On a yes-or-no result most random answers score 0, so their median is 0 although some "
+            "are right; each table gives their average beside it.")
     if families:
         text += " Kinds of random answer: " + "; ".join(f"\"uninformed, {label}\" is {meaning}"
                                                        for label, meaning in families.items()) + "."
@@ -683,10 +763,11 @@ def _other_worlds(vr, name: str, b: dict) -> list[str]:
         bits = [f"floor {_score(w['floor'])}"]
         if w.get("reference") and w["reference"]["score"] is not None:
             bits.append(f"reference answer {_score(w['reference']['score'])}")
-        for s in w["strategies"]:
+        for s in w["strategies"] + list(w.get("model_without_experiments") or ()):
+            if s.get("problem"):
+                continue
             above = _above(s["above_uninformed"])
-            bits.append(f"{s['name']} {_score(s['score'])} (scaled {_score(s['scaled'])}"
-                        + (f", {above})" if above else ")"))
+            bits.append(f"{s['name']} {_score(s['score'])}" + (f" ({above})" if above else ""))
         p95 = [u.get("p95") for u in w["uninformed"] if u.get("p95") is not None]
         if p95:
             bits.append("95th percentile of random answers " + " and ".join(_score(p) for p in p95))
@@ -776,10 +857,16 @@ def render_text(run: Run, report: dict, sheets: dict) -> str:
 
     # Part 3.
     out += ["", "3. The two gates and the baselines"]
-    out.append(_wrap("Four kinds of row: the reference answer (the answer the evaluation should rate best), "
-                     "uninformed baselines (answers made with no knowledge of the hidden system), human-designed "
-                     "baselines (final submissions made by people), and scripted strategies (programs with no AI "
-                     "model that play the sandbox through the agent's tools).", 2))
+    model = any(w.get("model_without_experiments") for vr in run.variants for b in vr.baselines.values()
+                for w in b["worlds"][:1])
+    # A model's answer without experiments is a fifth kind, kept apart from the human-designed baselines.
+    out.append(_wrap(f"{'Five' if model else 'Four'} kinds of row: the reference answer (the answer the evaluation "
+                     "should rate best), uninformed baselines (answers made with no knowledge of the hidden system), "
+                     "human-designed baselines (final submissions made by people), "
+                     + ("a model's answer without experiments (an answer an AI model gave from what the agent sees at "
+                        "the start alone, in `baselines/`), " if model else "")
+                     + "and scripted strategies (programs with no AI model that play the sandbox through the agent's "
+                     "tools).", 2))
     out += how_to_read(run)
     info_ids = [t for t, e in policy.tests.items() if e.built]
     for vr in run.variants:

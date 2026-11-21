@@ -1,11 +1,14 @@
 """Notes on flags (contract 13.8) and exception requests on hard failures: `check_notes` in `sandbox.json`.
 
-A note is `{test, variant, note, measured}`. The coding assistant writes the first three, as the scientist
-confirmed them; `variant` is `null` when the note covers every variant. `check` writes `measured` the first time
-it sees the note beside its findings. A note on a flag answers it. A note on a hard failure is an exception
-request: the scientist and their assistant hold that `check` is wrong for this sandbox, or met a case it did not
-foresee, and the core team decides. Either kind is shown as new again only when what it was written for changes.
-A note never changes a severity or a status.
+A note is `{test, variant, note, measured}`, with an optional `"by": "assistant"`. The coding assistant writes
+the first three, as the scientist confirmed them; `variant` is `null` when the note covers every variant. With
+`"by": "assistant"` the assistant answered a technical flag itself and the scientist never saw the note (an
+addition of 2026-11-21). `check` writes `measured` the first time it sees the note beside its findings. A note on
+a flag answers it, except that a note by the assistant answers only a flag the policy routes to the assistant
+(`answered_by`). A note on a hard failure is an exception request: the scientist and their assistant hold that
+`check` is wrong for this sandbox, or met a case it did not foresee, and the core team decides; a note by the
+assistant is never one. Either kind is shown as new again only when what it was written for changes. A note
+never changes a severity or a status.
 """
 
 from __future__ import annotations
@@ -15,6 +18,7 @@ import re
 from .context import Run
 from .jsonedit import insert_member
 from .outcome import FLAG, HARD_FAILURE, clean
+from .policy import ASSISTANT
 
 # Two numbers this close, relative to their size, are the same measured value. Scores of random uninformed
 # answers move a little with the number of draws that fit the time allowance; a note is asked for again only
@@ -70,6 +74,38 @@ def _now(found: list):
     return {k: v[0] if len(v) == 1 else v for k, v in by_key.items()}
 
 
+def by_assistant(note) -> bool:
+    return isinstance(note, dict) and note.get("by") == ASSISTANT
+
+
+def _assistant_may_answer(f) -> bool:
+    """A note by the assistant answers a flag the policy routes to the assistant, and nothing else: a question
+    for the scientist needs their confirmed answer, and an exception request always does."""
+    return f.status == FLAG and f.answered_by == ASSISTANT
+
+
+def _pick(notes: list, f) -> int | None:
+    """The note that stands beside one finding: one for its own variant before one for every variant (`null`),
+    then the first in the file. A finding the scientist must answer prefers a note the scientist confirmed over a
+    note by the assistant; one the assistant may answer prefers the assistant's own. So a test whose parts go to
+    different people can carry one note of each kind."""
+    assistant_ok = _assistant_may_answer(f)
+    candidates = []
+    for i, note in enumerate(notes):
+        if not isinstance(note, dict) or note.get("test") != f.test:
+            continue
+        if note.get("variant") == f.variant and f.variant is not None:
+            exact = 0
+        elif note.get("variant") is None:
+            exact = 1
+        else:
+            continue
+        mine = 0 if by_assistant(note) == assistant_ok else 1
+        # Only a confirmed note answers the scientist's finding, so it wins over a closer note by the assistant.
+        candidates.append(((exact, mine, i) if assistant_ok else (mine, exact, i), i))
+    return min(candidates)[1] if candidates else None
+
+
 def attach(run: Run, write: bool = True) -> list[str]:
     """Attach each note to its flags and hard failures, decide whether it still answers them, and write
     `measured` into `sandbox.json` for a note that has none. Returns sentences about notes that match nothing."""
@@ -78,15 +114,7 @@ def attach(run: Run, write: bool = True) -> list[str]:
     noted = [f for f in run.rec.findings if f.status in NOTED]
     by_note: dict[int, list] = {}
     for f in noted:
-        best = None
-        for i, note in enumerate(notes):
-            if not isinstance(note, dict) or note.get("test") != f.test:
-                continue
-            if note.get("variant") == f.variant and f.variant is not None:
-                best = i
-                break
-            if note.get("variant") is None and best is None:
-                best = i
+        best = _pick(notes, f)
         if best is not None:
             by_note.setdefault(best, []).append(f)
     to_write = []
@@ -102,6 +130,8 @@ def attach(run: Run, write: bool = True) -> list[str]:
             state = "answered" if _same(clean(_plain(note["measured"])), now) else "changed"
         for f in found:
             f.note, f.note_state = note, state
+            if by_assistant(note) and not _assistant_may_answer(f):
+                f.note_state = "needs_scientist"
     if write and to_write:
         path = run.folder / "sandbox.json"
         try:
@@ -126,6 +156,12 @@ def attach(run: Run, write: bool = True) -> list[str]:
         if test[:1] == "V" and test[1:].isdigit():
             continue   # a note on a reviewer's question (review/rubric.toml); the reviewer reads it
         variant = f", variant {note['variant']}" if note.get("variant") else ""
+        if any(f.test == test and note.get("variant") in (None, f.variant) for f in noted):
+            # A test whose parts go to different people may carry two notes; the one that answers each finding
+            # stands beside it (`_pick`).
+            unused.append(f"The note on {test}{variant} is not used: another note on the same test stands beside "
+                          "its findings.")
+            continue
         unused.append(f"The note on {test}{variant} matches no flag or hard failure of this run.")
     return unused
 

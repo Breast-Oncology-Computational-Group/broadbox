@@ -20,9 +20,9 @@ Implements contract v3 section 4 (with 3.4, 3.5, 13.7 H1/H3, 13.8, 15.7) and the
 | `framing_label(origin, context)`, `summary_label(...)`, `variant_framing_label(variant)` | 3.4 |
 | `one_round_kind(variant)`, `one_round_label(variant)`, `one_round_short(variant)`, `DESIGN_LABEL`, `PREDICTION_LABEL`, `JUDGED_LABEL`, `judged_only(variant)` | 3.5, 10.1, 10.12; `oracle.kind: none` |
 | `review_sheet(spec, sandbox, variant=None, facts=None, *, rubrics=None) -> ReviewSheet` | 4.9: `.paragraph`, `.held_out_lines`, `.statement`, `.text` |
-| `ReviewFacts`, `MainResultScores`, `TableSummary` | What `check` measures (`held_out_counts`, `held_results` and the rest). Every field optional; an absent fact prints "not measured yet" |
+| `ReviewFacts`, `MainResultScores`, `TableSummary` | What `check` measures (`held_out_counts`, `held_results` and the rest). Every field optional; an absent fact prints "not measured yet". `MainResultScores` holds raw scores only: `shortcuts`, `human_baselines` and `model_answers` are lists, `beats_guessing` the short program's verdict (item 26) |
 | `ready_status(*, hard_failures, flags, flags_without_note=0, defaults_without_decision=0, full_mode=True, reviewer_fails=None, reviewer_fails_without_note=0, reviewer_unanswered=0, hard_failures_without_request=None) -> str` | 15.7; `ready.ONCE_FULL`, `ready.NOT_READY` and `ready.WAITING` (the prefixes `pack` tests); item 23 |
-| `plain_status(*, hard_failures, flags, flags_without_note=0, full_mode=True, reviewer_fails=None, reviewer_fails_without_note=0, reviewer_unanswered=0, hard_failures_without_request=None, errors=0) -> str` | The "In plain words" line under every status; `errors` counts tests that failed inside BroadBox; item 24 |
+| `plain_status(*, hard_failures, flags, flags_without_note=0, full_mode=True, reviewer_fails=None, reviewer_fails_without_note=0, reviewer_unanswered=0, hard_failures_without_request=None, errors=0, flags_for_scientist=None, flags_for_assistant=0, flags_without_note_for_scientist=None, flags_without_note_for_assistant=0) -> str` | The "In plain words" line under every status; `errors` counts tests that failed inside BroadBox; items 24 and 26 |
 | `format_number(x)`, `join_and(items)` | Exact numbers in plain decimal form; "a, b and c". `broadbox.text` uses them |
 | `LINES`, `BY_ID`, `LineSpec` | The 23-line catalogue (`template.py`): ids, labels, aliases, prompts, options with their values |
 
@@ -83,8 +83,9 @@ Line ids: `A1.name`, `A1.authors`, `B5`, `A2`, `A12`, `A3`, `B1`, `B6`, `B7`, `A
     standard review reads the notebook and the experiment log together (change 4), and describes a judged
     result from its rubric (judges, count, questions, whether the agent sees the criteria; change 6).
 11. **Review sheet terms.** The scores keep the four kinds of answer apart (since 2026-11-20 in plain names,
-    item 24): uninformed baseline, scripted
-    reference strategy, human-designed baseline, reference answer; with no scripted reference strategy it says
+    item 24): uninformed baseline, scripted reference strategy, human-designed baseline, reference answer; since
+    2026-11-21 a shortcut and a model's answer without experiments each have their own line, never mixed with
+    those four (item 26); with no scripted reference strategy it says
     one "is encouraged, never required" (change 7). Result names are shown with spaces for underscores. The
     "Not used" list is BroadBox's set of section 4.6 settings at their default, limited to those this version
     builds; the two worked examples (4.9 and 13.8) list different subsets. Whether an option is built comes
@@ -154,7 +155,7 @@ Line ids: `A1.name`, `A1.authors`, `B5`, `A2`, `A12`, `A3`, `B1`, `B6`, `B7`, `A
       longer a line of group 2.
     - The first use of "held out", "uninformed baseline", "scripted reference strategy", "human-designed
       baseline" and "reference answer" carries its meaning in the same line. Since 2026-11-20 the measured scores
-      use plain names for the four kinds of answer and say how to read the scale first (item 24); the line for
+      use plain names for the four kinds of answer (item 24), as raw lines since item 26; the line for
       scores not measured yet keeps the four terms with their meanings.
 20. **Confirmation trials of 2026-11-19.**
     - The budget line mentions the "not sure" rule only when the Budget line itself says `not sure`.
@@ -239,15 +240,9 @@ Line ids: `A1.name`, `A1.authors`, `B5`, `A2`, `A12`, `A3`, `B1`, `B6`, `B7`, `A
       found blocks submission, and every question has a confirmed answer (or none was raised). Without Docker
       both add that BroadBox repeats the checks after submission, which needs nothing from the scientist. The
       status itself names no command (`ONCE_FULL`).
-    - **The scores** are a block: "Scores on the main result, <name>[, where lower is better]: <reference> is the
-      reference answer and <floor> the best answer made with no knowledge; <halfway> is halfway, and below (or
-      above) <floor> is worse than knowing nothing." Then one sub-line each: the reference answer, the scripted
-      reference strategy as "a short program built into BroadBox (or written for this sandbox) that plays the
-      sandbox sensibly, with no AI", a human-designed baseline, the best answer made with no knowledge, and
-      random answers (on a yes-or-no result, "right 0.25 of the time on average"). The numbers are the results'
-      own scores, so the scale names them rather than fixing 1.00 and 0.00; the report's "scaled" column is
-      where 1.00 and 0.00 are fixed. It replaces one sentence of about 70 words that defined three terms in
-      brackets, with "How to read these numbers" last.
+    - **The scores** were a block that opened with a scale ("1.00 is the reference answer and 0.00 the best
+      answer made with no knowledge; 0.50 is halfway"). Item 26 replaced it with raw lines on 2026-11-21. It had
+      replaced one sentence of about 70 words that defined three terms in brackets.
     - **Where the feedback comes from** says what each kind does (`review.KIND_ON_SHEET`): "recorded
       measurements; each experiment looks up your table (BroadBox's kind: replay)". The template's prompt keeps
       `template.KIND_TAGS`.
@@ -270,3 +265,24 @@ Line ids: `A1.name`, `A1.authors`, `B5`, `A2`, `A12`, `A3`, `B1`, `B6`, `B7`, `A
     prompt left beside an answer is found by its words (`template.all_prompt_segments`), so the prompt in
     `SPECIFICATION-TEMPLATE.md` and in `template.py` must be the same; `tests/spec/test_spec_reader.py` checks
     every prompt of the file against the catalogue.
+26. **Raw scores, and who answers a flag (2026-11-21).** Raw results are the record; the scaled score is gone from
+    everything people read (`check/AGENTS.md`, "Who answers a flag, raw scores, and a model's answer without
+    experiments").
+    - **The score block** (`review._scores_lines`) is raw lines only. The head is "Scores on the main result,
+      <name>, where higher (or lower) is better:", then one sub-line each: "The true answer" ("The best answer
+      known so far", "The sample answer"); the best scripted reference strategy as "<name>, a short program built
+      into BroadBox (or written for this sandbox) that runs the experiments sensibly, with no AI"; each shortcut
+      as "<name>, a shortcut (a way to score well without learning the system)"; each human-designed baseline as
+      "<name>, an answer a person designed"; each model's answer without experiments as "<name>, a model's answer
+      without experiments (from <model>)"; the best answer made with no knowledge, named in plain words ("every
+      case given the average of the true values", `check/uninformed.py`); random answers as before; and last
+      "So <program> beats guessing on this result." (or "does not beat"), from the program's "above uninformed"
+      verdict on the numbers shown (the first check world, or the averages of a coarse result). A variant with
+      a budget of 0 has no experiments and no gate 1: its program "plays the sandbox sensibly" and gets no
+      verdict. The sheet no longer says "0.50 is halfway" or "1.00 is the reference answer".
+    - **`plain_status`** takes the flags by who answers them. Not ready: "1 question from the checks still needs
+      an answer you confirm. ..." counts only questions for the scientist, and "1 technical point from the
+      checks is still open for your assistant, who fixes it or notes why it is intended." counts the
+      assistant's. Ready: after the usual sentence, "The technical point the checks raised for your assistant
+      has its answer." when there is one. Without the split every flag is a question for the scientist, as
+      before. `ready_status` is unchanged (15.7's wording).

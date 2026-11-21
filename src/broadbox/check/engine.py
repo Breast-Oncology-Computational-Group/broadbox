@@ -212,8 +212,8 @@ def check_variant(run: Run, vr: VariantRun, human: list) -> None:
     _guard(run, vr, ("B4", "C7", "E12", "G3"), functional.pipeline, run, vr)
     _guard(run, vr, (), semantic.first_answer, run, vr)
     _guard(run, vr, ("D1",), functional.strategies, run, vr)
-    _guard(run, vr, ("C1", "C2", "C3", "C4", "C5", "C8", "C9", "C10", "C11", "C12", "D2", "D3", "D4", "D5", "D6",
-                     "D7"), semantic.run_semantic, run, vr, human)
+    _guard(run, vr, ("C1", "C2", "C3", "C4", "C5", "C8", "C9", "C10", "C11", "C12", "D2", "D3", "D5", "D6", "D7"),
+           semantic.run_semantic, run, vr, human)
     _guard(run, vr, ("E5", "E6"), functional.held_out, run, vr)
     _guard(run, vr, ("E7",), functional.spelling_variants, run, vr)
     token = leak.new_token()
@@ -343,7 +343,7 @@ def run_check(folder=".", *, mode: str = QUICK, backend: str | None = None, poli
             for vr in run.variants:
                 vr.examples = functional.Examples.read(folder, vr.name)
                 vr.facts["example_is_draft"] = drafts.is_submission_draft(run, vr)
-            human = semantic.read_human_baselines(run)
+            human = semantic.read_baselines(run)
             for vr in run.variants:
                 check_variant(run, vr, human)
             if write:

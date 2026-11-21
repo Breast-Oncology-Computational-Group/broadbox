@@ -12,6 +12,9 @@ from pathlib import Path
 POLICY_FILE = Path(__file__).with_name("check-policy.json")
 
 HARD_FAILURE, FLAG, INFO = "hard_failure", "flag", "info"
+# Who answers a flag (2026-11-21): the scientist, for a flag that turns on the science, or the coding assistant,
+# for a technical one, with a note that says `"by": "assistant"`.
+SCIENTIST, ASSISTANT = "scientist", "assistant"
 GROUPS = {"A": "Experimental calls", "B": "Input and output formats", "C": "Reference answer and evaluation",
           "D": "Baseline performance", "E": "Shortcuts and leaks", "F": "Instructions", "G": "Run rules",
           "H": "Agreement between the specification and the configuration"}
@@ -32,6 +35,7 @@ class CheckEntry:
     built: bool
     by_construction: object   # True, a list of parts, or None
     question: object          # the flag's question for the scientist, or a mapping from part to question
+    answered_by: object = None    # SCIENTIST or ASSISTANT, or a mapping like `severity`'s
 
     def question_for(self, part: str | None = None) -> str | None:
         """The question of one part of the test. A question may hold `{names}` that the test fills in."""
@@ -39,11 +43,27 @@ class CheckEntry:
             return self.question.get(part) or (next(iter(self.question.values())) if part is None else None)
         return self.question
 
+    def _key(self, part, reference_kind):
+        return part if self.severity_by == "part" else (reference_kind or "true_answer")
+
+    def answered_by_for(self, part: str | None = None, reference_kind: str | None = None) -> str:
+        """Who answers a flag of this part: the scientist, unless the policy routes it to the assistant. A part
+        the mapping does not name, such as D5's shortcut findings, which carry no part name, takes the mapping's
+        one value when all agree, else the scientist."""
+        routed = self.answered_by
+        if isinstance(routed, dict):
+            key = part if part in routed else self._key(part, reference_kind)
+            if key in routed:
+                return routed[key]
+            values = set(routed.values())
+            return values.pop() if len(values) == 1 else SCIENTIST
+        return routed or SCIENTIST
+
     def severity_for(self, part: str | None = None, reference_kind: str | None = None) -> str:
         """The severity of one part of the test, or of the test under one kind of reference answer."""
         if isinstance(self.severity, str):
             return self.severity
-        key = part if self.severity_by == "part" else (reference_kind or "true_answer")
+        key = self._key(part, reference_kind)
         if key in self.severity:
             return self.severity[key]
         order = (HARD_FAILURE, FLAG, INFO)
@@ -94,7 +114,7 @@ def load_policy(path: str | None = None) -> Policy:
         tests[test_id] = CheckEntry(
             id=test_id, name=c["name"], level=c["level"], modes=tuple(c["mode"]), severity=c["severity"],
             severity_by=c.get("severity_by"), built=bool(c.get("built", False)),
-            by_construction=c.get("by_construction"), question=c.get("question"))
+            by_construction=c.get("by_construction"), question=c.get("question"), answered_by=c.get("answered_by"))
     return Policy(version=raw["version"], profile=raw["profile"], sampling=raw["sampling"],
                   thresholds=raw["thresholds"], probes=raw["probes"], release=raw["release"],
                   creator_bounds=raw["creator_bounds"], tests=tests, raw=raw)

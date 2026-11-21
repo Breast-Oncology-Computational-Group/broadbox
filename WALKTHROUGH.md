@@ -62,7 +62,8 @@ a middle option: the agent may measure each held-out source at 3 settings, and i
 ## Scores before you commit
 
 Before anything is fixed, the assistant builds a draft and runs the checks, BroadBox's automatic tests, which
-use no AI. They score three kinds of answer side by side, on one scale.
+use no AI. They score three kinds of answer side by side. The rehearsal used an earlier report format, which put
+every score on one scale; the report now gives each answer's own score, in the units of the evaluation.
 
 **Assistant:** … The "scaled" column puts 1.00 at the true answer and 0.00 at the best an answer made with no
 knowledge gets. … the true answer: 1.00 … the class average at each setting (BroadBox's built-in sensible
@@ -71,11 +72,11 @@ approach, using 24 experiments): 0.84 … your lazy answer, one average for ever
 **Scientist:** An 0.84 for the class average is too easy. I wanted this hard but fair, and a ranking that mostly
 follows class doesn't test whether the AI learned Y7's own behaviour. …
 
-With only sugars held out, the class average falls to 0.00, the score of an answer made with no knowledge. A
-short program the assistant writes, with no AI model, plays the sandbox sensibly and scores 0.98, still 0.98 at
-the final budget of 16 experiments. She later held out a second, smaller set, from two non-fermentable
-sources. BroadBox's built-in scoring handles one set of held-out cases, so the assistant wrote scoring code for
-the two; a sandbox with one set needs none.
+With only sugars held out, the class average does no better than the best answer made with no knowledge. A
+short program the assistant writes, with no AI model, plays the sandbox sensibly and scores almost as well as
+the true answer, also at the final budget of 16 experiments. She later held out a second, smaller set, from two
+non-fermentable sources. BroadBox's built-in scoring handles one set of held-out cases, so the assistant wrote
+scoring code for the two; a sandbox with one set needs none.
 
 ## Catching a give-away
 
@@ -121,12 +122,13 @@ What BroadBox understood (the review sheet: the scientist reads it and confirms 
 
 ## Checking and packing
 
-In a sandbox built now, after that yes, a second AI that did not build the sandbox reads it over and lists
-problems, which the assistant fixes or brings to the scientist; this rehearsal came before that step existed.
-`check`, the automatic tests, ends with a status line. It counts hard failures, which block submission unless
-the scientist confirms a request for an exception, and
-flags, which are questions for the scientist and need her confirmed answer. `pack` runs the tests again and
-writes the two files to submit, each an archive (one compressed file that holds many).
+In a sandbox built now, after that yes, an AI model first answers the task with no experiments, an early warning
+if the task can be answered from what models already know. Then a second AI that did not build the sandbox reads
+it over and lists problems, which the assistant fixes or brings to the scientist. This rehearsal came before
+both steps existed. `check`, the automatic tests, ends with a status line. It counts hard failures, which block
+submission unless the scientist confirms a request for an exception, and flags, which are questions: the
+assistant settles the technical ones, and those about the science need her confirmed answer. `pack` runs the
+tests again and writes the two files to submit, each an archive (one compressed file that holds many).
 
 **Assistant:** I've packaged your sandbox. The package step reran the test and printed: "77 tests: 47 passed, 0
 hard failures, 0 flags ... Ready for review once BroadBox's full test passes on the submitted version". It wrote
@@ -142,7 +144,8 @@ yet.
 ## What you end up with
 
 The sandbox's folder, `sandboxes/yeast-growth/`, holds the files below. A sandbox built now also has `local/`,
-for what never leaves the scientist's computer, and `reviewer-answers.json`, the second AI's answers.
+for what never leaves the scientist's computer, `baselines/no-experiments.json`, a model's answer made with no
+experiments, and `reviewer-answers.json`, the second AI's answers.
 
 - `SPECIFICATION.md`: the scientist's file, her answers in plain words.
 - `instructions.md`: the task text the agent reads first, approved by the scientist.

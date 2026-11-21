@@ -160,6 +160,21 @@ class TextOrNull(Text):
         return super().check(value, path, ctx)
 
 
+class NoteBy(Text):
+    """`by` of a note in `check_notes` (an addition of 2026-11-21): `assistant` when the coding assistant answered
+    a technical flag itself and the scientist never saw the note. Without it, the scientist confirmed the note."""
+
+    expect = "`assistant`"
+
+    def check(self, value, path, ctx):
+        if value != "assistant":
+            ctx.add(UNKNOWN_VALUE, path, f"`{path}` can only be `assistant`; it is {describe(value)}. Write "
+                    "`\"by\": \"assistant\"` when the assistant answered the flag itself, and leave `by` out when "
+                    "the scientist confirmed the note.", suggestion="assistant")
+            return MISSING
+        return value
+
+
 class Bool(Spec):
     expect = "`true` or `false`"
 
@@ -969,8 +984,8 @@ CATALOGUE = Obj({
     "variants": VariantList(),
     "tasks": TaskList(),
     "stages": ListOf(STAGE, min_items=1, available=False),
-    "check_notes": ListOf(Obj({"test": Text(), "variant": TextOrNull(), "note": Text(), "measured": AnyValue()},
-                              required=("test", "note"))),
+    "check_notes": ListOf(Obj({"test": Text(), "variant": TextOrNull(), "note": Text(), "by": NoteBy(),
+                               "measured": AnyValue()}, required=("test", "note"))),
     "release": Obj({"public_review": Bool(default=False)}, namespace=True),
     "lab_batch": AnyObject(available=False),
 })

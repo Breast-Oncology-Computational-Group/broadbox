@@ -81,23 +81,35 @@ def ready_status(*, hard_failures: int, flags: int, flags_without_note: int = 0,
 def plain_status(*, hard_failures: int, flags: int, flags_without_note: int = 0, full_mode: bool = True,
                  reviewer_fails: int | None = None, reviewer_fails_without_note: int = 0,
                  reviewer_unanswered: int = 0, hard_failures_without_request: int | None = None,
-                 errors: int = 0) -> str:
+                 errors: int = 0, flags_for_scientist: int | None = None, flags_for_assistant: int = 0,
+                 flags_without_note_for_scientist: int | None = None,
+                 flags_without_note_for_assistant: int = 0) -> str:
     """The line printed under every status: what it means for the scientist, in words they know. Scientists who
     heard the status read out understood none of its terms (rehearsals of 2026-11-20).
 
     It takes the counts `ready_status` takes, and `errors`, the tests that failed inside BroadBox itself, which
-    `check` adds to the status."""
+    `check` adds to the status. Since 2026-11-21 a flag is a question for the scientist or a technical point for
+    the assistant (`check`'s `answered_by`); `flags_for_*` and `flags_without_note_for_*` count each kind. Left
+    out, every flag counts as a question for the scientist."""
+    asked = flags if flags_for_scientist is None else flags_for_scientist
+    open_questions = flags_without_note if flags_without_note_for_scientist is None \
+        else flags_without_note_for_scientist
     without = hard_failures if hard_failures_without_request is None else hard_failures_without_request
     parts = []
     if without:
         parts.append(f"{_count(without, 'problem blocks', 'problems block')} submission. Your assistant fixes what "
                      "it can; where BroadBox's test does not fit your sandbox, it drafts a request for an exception "
                      "for you to confirm.")
-    if flags_without_note:
-        one = flags_without_note == 1
-        parts.append(f"{_count(flags_without_note, 'question', 'questions')} from the checks still "
+    if open_questions:
+        one = open_questions == 1
+        parts.append(f"{_count(open_questions, 'question', 'questions')} from the checks still "
                      f"{'needs' if one else 'need'} an answer you confirm. An answer is enough; nothing has to be "
                      "fixed.")
+    if flags_without_note_for_assistant:
+        one = flags_without_note_for_assistant == 1
+        parts.append(f"{_count(flags_without_note_for_assistant, 'technical point', 'technical points')} from the "
+                     f"checks {'is' if one else 'are'} still open for your assistant, who fixes "
+                     f"{'it' if one else 'each'} or notes why it is intended.")
     if reviewer_fails is not None:
         if reviewer_fails_without_note:
             one = reviewer_fails_without_note == 1
@@ -121,10 +133,14 @@ def plain_status(*, hard_failures: int, flags: int, flags_without_note: int = 0,
                 "before it reviews the sandbox.")
         also = " also"
     else:
-        asked = "the checks" if reviewer_fails is None else "the checks and the second AI that read your sandbox"
+        who = "the checks" if reviewer_fails is None else "the checks and the second AI that read your sandbox"
         text = "nothing found blocks submission, and " + (
-            f"every question {asked} raised has an answer you confirmed." if flags or reviewer_fails
-            else f"{asked} raised no question for you.")
+            f"every question {who} raised has an answer you confirmed." if asked or reviewer_fails
+            else f"{who} raised no question for you.")
+        if flags_for_assistant:
+            text += (" The technical point the checks raised for your assistant has its answer." if
+                     flags_for_assistant == 1 else f" The {flags_for_assistant} technical points the checks raised "
+                     "for your assistant have their answers.")
         also = ""
     if not full_mode:
         text += f" After you submit, BroadBox{also} repeats these checks itself, which needs nothing from you."

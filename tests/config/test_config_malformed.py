@@ -73,6 +73,8 @@ def test_empty_object_lists_every_missing_required_entry():
     (lambda d: d["oracle"]["replay"].update(table="private:/etc/passwd"), "oracle.replay.table"),
     (lambda d: d["final_submission"]["fields"]["predictions"].update(min=2), "final_submission.fields.predictions"),
     (lambda d: d.update(check_notes=[{"note": "n"}]), "check_notes[0].test"),
+    (lambda d: d.update(check_notes=[{"test": "C10", "note": "n", "by": "scientist"}]), "check_notes[0].by"),
+    (lambda d: d.update(check_notes=[{"test": "C10", "note": "n", "by": True}]), "check_notes[0].by"),
 ])
 def test_wrong_types_and_values_are_problems(mutate, path):
     data = recorded()
@@ -126,3 +128,18 @@ def test_extreme_numbers_do_not_raise():
     result = read_sandbox_text(text)
     assert result.sandbox is not None
     assert result.sandbox.task().variant("default").config_digest.startswith("sha256:")
+
+
+def test_a_note_may_say_the_assistant_answered_it_and_nothing_else():
+    # 2026-11-21: `"by": "assistant"` marks a note the coding assistant wrote for a technical flag, which the
+    # scientist never saw. Without `by` the scientist confirmed the note; any other value is a problem.
+    data = recorded()
+    data["check_notes"] = [{"test": "C10", "variant": None, "by": "assistant", "note": "The scores stay back."},
+                           {"test": "E10", "variant": None, "note": "Confirmed by the scientist."}]
+    result = read_sandbox_text(json.dumps(data))
+    assert list(result.problems) == []
+    assert result.sandbox.check_notes[0]["by"] == "assistant" and "by" not in result.sandbox.check_notes[1]
+    data["check_notes"][1]["by"] = "scientist"
+    [problem] = read_sandbox_text(json.dumps(data)).problems
+    assert problem.path == "check_notes[1].by" and problem.test == "H5"
+    assert "can only be `assistant`" in problem.message and "leave `by` out" in problem.message

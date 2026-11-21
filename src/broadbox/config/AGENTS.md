@@ -76,6 +76,10 @@ rubric (`RubricPath`) naming `local/...`, in any case, are invalid values (H5). 
    a digest.
 2. **`check_notes` is left out of the effective configuration.** `check` writes `measured` into it, which would
    change `config_digest` without changing anything a run does.
+   A note is `{test, variant, note, by, measured}`; `by` (an addition of 2026-11-21, not in contract v3) accepts
+   only `"assistant"` (`entries.NoteBy`): the coding assistant answered a technical flag itself and the scientist
+   never saw the note. Without `by` the scientist confirmed it; any other value is an H5 problem whose message
+   says to leave `by` out. What a note by the assistant answers is `check`'s rule (`check/AGENTS.md`).
 3. **"A task that sets `name`" cannot be detected.** Section 5.11 writes a task as `{name, ...entries}`, so a
    task's `name` is its own name. The other four (`authors`, `release`, `check_notes`, `tasks`) are detected.
 4. **Rules from the entry tables, not only from the 5.1 list**, are hard failures (H5): `oracle.gap_rule` only

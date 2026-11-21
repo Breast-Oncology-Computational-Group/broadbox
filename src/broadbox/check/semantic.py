@@ -24,6 +24,7 @@ from broadbox.server.reading import exact
 
 from .context import Run, VariantRun
 from .functional import _problem_text, probe, tool
+from .outcome import REFERENCE_WORDS
 from .scoring import (
     Family,
     above_uninformed,
@@ -33,12 +34,17 @@ from .scoring import (
     floor_of,
     percentile_toward_better,
     scaled,
+    sign,
     value_of,
 )
 from .uninformed import Sampler
 
 BASELINES = "baselines"
-NO_EXPERIMENTS = ("this variant has no experiments (a budget of 0), so there is nothing a strategy could reach by "
+# A model's answer without experiments (2026-11-21): a subagent that saw only the opening message and `describe`
+# handed in an answer, saved as `baselines/no-experiments.json` (or `no-experiments-<variant>.json`).
+MODEL_KIND = "model_without_experiments"
+MODEL_WORDS = "a model's answer without experiments"
+NO_EXPERIMENTS =("this variant has no experiments (a budget of 0), so there is nothing a strategy could reach by "
                   "experiment; the strategies' scores are in the baseline table")
 DRAW_SEED = 20261201
 
@@ -55,6 +61,7 @@ class WorldTable:
     ceilings: dict = field(default_factory=dict)
     strategies: list = field(default_factory=list)  # {"name","role","knows","expect","builtin","scores","experiments","answer"}
     human: list = field(default_factory=list)       # {"name","made_by","description","scores","problem"}
+    model: list = field(default_factory=list)       # the same, plus "model": a model's answer without experiments
     other_reference: list = field(default_factory=list)   # {"from": label, "scores"}
     crossed: list = field(default_factory=list)     # {"strategy","from": label,"scores"}: an answer for another world
     draws: int = 0
@@ -73,17 +80,23 @@ def _reference_kind(vr: VariantRun, has_reference: bool) -> str | None:
 
 # --- human-designed baselines ----------------------------------------------------------------------------------
 
-def read_human_baselines(run: Run) -> list[dict]:
-    """`baselines/*.json`: named final submissions made by people (an addition to contract v3). Each file holds
-    `{"name", "made_by", "description", "answer"}` and may hold `"variant"` to name the one variant it answers."""
+def read_baselines(run: Run) -> list[dict]:
+    """`baselines/*.json`: named final submissions (an addition to contract v3). Each file holds `{"name",
+    "made_by", "description", "answer"}` and may hold `"variant"` to name the one variant it answers. Without
+    `kind` it is a human-designed baseline, made by people. With `"kind": "model_without_experiments"` and
+    `"model"` it is a model's answer without experiments, kept apart from the human-designed ones everywhere; a
+    file named `no-experiments-<variant>.json` with no `variant` answers that variant."""
     out = []
     folder = run.folder / BASELINES
     if not folder.is_dir():
         return out
+    variants = {v.name for v in run.sandbox.variants} if run.sandbox is not None else set()
     for path in sorted(folder.glob("*.json")):
         rel = f"{BASELINES}/{path.name}"
         entry = {"file": rel, "name": path.stem, "made_by": None, "description": None, "answer": None,
-                 "variant": None, "problem": None}
+                 "variant": None, "problem": None, "kind": "human", "model": None}
+        if path.stem.startswith("no-experiments"):
+            entry["kind"] = "model"         # until the file says otherwise, so a broken one is shown as the model's
         try:
             data = parse_json(path.read_text(encoding="utf-8"))
         except (ValueError, OSError, UnicodeDecodeError):
@@ -94,13 +107,25 @@ def read_human_baselines(run: Run) -> list[dict]:
             entry["problem"] = "the file must hold one object with `name`, `made_by`, `description` and `answer`"
             out.append(entry)
             continue
-        missing = [k for k in ("name", "made_by", "description") if not isinstance(data.get(k), str)
-                   or not data[k].strip()]
-        if missing:
+        kind = data.get("kind")
+        named = entry["kind"] == "model"
+        entry["kind"] = "model" if kind == MODEL_KIND or (named and kind is None) else "human"
+        wanted = ("name", "made_by", "description") + (("model",) if entry["kind"] == "model" else ())
+        missing = [k for k in wanted if not isinstance(data.get(k), str) or not data[k].strip()]
+        if kind is not None and kind != MODEL_KIND:
+            entry["problem"] = (f"`kind` can only be `{MODEL_KIND}`, for a model's answer without experiments; "
+                                "leave it out for an answer people made")
+        elif named and kind is None:
+            entry["problem"] = (f"the file lacks `\"kind\": \"{MODEL_KIND}\"`, which a model's answer without "
+                                "experiments carries")
+        elif missing:
             entry["problem"] = "the file lacks " + ", ".join(f"`{k}`" for k in missing)
-        for k in ("name", "made_by", "description", "variant"):
+        for k in ("name", "made_by", "description", "variant", "model"):
             if isinstance(data.get(k), str):
                 entry[k] = data[k]
+        stem = path.stem[len("no-experiments-"):] if path.stem.startswith("no-experiments-") else None
+        if entry["kind"] == "model" and entry["variant"] is None and stem in variants:
+            entry["variant"] = stem
         entry["answer"] = plain(data["answer"])
         out.append(entry)
     return out
@@ -236,7 +261,11 @@ def build_tables(run: Run, vr: VariantRun, human: list) -> dict:
                         row["scores"] = cw.scorer.score(h["answer"])
                     else:
                         row["problem"] = f"refused with `{out.get('code')}`: {_problem_text(out)}"
-                table.human.append(row)
+                if h.get("kind") == "model":
+                    row["model"] = h.get("model")
+                    table.model.append(row)
+                else:
+                    table.human.append(row)
         finally:
             server.shutdown()
         for s in vr.strategies:
@@ -274,8 +303,9 @@ def build_tables(run: Run, vr: VariantRun, human: list) -> dict:
         rec.fail("C2", f"The scored field `{name}` has no {' and no '.join(f'`{k}`' for k in missing)}. Without a "
                  "lowest and a highest allowed value `check` can draw no random answer for it, so nothing shows "
                  "what an answer made with no knowledge scores, and the two gates stay unmeasured.",
-                 f"Ask the scientist the question below, then set `min` and `max` of `{name}`. A wide range is "
-                 "fine: it only has to hold every answer that makes sense.", part="no_range",
+                 f"Set `min` and `max` of `{name}` to the lowest and highest value an answer could sensibly have, "
+                 "asking the scientist the question below where you cannot tell. A wide range is fine: it only has "
+                 "to hold every answer that makes sense.", part="no_range",
                  where=f"sandbox.json: final_submission.fields.{name}", question_words={"field": name},
                  measured={"field": name, "missing": missing}, **where)
     if refused:
@@ -480,9 +510,6 @@ class Pooled:
         marks = list(self.fixed.values()) + list(self.marks.values())
         return all(better(mean, m, self.direction) for m in marks) if marks else None
 
-    def scaled(self, mean) -> float | None:
-        return scaled(mean, self.floor, self.reference)
-
     @property
     def top(self) -> float | None:
         return self.reference
@@ -499,7 +526,7 @@ class Pooled:
                 f"average over the {self.worlds} check world{'s' if self.worlds != 1 else ''} with the average of "
                 "random answers")
 
-    def to_dict(self, strategies: dict) -> dict:
+    def to_dict(self, strategies: dict, models: dict | None = None) -> dict:
         means = {name: sum(v * p for v, p in dist.items()) for name, dist in self.dists.items()}
         return {"coarse": True, "distinct_values": self.distinct, "scored_answers": self.answers,
                 "worlds": self.worlds, "reference": self.reference, "floor": self.floor,
@@ -508,8 +535,10 @@ class Pooled:
                 "chance_all_right": (max((self.chance(name, 1.0) or 0.0) for name in self.dists)
                                      if self.yes_no and self.dists else None),
                 "random_mean": means, "yes_no": self.yes_no, "needed": self.needed(),
-                "strategies": [{"name": name, "mean": mean, "above_uninformed": self.above(mean),
-                                "scaled": self.scaled(mean)} for name, mean in strategies.items()]}
+                "strategies": [{"name": name, "mean": mean, "above_uninformed": self.above(mean)}
+                               for name, mean in strategies.items()],
+                "model_without_experiments": [{"name": name, "mean": mean, "above_uninformed": self.above(mean)}
+                                              for name, mean in (models or {}).items()]}
 
 
 def how_often(chance) -> str | None:
@@ -614,6 +643,18 @@ def pooled_for(run: Run, result, tables: dict, rows: dict) -> Pooled | None:
                   floor, dists, tuple(sorted({round(x, 9) for x in seen})))
 
 
+def _model_means(result, tables: dict) -> dict:
+    """{name of a model's answer without experiments: its mean over the check worlds}, where it has a score on
+    every world."""
+    out = {}
+    for m in next(iter(tables.values())).model:
+        scores = [next((value_of(x["scores"], result.name) for x in t.model if x["file"] == m["file"] and x["scores"]),
+                       None) for t in tables.values()]
+        if scores and all(x is not None for x in scores):
+            out[m["name"]] = statistics.fmean(scores)
+    return out
+
+
 def _strategy_means(result, tables: dict) -> dict:
     """{strategy: its mean over the check worlds}, for the strategies that handed in an answer on every world."""
     out = {}
@@ -631,7 +672,7 @@ def _strategy_means(result, tables: dict) -> dict:
 def run_semantic(run: Run, vr: VariantRun, human: list) -> None:
     rec, where, v = run.rec, run.where(vr), vr.variant
     computed = [r for r in v.results if r.method == "computed"]
-    ids = ("C1", "C2", "C3", "C4", "C5", "C8", "C9", "C10", "C11", "C12", "D2", "D3", "D4", "D5", "D6", "D7")
+    ids = ("C1", "C2", "C3", "C4", "C5", "C8", "C9", "C10", "C11", "C12", "D2", "D3", "D5", "D6", "D7")
     if not computed:
         for test in ids:
             rec.skipped(test, "no result is computed: every result is judged", **where)
@@ -673,21 +714,21 @@ def run_semantic(run: Run, vr: VariantRun, human: list) -> None:
     _seeds(run, vr, computed, tables, rows)
 
     if not scores_compare:
-        skip_all(("C3", "C4", "C5", "C12", "D2", "D3", "D4", "D5"),
+        skip_all(("C3", "C4", "C5", "C12", "D2", "D3", "D5"),
                  "scores are not repeatable (A4 failed), so comparing them would mean nothing")
         _no_strategy(run, vr, kind)
         _gates(run, vr, kind, sample_only)
         return
     if sample_only:
         reason = "the truth is not measured yet; scores on the sample results show only that the evaluation runs"
-        skip = ("C3", "C4", "C5", "C12", "D2", "D3", "D4", "D5")
+        skip = ("C3", "C4", "C5", "C12", "D2", "D3", "D5")
         for test in skip:
             rec.unchecked(test, reason, **where)
         _no_strategy(run, vr, kind)
         _gates(run, vr, kind, sample_only)
         return
     if not primary:
-        skip_all(("C3", "C4", "C5", "C12", "D2", "D3", "D4", "D5"), "no computed result is primary")
+        skip_all(("C3", "C4", "C5", "C12", "D2", "D3", "D5"), "no computed result is primary")
         _no_strategy(run, vr, kind)
         _gates(run, vr, kind, sample_only)
         return
@@ -696,7 +737,7 @@ def run_semantic(run: Run, vr: VariantRun, human: list) -> None:
     if vr.interactive:
         _strategy_tests(run, vr, primary, tables, rows, kind, pooled)
     else:
-        skip_all(("D2", "D3", "D4", "D5", "D6"), NO_EXPERIMENTS)
+        skip_all(("D2", "D3", "D5", "D6"), NO_EXPERIMENTS)
     _fixed_points(run, vr, primary, tables, rows)
     _no_strategy(run, vr, kind)
     _gates(run, vr, kind, sample_only)
@@ -836,14 +877,12 @@ def _strategy_tests(run, vr, primary, tables, rows, kind, pooled=None) -> None:
     """D2 to D5 on each primary result. A coarse result is compared over the check worlds together."""
     rec, where = run.rec, run.where(vr)
     pooled = pooled or {}
-    share = float(run.policy.threshold("shortcut.max_scaled_share"))
-    top = float(run.policy.threshold("reach.top_scaled"))
     reference = [s for s in vr.strategies if s.role == "reference" and not s.load_error]
     shortcuts = [s for s in vr.strategies if s.role == "shortcut" and not s.load_error]
     n_worlds = len(tables)
     many = n_worlds > 1
     if rec.failed("D1", vr.name):
-        for test in ("D2", "D3", "D4", "D5"):
+        for test in ("D2", "D3", "D5"):
             rec.skipped(test, "a strategy did not run (see D1)", **where)
         return
     means = {r.name: _strategy_means(r, tables) for r in primary}
@@ -855,7 +894,7 @@ def _strategy_tests(run, vr, primary, tables, rows, kind, pooled=None) -> None:
             if entry is not None:
                 row = rows[(r.name, t.label)]
                 score = value_of(entry["scores"], r.name)
-                out.append((t.label, row, score, row.above(score), row.scaled(score), entry["experiments"]))
+                out.append((t.label, row, score, row.above(score), entry["experiments"]))
         return out
 
     r = primary[0]
@@ -877,7 +916,6 @@ def _strategy_tests(run, vr, primary, tables, rows, kind, pooled=None) -> None:
                     "encouraged, never required, and D6 asks the scientist for other evidence.")
         rec.unchecked("D2", why, fix=todo, **where)
         rec.skipped("D3", why, **where)
-        rec.skipped("D4", why, **where)
     else:
         d2, aside = [], []
         for s in reference:
@@ -909,7 +947,7 @@ def _strategy_tests(run, vr, primary, tables, rows, kind, pooled=None) -> None:
                          measured={"strategy": s.name, "above_uninformed": False, "coarse": True,
                                    "distinct_values": p.distinct}, **where)
             else:
-                w, row, score, _, _, _ = misses[0]
+                w, row, score, _, _ = misses[0]
                 marks = ", ".join(f"{k.replace('_', ' ')} {_fmt(v, 3)}" for k, v in row.p95().items()
                                   if v is not None)
                 count = f" on {len(misses)} of {len(played)} check worlds" if many else ""
@@ -970,98 +1008,246 @@ def _strategy_tests(run, vr, primary, tables, rows, kind, pooled=None) -> None:
                                    "p95": row.p95()}, **where)
             else:
                 rec.passed("D3", measured={"answers_crossed": len(crossed), "above_uninformed": len(d3)}, **where)
-        # D4: the best reference strategy's scaled score against the stated expectation, or 0.9.
-        r = primary[0]
-        reach = []
-        for s in reference:
-            values = [x[4] for x in runs(s, r) if x[4] is not None]
-            if r.name in pooled:
-                value = pooled[r.name].scaled(means[r.name].get(s.name))
-                values = [value] if value is not None else []
-            if values:
-                reach.append((statistics.fmean(values), s))
-        if kind != "true_answer" and kind != "best_known" or not reach:
-            rec.skipped("D4", "the scaled score is not available (it needs a reference answer and a floor that "
-                        "differ)", **where)
-        else:
-            value, s = max(reach, key=lambda x: x[0])
-            expect = s.expect if s.expect is not None else top
-            reached = value >= expect - 1e-9
-            vr.facts["top_of_scale_reached"] = bool(reached)
-            vr.facts["best_reference_strategy"] = {"name": s.name, "scaled": value}
-            # "The top of the scale (0.9)" was never explained to the scientists who heard it (rehearsals).
-            target = f"its stated expectation ({expect:g})" if s.expect is not None else \
-                f"BroadBox's standard target for a sensible program ({top:.2f})"
-            verdict = f"It reaches {target}." if reached else \
-                (f"It is below {target}." if s.expect is not None else
-                 f"BroadBox's standard target for a sensible program is {top:.2f}, so it is not shown that an "
-                 "answer can get that far within the budget. This is only information; nothing has to change.")
-            shown = _fmt(value) if abs(value - expect) >= 0.005 else _fmt(value, 3)
-            rec.info("D4", f"`{s.name}` reaches {shown} of the way from the floor to the reference answer "
-                     f"on `{r.name}`" + (", on average over the check worlds" if many else "")
-                     + f". {verdict}", part="reach", result=r.name,
-                     measured={"strategy": s.name, "scaled": value, "expected": expect, "reached": reached},
-                     **where)
-    # D5: each shortcut is not above uninformed, or at most half the best reference strategy's scaled score.
-    if not shortcuts:
+        # The best reference strategy on the main result, in raw numbers. D4's comparison of its scaled score
+        # with a target was removed on 2026-11-21: raw results are the record.
+        names = {s.name for s in reference}
+        ref_means = {n: m for n, m in means[primary[0].name].items() if n in names}
+        top = best(list(ref_means.values()), primary[0].direction)
+        if top is not None:
+            vr.facts["best_reference_strategy"] = {"name": next(n for n, m in ref_means.items() if m == top),
+                                                   "score": top}
+    _d5(run, vr, primary, tables, rows, kind, pooled, reference, shortcuts, means, stuck)
+
+
+def _gain(score, guess, direction) -> float:
+    """How much better than the best guess (the floor) a score is, in the result's own units."""
+    return sign(direction) * (score - guess)
+
+
+def _program(table, result, direction):
+    """The best reference strategy on one check world: (name, raw score), or (None, None)."""
+    scored = [(value_of(e["scores"], result), e["name"]) for e in table.strategies if e["role"] == "reference"]
+    scored = [(s, n) for s, n in scored if s is not None]
+    if not scored:
+        return None, None
+    top = best([s for s, _ in scored], direction)
+    return next(n for s, n in scored if s == top), top
+
+
+def _too_much(gain, against, share) -> bool:
+    """D5's rule in raw numbers: the gain over the best guess is more than `share` of what experimenting adds.
+    With nothing to compare with, any gain above guessing is too much (the rule as it was with no reference)."""
+    if against is None:
+        return True
+    return gain > share * against + 1e-9 * max(1.0, abs(gain), abs(against))
+
+
+def _comparison(what, score, guess, program, program_score, reference, ref_word, direction) -> str:
+    """One sentence of a D5 finding in raw numbers: "the shortcut scores 0.70 and the sensible program `x` 0.83,
+    against 0.30 for the best guess: the shortcut gets 0.40 of the 0.53 that experimenting adds"."""
+    gain = _gain(score, guess, direction)
+    if program_score is not None:
+        added = _gain(program_score, guess, direction)
+        return (f"{what} scores {_fmt(score)} and the sensible program `{program}` {_fmt(program_score)}, against "
+                f"{_fmt(guess)} for the best guess: {what} gets {_fmt(gain)} of the {_fmt(added)} that "
+                "experimenting adds")
+    if reference is not None:
+        added = _gain(reference, guess, direction)
+        return (f"{what} scores {_fmt(score)} and {ref_word} {_fmt(reference)}, against {_fmt(guess)} for the best "
+                f"guess: {what} gets {_fmt(gain)} of the {_fmt(added)} by which {ref_word} beats the best guess. No "
+                f"reference strategy runs, so {ref_word} stands in for the sensible program")
+    return (f"{what} scores {_fmt(score)}, against {_fmt(guess)} for the best guess, and there is neither a sensible "
+            "program nor a reference answer to compare it with")
+
+
+MODEL_FIX = ("If the question should need experiments, take away what lets a model answer from what it already "
+             "knows (code the names, invent the system, or ask about cases nobody has published), or change the "
+             "question. If an answer from what is already known is fair here, record the scientist's reason as this "
+             "flag's note.")
+NO_MODEL = ("A model's answer without experiments: there is no `baselines/no-experiments.json`, so D5 did not compare "
+            "what a model knows before it experiments with what the experiments add (part `model_prior`).")
+
+
+def _d5(run, vr, primary, tables, rows, kind, pooled, reference, shortcuts, means, stuck) -> None:
+    """D5: each shortcut, and a model's answer without experiments (part `model_prior`), is not above uninformed
+    answers, or gains over the best guess at most `shortcut.max_scaled_share` of what the best reference strategy
+    gains (of what the reference answer gains, where no reference strategy runs). The rule is computed in raw
+    numbers: with a reference answer above the floor it is the same as comparing scaled scores."""
+    rec, where = run.rec, run.where(vr)
+    share = float(run.policy.threshold("shortcut.max_scaled_share"))
+    many = len(tables) > 1
+    ref_word = REFERENCE_WORDS.get(kind or "true_answer", "the reference answer")
+    models = {m["file"]: m for t in tables.values() for m in t.model if m["scores"]}
+    if not shortcuts and not models:
         rec.skipped("D5", "no shortcut strategy is declared", **where)
+        if not any(t.model for t in tables.values()):
+            vr.not_tested.append(NO_MODEL)
         return
     if stuck is not None:
         rec.unchecked("D5", _cannot_separate(stuck), fix=COARSE_FIX, result=stuck.result,
                       measured={"coarse": True, "distinct_values": stuck.distinct}, **where)
         return
+    if shortcuts:
+        _d5_shortcuts(run, vr, primary, tables, rows, pooled, reference, shortcuts, means, share, many, ref_word)
+    if not models:
+        if not any(t.model for t in tables.values()):
+            vr.not_tested.append(NO_MODEL)
+        return
+    reason = _d5_model(run, vr, primary, tables, rows, pooled, reference, means, share, many, ref_word, models)
+    if reason and not shortcuts:
+        rec.skipped("D5", f"no shortcut strategy is declared, and {reason}", **where)
+    elif reason:
+        vr.not_tested.append(f"D5, part `model_prior`: {reason}.")
+
+
+def _d5_shortcuts(run, vr, primary, tables, rows, pooled, reference, shortcuts, means, share, many, ref_word):
+    rec, where = run.rec, run.where(vr)
+    names = {s.name for s in reference}
     d5, shown = [], None
     for s in shortcuts:
         for r in primary:
             p = pooled.get(r.name)
             if p is not None:
                 mean = means[r.name].get(s.name)
-                if mean is None:
+                if mean is None or p.floor is None:
                     continue
-                above, sc = p.above(mean), p.scaled(mean)
-                best_ref = [x for x in (p.scaled(means[r.name].get(x.name)) for x in reference) if x is not None]
-                limit = share * (max(best_ref) if best_ref else 1.0)
-                shown = shown or {"shortcut": s.name, "above_uninformed": bool(above), "scaled": sc, "coarse": True,
-                                  "best_reference_strategy_scaled": max(best_ref) if best_ref else None}
-                if above and not (sc is not None and sc <= limit + 1e-9):
-                    d5.append((s, r, [(None, None, mean, sc, max(best_ref) if best_ref else None)], 1, p))
+                above = p.above(mean)
+                ref_means = {n: m for n, m in means[r.name].items() if n in names and m is not None}
+                top = best(list(ref_means.values()), r.direction)
+                program = next((n for n, m in ref_means.items() if m == top), None)
+                against = _gain(top, p.floor, r.direction) if top is not None else (
+                    _gain(p.reference, p.floor, r.direction) if p.reference is not None else None)
+                shown = shown or {"shortcut": s.name, "above_uninformed": bool(above), "coarse": True}
+                if above and _too_much(_gain(mean, p.floor, r.direction), against, share):
+                    d5.append((s, r, [(None, p.floor, mean, program, top, p.reference)], 1, p))
                 continue
-            bad, played = [], runs(s, r)
-            for w, row, score, above, sc, _ in played:
-                best_ref = [x for x in (row.scaled(value_of(e["scores"], r.name))
-                                        for e in tables[w].strategies if e["role"] == "reference") if x is not None]
-                limit = share * (max(best_ref) if best_ref else 1.0)
-                holds = (not above) or (sc is not None and sc <= limit + 1e-9)
-                shown = shown or {"shortcut": s.name, "score": score, "above_uninformed": bool(above), "scaled": sc,
-                                  "best_reference_strategy_scaled": max(best_ref) if best_ref else None}
-                if not holds:
-                    bad.append((w, row, score, sc, max(best_ref) if best_ref else None))
+            bad, played = [], []
+            for t in tables.values():
+                entry = next((x for x in t.strategies if x["name"] == s.name), None)
+                if entry is None:
+                    continue
+                row = rows[(r.name, t.label)]
+                score = value_of(entry["scores"], r.name)
+                above = row.above(score)
+                program, top = _program(t, r.name, r.direction)
+                against = _gain(top, row.floor, r.direction) if top is not None else (
+                    _gain(row.reference, row.floor, r.direction) if row.reference is not None else None)
+                played.append(t.label)
+                shown = shown or {"shortcut": s.name, "score": score, "above_uninformed": bool(above),
+                                  "best_guess": row.floor, "sensible_program_score": top}
+                if above and (row.floor is None or _too_much(_gain(score, row.floor, r.direction), against, share)):
+                    bad.append((t.label, row.floor, score, program, top, row.reference, row, t))
             if len(bad) > (1 if many else 0):
                 d5.append((s, r, bad, len(played), None))
-    if d5:
-        s, r, bad, n, p = d5[0]
-        w, row, score, sc, ref_sc = bad[0]
-        against = f"the best reference strategy's {_fmt(ref_sc)}" if ref_sc is not None else \
-            "the reference answer's 1.00 (no reference strategy is declared)"
-        fix = ("If the shortcut should score low, change the measure or the task so that it does; if it is a fair "
-               "way to get part of the answer, say so in the scientist's words as this flag's note.")
-        if p is not None:
-            rec.fail("D5", f"The shortcut `{s.name}` is above uninformed answers on `{r.name}` and scores more "
-                     f"than half of what the reference strategy scores. {p.words()}. The shortcut's average is "
-                     f"{_fmt(score, 3)}, scaled {_fmt(sc)}, against {against}.", fix, result=r.name,
-                     where=f"{s.source}; sandbox.json: results",
-                     measured={"shortcut": s.name, "above_uninformed": True, "coarse": True,
-                               "distinct_values": p.distinct}, **where)
-        else:
-            count = f", on {len(bad)} of {n} check worlds" if many else ""
-            rec.fail("D5", f"The shortcut `{s.name}` is above uninformed answers on `{r.name}` and scores more "
-                     f"than half of what the reference strategy scores{count}. {_on(w, many)} scores "
-                     f"{_fmt(score, 3)}, scaled {_fmt(sc)}, against {against}.", fix,
-                     result=r.name, world=w, where=f"{s.source}; sandbox.json: results",
-                     measured={"shortcut": s.name, "score": score, "above_uninformed": True, "scaled": sc,
-                               "best_reference_strategy_scaled": ref_sc}, **where)
-    else:
+    if not d5:
         rec.passed("D5", result=primary[0].name, measured=shown, **where)
+        return
+    s, r, bad, n, p = d5[0]
+    fix = ("If the shortcut should score low, change the measure or the task so that it does; if it is a fair way "
+           "to get part of the answer, say so in the scientist's words as this flag's note.")
+    if p is not None:
+        _, guess, mean, program, top, reference = bad[0]
+        rec.fail("D5", f"The shortcut `{s.name}` beats random guessing on `{r.name}` and gets more than half of what "
+                 f"experimenting adds. {p.words()}. On average over the check worlds, "
+                 + _comparison("the shortcut", mean, guess, program, top, reference, ref_word, r.direction) + ".",
+                 fix, result=r.name, where=f"{s.source}; sandbox.json: results",
+                 measured={"shortcut": s.name, "above_uninformed": True, "coarse": True,
+                           "distinct_values": p.distinct}, **where)
+        return
+    w, guess, score, program, top, reference, row, t = bad[0]
+    count = f", on {len(bad)} of {n} check worlds" if many else ""
+    at = f"On the check world of {w}, " if many else ""
+    # `measured` keeps the scaled values that notes written before 2026-11-21 recorded, so those notes still
+    # answer the flag. They stay in the JSON report and are never printed.
+    best_ref = [x for x in (row.scaled(value_of(e["scores"], r.name)) for e in t.strategies
+                            if e["role"] == "reference") if x is not None]
+    text = _comparison("the shortcut", score, guess, program, top, reference, ref_word, r.direction)
+    rec.fail("D5", f"The shortcut `{s.name}` beats random guessing on `{r.name}` and gets more than half of what "
+             f"experimenting adds{count}. {at}{text[0].upper() if not at else text[0]}{text[1:]}.", fix,
+             result=r.name, world=w, where=f"{s.source}; sandbox.json: results",
+             measured={"shortcut": s.name, "score": score, "above_uninformed": True, "scaled": row.scaled(score),
+                       "best_reference_strategy_scaled": max(best_ref) if best_ref else None}, **where)
+
+
+def _d5_model(run, vr, primary, tables, rows, pooled, reference, means, share, many, ref_word, models):
+    """D5, part `model_prior`: a model's answer without experiments. Returns why the part could not compare, or
+    None once it recorded its finding."""
+    rec, where = run.rec, run.where(vr)
+    names = {s.name for s in reference}
+    found, shown = [], None
+    for file, m in models.items():
+        for r in primary:
+            p = pooled.get(r.name)
+            if p is not None:
+                scores = [value_of(next((x["scores"] for x in t.model if x["file"] == file and x["scores"]), {}),
+                                   r.name) for t in tables.values()]
+                if any(x is None for x in scores) or p.floor is None:
+                    continue
+                mean = statistics.fmean(scores)
+                ref_means = {n: v for n, v in means[r.name].items() if n in names and v is not None}
+                top = best(list(ref_means.values()), r.direction)
+                program = next((n for n, v in ref_means.items() if v == top), None)
+                if top is None and p.reference is None:
+                    return "there is neither a sensible program nor a reference answer to compare it with"
+                against = _gain(top if top is not None else p.reference, p.floor, r.direction)
+                above = p.above(mean)
+                shown = shown or {"model": m["model"], "file": file, "above_uninformed": bool(above),
+                                  "coarse": True}
+                if above and _too_much(_gain(mean, p.floor, r.direction), against, share):
+                    found.append((m, r, [(None, p.floor, mean, program, top, p.reference)], 1, p))
+                continue
+            bad, played = [], 0
+            for t in tables.values():
+                entry = next((x for x in t.model if x["file"] == file and x["scores"]), None)
+                if entry is None:
+                    continue
+                row = rows[(r.name, t.label)]
+                score = value_of(entry["scores"], r.name)
+                program, top = _program(t, r.name, r.direction)
+                if top is None and row.reference is None:
+                    return "there is neither a sensible program nor a reference answer to compare it with"
+                if score is None or row.floor is None:
+                    continue
+                played += 1
+                above = row.above(score)
+                against = _gain(top if top is not None else row.reference, row.floor, r.direction)
+                shown = shown or {"model": m["model"], "file": file, "score": score, "above_uninformed": bool(above),
+                                  "best_guess": row.floor}
+                if above and _too_much(_gain(score, row.floor, r.direction), against, share):
+                    bad.append((t.label, row.floor, score, program, top, row.reference))
+            if len(bad) > (1 if many else 0):
+                found.append((m, r, bad, played, None))
+    if shown is None:
+        return "the model's answer has no score on the main result"
+    if not found:
+        rec.passed("D5", part="model_prior", result=primary[0].name, measured=shown, **where)
+        return None
+    m, r, bad, n, p = found[0]
+    w, guess, score, program, top, reference = bad[0]
+    what = "the model's answer"
+    against_words = ("a short program that runs the experiments" if top is not None else ref_word)
+    words = {"model_score": _fmt(score), "compare_score": _fmt(top if top is not None else reference),
+             "compare": against_words}
+    lead = (f"A model's answer without experiments (`{m['file']}`, from {m['model']}) beats random guessing on "
+            f"`{r.name}` and gets more than half of what experimenting adds")
+    if p is not None:
+        rec.fail("D5", f"{lead}. {p.words()}. On average over the check worlds, "
+                 + _comparison(what, score, guess, program, top, reference, ref_word, r.direction) + ".",
+                 MODEL_FIX, part="model_prior", result=r.name, where=f"{m['file']}; SPECIFICATION.md (`Question`)",
+                 question_words=words,
+                 measured={"model": m["model"], "file": m["file"], "above_uninformed": True, "coarse": True,
+                           "distinct_values": p.distinct}, **where)
+        return None
+    count = f", on {len(bad)} of {n} check worlds" if many else ""
+    at = f"On the check world of {w}, " if many else ""
+    text = _comparison(what, score, guess, program, top, reference, ref_word, r.direction)
+    rec.fail("D5", f"{lead}{count}. {at}{text[0].upper() if not at else text[0]}{text[1:]}.", MODEL_FIX,
+             part="model_prior", result=r.name, world=w, where=f"{m['file']}; SPECIFICATION.md (`Question`)",
+             question_words=words,
+             measured={"model": m["model"], "file": m["file"], "score": score, "above_uninformed": True,
+                       "best_guess": guess, "compare": "sensible_program" if top is not None else "reference_answer",
+                       "compare_score": top if top is not None else reference}, **where)
+    return None
 
 
 def _fixed_points(run, vr, primary, tables, rows) -> None:
@@ -1069,21 +1255,29 @@ def _fixed_points(run, vr, primary, tables, rows) -> None:
     repeats an in-run report."""
     rec, rt, where, v = run.rec, vr.rt, run.where(vr), vr.variant
     found = False
+    ref_word = REFERENCE_WORDS.get(v.final_evaluation.reference_kind or "true_answer", "the reference answer")
     for r in primary:
         for t in tables.values():
             row = rows[(r.name, t.label)]
             if row.reference is None or row.floor is None:
                 continue
             if abs(row.reference - row.floor) <= max(row.tie_width, 1e-12):
-                rec.fail("C12", f"On `{r.name}`, the floor ({_fmt(row.floor, 3)}) and the reference answer "
-                         f"({_fmt(row.reference, 3)}) are closer than the tie width ({row.tie_width:g}), so the "
-                         f"result cannot separate answers ({t.label}).",
+                apart = ("they score the same" if row.tie_width <= 0 else
+                         f"they differ by {_fmt(abs(row.reference - row.floor), 3)}, no more than the "
+                         f"{row.tie_width:g} within which two scores count as tied")
+                rec.fail("C12", f"On `{r.name}`, {ref_word} scores {_fmt(row.reference, 3)} and the best answer "
+                         f"made with no knowledge {_fmt(row.floor, 3)}: {apart}, so the result cannot tell a good "
+                         f"answer from a guess ({t.label}).",
                          "Choose a main result on which the reference answer scores clearly better than an "
                          "answer made with no knowledge.", result=r.name, world=t.label, part="cannot_separate",
                          where="sandbox.json: results", measured={"floor": row.floor, "reference": row.reference,
                                                                   "tie_width": row.tie_width}, **where)
                 found = True
                 break
+    # An exact scoring has a tie width of 0, so only an exact tie "cannot separate". Said once per primary result
+    # that states no `ties_within`; it is information, never a flag.
+    first = next(iter(tables.values()))
+    exact = [r.name for r in primary if r.ties_within is None and rows[(r.name, first.label)].tie_width <= 0]
     slowest = max((cw.scorer.seconds_per_evaluation for cw in vr.worlds), default=0.0)
     limit = float(v.final_evaluation.max_minutes or 10) * 60
     if slowest > limit:
@@ -1119,6 +1313,10 @@ def _fixed_points(run, vr, primary, tables, rows) -> None:
                 found = True
     if not found:
         rec.passed("C12", **where)
+    for name in exact:
+        rec.info("C12", f"`{name}`: the scoring is exact, so only an exact tie counts as \"cannot separate\"; state "
+                 "the smallest difference that counts with `ties_within`.", part="exact_ties", result=name,
+                 where="sandbox.json: results", measured={"tie_width": 0, "ties_within": None}, **where)
 
 
 def _no_strategy(run, vr, kind) -> None:
@@ -1279,9 +1477,9 @@ def _answer_space(run, vr, computed, tables) -> None:
         listed = "; ".join(f"`{name}` has {n:,} possible answers" for name, n in small)
         rec.fail("C10", f"{listed[0].upper() + listed[1:]}, fewer than {limit:,}. Scores released for many runs "
                  "could give the answer away.",
-                 "Ask the scientist whether BroadBox should keep these scores back until this set of hidden "
-                 "answers is no longer used for scoring, and record the answer as this flag's note; the core "
-                 "team decides.",
+                 "Record as this flag's note whether BroadBox should keep these scores back until this set of "
+                 "hidden answers is no longer used for scoring, asking the scientist where the answer turns on "
+                 "the science; the core team decides.",
                  where="sandbox.json: final_submission.fields; results",
                  measured={"possible_answers": dict(small), "limit": limit}, **where)
     else:
@@ -1393,8 +1591,9 @@ def _gates(run, vr, kind, sample_only) -> None:
 
 
 def _baseline_json(run, vr, computed, tables, rows, sample_only, pooled=None) -> None:
-    """The `baselines` field of the JSON report (13.8), per result and check world. A coarse result also gets
-    `pooled`: the comparison over the check worlds together, which is the one its tests use."""
+    """The `baselines` field of the JSON report (13.8), per result and check world, as raw scores: the scaled
+    score is no longer reported (2026-11-21). A coarse result also gets `pooled`: the comparison over the check
+    worlds together, which is the one its tests use."""
     out = {}
     pooled = pooled or {}
     for r in computed:
@@ -1404,11 +1603,11 @@ def _baseline_json(run, vr, computed, tables, rows, sample_only, pooled=None) ->
             row = rows[(r.name, t.label)]
             entry = {"world": t.label, "floor": row.floor, "sample_only": bool(sample_only),
                      "reference": None, "ceilings": {}, "strategies": [], "human_designed": [],
-                     "uninformed": [], "fixed": [], "placeholders": [], "draws": t.draws,
+                     "model_without_experiments": [], "uninformed": [], "fixed": [], "placeholders": [],
+                     "draws": t.draws,
                      "tie_width": row.tie_width}
             if t.reference is not None:
-                entry["reference"] = {"kind": t.reference_kind, "score": row.reference,
-                                      "scaled": row.scaled(row.reference), "sd": row.reference_sd,
+                entry["reference"] = {"kind": t.reference_kind, "score": row.reference, "sd": row.reference_sd,
                                       "status": (t.reference.get(r.name) or {}).get("status")}
             c = t.ceilings.get(r.name)
             if isinstance(c, dict) and c.get("range"):
@@ -1417,29 +1616,29 @@ def _baseline_json(run, vr, computed, tables, rows, sample_only, pooled=None) ->
                 score = value_of(s["scores"], r.name)
                 entry["strategies"].append({
                     "name": s["name"], "role": s["role"], "knows": s["knows"], "built_in": s["builtin"],
-                    "score": score, "scaled": row.scaled(score),
-                    "above_uninformed": None if coarse else row.above(score),
+                    "score": score, "above_uninformed": None if coarse else row.above(score),
                     "experiments": s["experiments"],
                     "status": (s["scores"].get(r.name) or {}).get("status")})
-            for h in t.human:
-                score = value_of(h["scores"], r.name) if h["scores"] else None
-                entry["human_designed"].append({
-                    "name": h["name"], "made_by": h["made_by"], "description": h["description"],
-                    "file": h["file"], "score": score, "scaled": row.scaled(score),
-                    "above_uninformed": None if coarse else row.above(score), "problem": h["problem"],
-                    "status": (h["scores"].get(r.name) or {}).get("status") if h["scores"] else None})
+            for key, made in (("human_designed", t.human), ("model_without_experiments", t.model)):
+                for h in made:
+                    score = value_of(h["scores"], r.name) if h["scores"] else None
+                    item = {"name": h["name"], "made_by": h["made_by"], "description": h["description"],
+                            "file": h["file"], "score": score,
+                            "above_uninformed": None if coarse else row.above(score), "problem": h["problem"],
+                            "status": (h["scores"].get(r.name) or {}).get("status") if h["scores"] else None}
+                    if key == "model_without_experiments":
+                        item["model"] = h.get("model")
+                    entry[key].append(item)
             for fam in row.families:
                 stats = fam.stats(r.direction, row.pct)
                 stats["words"] = fam.words
-                stats["scaled_median"] = row.scaled(stats.get("median"))
                 entry["uninformed"].append(stats)
             for f in row.fixed:
                 item = {"shape": f["name"], "words": f["words"], "score": f["score"], "status": f["status"],
-                        "scaled": row.scaled(f["score"]), "kind": f["kind"]}
+                        "kind": f["kind"]}
                 entry["placeholders" if f["tagged"] and f["kind"] != "prior" else "fixed"].append(item)
             if row.example is not None:
                 entry["example_submission"] = {"score": row.example["score"], "status": row.example["status"],
-                                               "scaled": row.scaled(row.example["score"]),
                                                "tagged": row.example["tagged"],
                                                "drafted_by_check": bool(vr.facts.get("example_is_draft"))}
             entry["other_world_reference"] = [{"from": o["from"], "score": value_of(o["scores"], r.name)}
@@ -1448,5 +1647,5 @@ def _baseline_json(run, vr, computed, tables, rows, sample_only, pooled=None) ->
             worlds.append(entry)
         out[r.name] = {"role": r.role, "direction": r.direction, "worlds": worlds}
         if coarse:
-            out[r.name]["pooled"] = coarse.to_dict(_strategy_means(r, tables))
+            out[r.name]["pooled"] = coarse.to_dict(_strategy_means(r, tables), _model_means(r, tables))
     vr.baselines = out

@@ -36,13 +36,14 @@ class StrategyInfo:
 
 def strategy(*, role: str, knows: str, expect: float | None = None):
     """Mark `play(box, rng)` as a scripted strategy. `role`: `reference`, `shortcut` or `uninformed`. `knows`:
-    one plain sentence on the head start it has. `expect`: the scaled score the creator expects (test D4)."""
+    one plain sentence on the head start it has. `expect` is accepted so that strategies written for test D4's
+    removed `reach` part still load; nothing reads it (2026-11-21: raw scores are the record)."""
     if role not in ROLES:
         raise ValueError(f"`role` is one of {', '.join(ROLES)}; got {role!r}")
     if not isinstance(knows, str) or not knows.strip():
         raise ValueError("`knows` is one plain sentence on what head start the strategy has")
     if expect is not None and (isinstance(expect, bool) or not isinstance(expect, (int, float))):
-        raise ValueError("`expect` is a number: the scaled score the strategy should reach")
+        raise ValueError("`expect` is a number, or leave it out: nothing reads it in this version")
 
     def mark(fn):
         setattr(fn, MARK, StrategyInfo(role, knows.strip(), None if expect is None else float(expect)))

@@ -144,13 +144,15 @@ LINES: tuple[LineSpec, ...] = (
              extra_options=(Option("yes", "yes"),)),
     LineSpec("B3", "Budget", BUDGET, 3, ("how many experiments",), entry="budget"),
     LineSpec("A8", "Final submission", WRITTEN, 4,
-             ("each part in a sentence, and whether it is compared with the truth or only read by reviewers",)),
+             ("each part in a sentence, and whether it is compared with the truth or only read by reviewers; "
+              "for each number, its lowest and highest sensible value",)),
     LineSpec("B4", "Held-out cases", HELD_OUT, 5, ("none | told to the agent | hidden from the agent",
                                                     "how many, and what is new about them"),
              aliases=("Held out cases", "Held-out"), options=B4_OPTIONS, default="by kind", entry="held_out"),
     LineSpec("A9", "Evaluation", WRITTEN, 5,
              ("each number that comes out: a short name, what it means, and whether higher or lower is better; "
-              "which one is the main evidence that the agent learned something",)),
+              "which one is the main evidence that the agent learned something; for a number scored exactly, the "
+              "smallest difference you would call real",)),
     LineSpec("A10", "Shortcuts", WRITTEN, 5, default="none that I know"),
     LineSpec("A11", "Why the experiments are informative", WRITTEN, 6,
              ("why the experiments teach the agent something, and how the question could in principle be "

@@ -12,6 +12,7 @@ import json
 from check_helpers import by_id, check, edit
 
 from broadbox.check.notes import _measured
+from broadbox.check.report import PART_2
 from broadbox.check.outcome import FLAG, HARD_FAILURE, Finding
 from broadbox.spec.ready import WAITING
 
@@ -35,7 +36,7 @@ def flat(text: str) -> str:
 
 def part_1(result) -> str:
     text = result.text
-    return flat(text[text.index("1. Hard failures"):text.index("2. Flags: questions for the scientist, whose confirmed answers go to the core team")])
+    return flat(text[text.index("1. Hard failures"):text.index(PART_2)])
 
 
 def budget_disagrees(sandbox):
@@ -210,5 +211,7 @@ def test_a_field_named_drug_release_is_a_flag_with_a_question_and_never_blocks(s
                               "for them. Does this part mean something else, such as how a drug is released?")
     assert "keep it and record that in this flag's note" in b8["fix"]
     assert result.exit_code == 0 and result.report["counts"]["hard_failure"] == 0
-    flags = flat(result.text[result.text.index("2. Flags: questions for the scientist, whose confirmed answers go to the core team"):])
-    assert "B8 No final-submission field" in flags and "Ask the scientist: \"One part of the final answer" in flags
+    flags = flat(result.text[result.text.index(PART_2):])
+    # A technical flag since 2026-11-21: for the assistant, with the question kept for when it turns on the science.
+    assert "B8 No final-submission field" in flags and "For the assistant: " in flags
+    assert "ask the scientist instead: \"One part of the final answer" in flags

@@ -302,8 +302,10 @@ F 1; Compound 17, class C, excluded). It uses only `hashlib`, so every machine d
 ## Strategies (6.9, 13.6) and the box interface
 
 `@strategy(role=, knows=, expect=None)` marks `play(box, rng)`; `role` in `reference`, `shortcut`,
-`uninformed`. `discover(folder, kit=None)` loads `strategies/*.py` by path (one `Strategy` per marked function;
-a file that fails to import gives a `Strategy` with `load_error`). `run_strategy(strategy, box, seed=0)` plays it
+`uninformed`. `expect` is accepted and no longer read: test D4's `reach` part, which compared it with the
+strategy's scaled score, was removed on 2026-11-21 (`check/AGENTS.md`). `discover(folder, kit=None)` loads
+`strategies/*.py` by path (one `Strategy` per marked function; a file that fails to import gives a `Strategy`
+with `load_error`). `run_strategy(strategy, box, seed=0)` plays it
 with `numpy.random.default_rng(seed)`, then calls `box.submit(answer)`; it returns
 `StrategyRun(name, role, answer, receipt, ok, error)` and never raises.
 

@@ -544,8 +544,9 @@ def specification(run: Run) -> None:
                 rec.fail("H3", "The specification's Shortcuts answer names a way to score well without learning "
                          "the system. No scripted strategy tries it yet, so what it scores is not measured.",
                          "Write the shortcut as a strategy in `strategies/` with "
-                         "`@strategy(role=\"shortcut\", ...)`; `check` then measures what it scores. Or ask the "
-                         "scientist the question below and record the answer as this flag's note.",
+                         "`@strategy(role=\"shortcut\", ...)`; `check` then measures what it scores. Or record "
+                         "as this flag's note why no strategy is needed, asking the scientist the question below "
+                         "where you cannot tell.",
                          part="shortcut", where=f"{path.name}, line {a10.line_number} (`Shortcuts`); strategies/",
                          measured={"shortcut_strategies": 0}, **run.where(vr))
                 found_h3 = True
@@ -919,8 +920,9 @@ def placeholders(run: Run, vr: VariantRun, public: dict, texts: list) -> None:
         bits.append(f"\"{text}\" in {listed}")
     rec.fail("H1", f"{len(found)} value{'s look' if len(found) != 1 else ' looks'} like a placeholder: "
              + "; ".join(bits[:6]) + (f"; and {len(bits) - 6} other texts" if len(bits) > 6 else "") + ".",
-             "Ask the scientist for the real text and write it in each place. If a value is meant as written, "
-             "record that as this flag's note.", part="placeholder", where=found[0][0],
+             "Write the real text in each place, from the specification and what the scientist told you; ask "
+             "the scientist for any text you do not have. If a value is meant as written, record that as this "
+             "flag's note.", part="placeholder", where=found[0][0],
              measured={"places": [place for place, _ in found]}, **where)
 
 

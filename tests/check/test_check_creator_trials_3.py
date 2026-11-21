@@ -151,7 +151,7 @@ def test_a_yes_or_no_result_shows_the_average_of_random_answers_beside_the_floor
     assert ("The floor is the best score among the answers made with no knowledge: each fixed answer, and the middle "
             "score (the median) of each kind of random answer. On a yes-or-no result most random answers score 0, "
             "so their median is 0 although some are right; each table gives their average beside it.") in legend
-    assert "a scaled value below 0 means the answer did worse than the floor" in legend
+    assert "scaled" not in legend          # raw scores only since 2026-11-21
 
 
 def test_quick_modes_few_worlds_are_said_in_one_sentence_with_the_true_chance(enzyme):

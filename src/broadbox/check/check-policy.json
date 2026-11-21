@@ -104,7 +104,10 @@
    },
    "built": true,
    "severity_by": "part",
-   "question": "One experiment takes a list, and its result is the same whatever order the items come in. Should the order matter?"
+   "question": "One experiment takes a list, and its result is the same whatever order the items come in. Should the order matter?",
+   "answered_by": {
+    "permuted_list": "assistant"
+   }
   },
   "A6": {
    "name": "Only a stored, valid report is charged; every invalid example and malformed request is refused at no charge; refused calls count toward no limit",
@@ -151,7 +154,8 @@
     "quick"
    ],
    "severity": "flag",
-   "built": false
+   "built": false,
+   "answered_by": "assistant"
   },
   "A10": {
    "name": "Reports differ between check worlds for at least one example request (between requests, with one fixed world)",
@@ -161,7 +165,8 @@
    ],
    "severity": "flag",
    "built": true,
-   "question": "Every experiment that BroadBox's check tried gave back the same result. Can an experiment tell the agent anything about the hidden system?"
+   "question": "Every experiment that BroadBox's check tried gave back the same result. Can an experiment tell the agent anything about the hidden system?",
+   "answered_by": "assistant"
   },
   "A11": {
    "name": "Every example experiment finishes within `experiment.max_seconds`",
@@ -180,7 +185,8 @@
    ],
    "severity": "flag",
    "built": true,
-   "question": "The code that answers experiments seems to make its own random numbers, which BroadBox cannot repeat. When BroadBox replays a run, should every experiment give the same result again?"
+   "question": "The code that answers experiments seems to make its own random numbers, which BroadBox cannot repeat. When BroadBox replays a run, should every experiment give the same result again?",
+   "answered_by": "assistant"
   },
   "A14": {
    "name": "With `experiment.one_at_a_time`, a second example request sent while a slow first one runs is refused, free, with `experiment_running`, and accepted once the first is stored",
@@ -247,7 +253,10 @@
    },
    "built": true,
    "severity_by": "part",
-   "question": "The example answer uses more than half of the space an agent has to type its final answer in one go. Will real answers stay under the limit?"
+   "question": "The example answer uses more than half of the space an agent has to type its final answer in one go. Will real answers stay under the limit?",
+   "answered_by": {
+    "over_half": "assistant"
+   }
   },
   "B6": {
    "name": "Every format keyword can be put into words; a `pattern` has a description; no unknown variable",
@@ -282,6 +291,10 @@
    "question": {
     "consent_field": "One part of the final answer has a name that sounds like publishing, visibility, release or consent. BroadBox settles those when a run starts, so an answer never asks for them. Does this part mean something else, such as how a drug is released?",
     "identity_field": "One part of the final answer asks the agent which AI model it is, for a contact, or how long it took. BroadBox records these itself. Is this part needed?"
+   },
+   "answered_by": {
+    "consent_field": "assistant",
+    "identity_field": "assistant"
    }
   },
   "B9": {
@@ -291,7 +304,8 @@
     "quick"
    ],
    "severity": "flag",
-   "built": false
+   "built": false,
+   "answered_by": "assistant"
   },
   "B10": {
    "name": "A tool description over 4,000 characters, or a request format over 5,000 bytes",
@@ -301,7 +315,8 @@
    ],
    "severity": "flag",
    "built": true,
-   "question": "The description of what one experiment may ask for is long enough that some agents may not read all of it. Can an experiment be described more simply?"
+   "question": "The description of what one experiment may ask for is long enough that some agents may not read all of it. Can an experiment be described more simply?",
+   "answered_by": "assistant"
   },
   "B11": {
    "name": "For a `program` field: the example program passes the run check and a two-phase evaluation; planted programs get the right status; example requests stay within the time allowed; no example request equals a held-out one",
@@ -314,7 +329,10 @@
     "largest_example": "flag"
    },
    "built": false,
-   "severity_by": "part"
+   "severity_by": "part",
+   "answered_by": {
+    "largest_example": "assistant"
+   }
   },
   "C1": {
    "name": "The evaluation runs without error on the reference answer, every uninformed answer and placeholder, the all-minimum and all-maximum answers, and an empty experiment log",
@@ -343,6 +361,9 @@
    "question": {
     "no_range": "The answer part \"{field}\" is a number with no lowest or highest allowed value, so BroadBox cannot make random answers to compare a good answer with. What is the lowest and the highest value an answer could sensibly have?"
    },
+   "answered_by": {
+    "no_range": "assistant"
+   },
    "severity_by": "part"
   },
   "C3": {
@@ -359,7 +380,10 @@
    },
    "built": true,
    "severity_by": "reference_kind",
-   "question": "One of the answers that BroadBox's check tried scores better than the answer you gave as the best one known. Is your answer still the right top of the scale?"
+   "question": "An answer that BroadBox tried scores better than the answer you gave as the best one known. Should that better answer become the best one known, or does something in how answers are scored need to change?",
+   "answered_by": {
+    "best_known": "scientist"
+   }
   },
   "C4": {
    "name": "The reference answer is above every uninformed answer, of every family, on every check world, in the declared direction",
@@ -370,7 +394,8 @@
    ],
    "severity": "flag",
    "built": true,
-   "question": "An answer made with no knowledge of the system scores as well as {reference}. Does the score still tell a good answer from a guess, and how?"
+   "question": "A guess, made with no knowledge of your data, scores as well as {reference}. How should the score tell a good answer from a guess?",
+   "answered_by": "scientist"
   },
   "C5": {
    "name": "Another world's reference answer scores among the uninformed answers",
@@ -380,7 +405,8 @@
    ],
    "severity": "flag",
    "built": true,
-   "question": "To test your sandbox, BroadBox draws several hidden systems the way a run draws one. The true answer for one of them also scores well on another. What do they all have in common, and is learning that the skill you want to measure?"
+   "question": "To test your sandbox, BroadBox draws several hidden systems the way a run draws one. The true answer for one of them also scores well on another. What do they all have in common, and is learning that the skill you want to measure?",
+   "answered_by": "assistant"
   },
   "C7": {
    "name": "A missing or invalid answer has no score; an absent scored field gives a status, never a number",
@@ -425,7 +451,8 @@
    ],
    "severity": "flag",
    "built": true,
-   "question": "This score can be reached by so few different answers that an agent could find the best one by trying answers and reading the scores. Should BroadBox keep the scores back until this set of hidden answers is no longer used for scoring?"
+   "question": "This score can be reached by so few different answers that an agent could find the best one by trying answers and reading the scores. Should BroadBox keep the scores back until this set of hidden answers is no longer used for scoring?",
+   "answered_by": "assistant"
   },
   "C11": {
    "name": "The scale's ceiling (the reference's score), the noise ceiling from replicates, and the best value a valid answer can reach when the truth has ties",
@@ -445,9 +472,14 @@
    "severity": "flag",
    "built": true,
    "question": {
-    "cannot_separate": "On the main score, an answer made with no knowledge of the system gets about the same as {reference}. Is this score the right main evidence that an agent learned something?",
+    "cannot_separate": "On the main score, a guess gets about the same as {reference}. Is this score the right main evidence that an agent learned something about your system?",
     "slow": "Scoring one final answer takes longer than the time you allowed for it. Can the scoring be made faster, or is a longer limit needed?",
     "repeats_report": "The final score for an experiment equals the number the agent already saw when it ran that experiment, so the agent could read its score off its own results. Is this score meant to show only that the agent finished?"
+   },
+   "answered_by": {
+    "cannot_separate": "scientist",
+    "slow": "assistant",
+    "repeats_report": "assistant"
    }
   },
   "D1": {
@@ -469,7 +501,8 @@
    ],
    "severity": "flag",
    "built": true,
-   "question": "A short program that plays your sandbox sensibly, using only the allowed experiments, scores no better than answers made with no knowledge of the system. What other evidence shows that the experiments teach something?"
+   "question": "A short program that runs the experiments sensibly scores no better than a guess. What other evidence shows that your experiments teach something?",
+   "answered_by": "scientist"
   },
   "D3": {
    "name": "A reference strategy's answer for one world, scored on another, falls back among the uninformed answers",
@@ -479,10 +512,11 @@
    ],
    "severity": "flag",
    "built": true,
-   "question": "To test your sandbox, BroadBox draws several hidden systems the way a run draws one. The answer that a short program worked out for one of these hidden systems also scores well on another. Does its score come from the experiments, or from something all of them share?"
+   "question": "To test your sandbox, BroadBox draws several hidden systems the way a run draws one. The answer that a short program worked out for one of these hidden systems also scores well on another. Does its score come from the experiments, or from something all of them share?",
+   "answered_by": "assistant"
   },
   "D4": {
-   "name": "The best reference strategy's scaled score against the stated expectation or 0.9; parts of a result no strategy lifts above uninformed",
+   "name": "Parts of a result that no reference strategy lifts above uninformed answers",
    "level": "semantic",
    "mode": [
     "quick",
@@ -492,20 +526,36 @@
     "reach": "info",
     "unreached_part": "flag"
    },
-   "built": true,
+   "built": false,
    "severity_by": "part",
-   "question": "No simple scripted approach lifts this part of the score above answers made with no knowledge of the system. Can this part be reached with the allowed number of experiments?"
+   "question": {
+    "unreached_part": "A short program that runs the experiments sensibly does no better than a guess on one part of the answer. Can that part be learned with the experiments allowed?"
+   },
+   "answered_by": {
+    "unreached_part": "scientist"
+   }
   },
   "D5": {
-   "name": "Each shortcut strategy is not above uninformed answers, or its scaled score is at most half the best reference strategy's",
+   "name": "Each shortcut strategy, and a model's answer without experiments, is not above uninformed answers or gains at most half of what the best reference strategy gains over the floor",
    "level": "semantic",
    "mode": [
     "quick",
     "full"
    ],
-   "severity": "flag",
+   "severity": {
+    "shortcut": "flag",
+    "model_prior": "flag"
+   },
    "built": true,
-   "question": "A shortcut (a way to score well without learning the system) gets more than half the score of a short program that runs the experiments sensibly. Is that intended, and what does a high score then show?"
+   "severity_by": "part",
+   "question": {
+    "shortcut": "A shortcut, a way to score well without learning your system, gets more than half of what a short program that runs the experiments sensibly gains over a guess. Is that intended, and what does a high score then show?",
+    "model_prior": "A model that answered from what it already knows, with no experiments, scores {model_score}, against {compare_score} for {compare}. Can this question be answered without experiments, and if so, what would make the experiments matter?"
+   },
+   "answered_by": {
+    "shortcut": "scientist",
+    "model_prior": "scientist"
+   }
   },
   "D6": {
    "name": "No reference strategy is declared",
@@ -520,10 +570,14 @@
    },
    "built": true,
    "severity_by": "reference_kind",
-   "question": "No simple scripted approach that only uses the allowed experiments has been written, so nothing yet shows that the experiments can lead to a good answer. What other evidence is there: an answer worked out by a person, a known rule that the scoring recovers, controls with a known outcome, or an expert's assessment?"
+   "question": "No short program that runs the experiments sensibly has been written for this sandbox, so nothing yet shows that the experiments can lead to a good answer. What other evidence is there: an answer worked out by a person, a known rule that the scoring recovers, controls with a known outcome, or an expert's assessment?",
+   "answered_by": {
+    "true_answer": "scientist",
+    "best_known": "scientist"
+   }
   },
   "D7": {
-   "name": "The baseline table: the floor, the reference answer, ceilings, strategies, every uninformed family and placeholders, per world, raw and scaled",
+   "name": "The baseline table: the floor, the reference answer, ceilings, strategies, human-designed baselines, a model's answer without experiments, every uninformed family and placeholders, per world, as raw scores",
    "level": "semantic",
    "mode": [
     "quick"
@@ -571,6 +625,11 @@
     "bought": "A measurement the agent should have to spend an experiment on appears in a file that the agent may read, as anyone with the sandbox can. Is it an invented number, or a real one?",
     "in_code": "Some values written in the sandbox's code (its Python files) also appear in the hidden data, which only BroadBox's team receives. Anyone with the sandbox's code can read them, and so may the agent. Are these values meant to be public, and if so, why? If not, should they move into the private folder (the folder of hidden files) so that the code reads them from there?",
     "example_values": "Some numbers in the example (the Example line of the specification, or the example result file) are the same as the result that your hidden data or model gives for that same experiment. The example is shown to everyone who reads the sandbox, including the agent, so it should use invented numbers. Are these numbers real measurements?"
+   },
+   "answered_by": {
+    "bought": "assistant",
+    "in_code": "assistant",
+    "example_values": "assistant"
    }
   },
   "E4": {
@@ -580,7 +639,8 @@
     "quick"
    ],
    "severity": "flag",
-   "built": false
+   "built": false,
+   "answered_by": "assistant"
   },
   "E5": {
    "name": "Every numeric `same_case` field has a grid or a resolution; the held-out digest is the same across two builds; no two cases of one set share a case key",
@@ -616,7 +676,10 @@
    "parts_not_built": [
     "near_copy"
    ],
-   "question": "Some cases are kept back for scoring, and the agent may not measure them. An experiment that is allowed, and very close to one of them, gives back that case's own result. Should experiments near these cases be refused too?"
+   "question": "Some cases are kept back for scoring, and the agent may not measure them. An experiment that is allowed, and very close to one of them, gives back that case's own result. Should experiments near these cases be refused too?",
+   "answered_by": {
+    "near_copy": "assistant"
+   }
   },
   "E8": {
    "name": "A secret held-out case runs, is priced and is reported like any other request",
@@ -630,7 +693,10 @@
     "overlap_rate": "flag"
    },
    "built": false,
-   "severity_by": "part"
+   "severity_by": "part",
+   "answered_by": {
+    "overlap_rate": "assistant"
+   }
   },
   "E9": {
    "name": "The oracle never receives a held-out set during a run; reports do not change when held-out truths are permuted; no report or stage input holds truths a later stage scores",
@@ -647,6 +713,11 @@
    },
    "built": false,
    "severity_by": "part",
+   "answered_by": {
+    "permuted_truths": "assistant",
+    "later_stage_truths": "assistant",
+    "after_lock_key": "assistant"
+   },
    "by_construction": [
     "oracle_never_receives"
    ]
@@ -666,7 +737,14 @@
    },
    "built": true,
    "severity_by": "part",
-   "question": "The agent is told something other than what the system really is, and no give-away words are listed. Are there words, such as the name of the real system or of the hidden rule, that would give the answer away if the agent saw them?"
+   "question": {
+    "empty_list": "The agent is told something other than what your system really is. Are there words, such as the name of the real system or of the hidden rule, that would give the answer away if the agent saw them?",
+    "judged_packet": "What the judges read with an answer holds words that could give the answer away. Is that intended?"
+   },
+   "answered_by": {
+    "empty_list": "scientist",
+    "judged_packet": "assistant"
+   }
   },
   "E11": {
    "name": "Agent-facing text does not change with the seed, or between variants that differ only in hidden settings",
@@ -680,7 +758,10 @@
     "prose_between_variants": "flag"
    },
    "built": false,
-   "severity_by": "part"
+   "severity_by": "part",
+   "answered_by": {
+    "prose_between_variants": "assistant"
+   }
   },
   "E12": {
    "name": "After a lock the agent sees only what the release rule and `results_to_agent` allow",
@@ -704,7 +785,10 @@
     "case_bought_elsewhere": "flag"
    },
    "built": false,
-   "severity_by": "part"
+   "severity_by": "part",
+   "answered_by": {
+    "case_bought_elsewhere": "assistant"
+   }
   },
   "E14": {
    "name": "For a list marked `as_given` or written into prose: the as-listed and reversed answers score inside the random answers' range",
@@ -713,7 +797,8 @@
     "quick"
    ],
    "severity": "flag",
-   "built": false
+   "built": false,
+   "answered_by": "assistant"
   },
   "E15": {
    "name": "The private upload, the reference answer and the strategies are absent from the agent's container",
@@ -733,7 +818,8 @@
    ],
    "severity": "flag",
    "built": true,
-   "question": "The agent can use the web, and what an experiment returns can be found or worked out elsewhere, from published results or a known model. Is it intended that the agent may look results up instead of running the experiments?"
+   "question": "The agent can use the web, and what an experiment returns can be found or worked out elsewhere, from published results or a known model. Is it intended that the agent may look results up instead of running the experiments?",
+   "answered_by": "scientist"
   },
   "E17": {
    "name": "`elsewhere.rule` is `secret` with web access on",
@@ -743,7 +829,8 @@
    ],
    "severity": "flag",
    "built": true,
-   "question": "The hidden rule is meant to be secret, and the agent can use the web. Could the rule, or code that implements it, be found there?"
+   "question": "Your hidden rule is meant to be secret, and the agent can use the web. Could the rule, or code that carries it out, be found there?",
+   "answered_by": "scientist"
   },
   "E18": {
    "name": "A result over fewer than 10 cases is held until the answer key closes",
@@ -761,7 +848,8 @@
     "quick"
    ],
    "severity": "flag",
-   "built": false
+   "built": false,
+   "answered_by": "assistant"
   },
   "F1": {
    "name": "The instructions name a standard tool the variant lacks; other tools, files, paths or commands named in creator text do not exist in the run",
@@ -776,7 +864,10 @@
    },
    "built": true,
    "severity_by": "part",
-   "question": "The text for the agent names a file, a tool or a field that does not exist when the agent runs. Is the name meant, or is it left over from an earlier draft?"
+   "question": "The text for the agent names a file, a tool or a field that does not exist when the agent runs. Is the name meant, or is it left over from an earlier draft?",
+   "answered_by": {
+    "unknown_name": "assistant"
+   }
   },
   "F2": {
    "name": "Every limit the configuration sets for the agent is shown in the agent-visible text; a literal number in creator-written text equals a configured value",
@@ -790,7 +881,10 @@
    },
    "built": true,
    "severity_by": "part",
-   "question": "A number written out in the text for the agent is the same as a setting of the sandbox, such as the number of experiments allowed. If the setting changes later, the text will be wrong. Is the number meant exactly as written?"
+   "question": "A number written out in the text for the agent is the same as a setting of the sandbox, such as the number of experiments allowed. If the setting changes later, the text will be wrong. Is the number meant exactly as written?",
+   "answered_by": {
+    "literal_number": "assistant"
+   }
   },
   "F3": {
    "name": "No phrase promises what the run's limits contradict, such as unlimited time",
@@ -800,7 +894,8 @@
    ],
    "severity": "flag",
    "built": true,
-   "question": "The text for the agent promises something that the run's limits do not allow, such as unlimited time. Is the phrase meant?"
+   "question": "The text for the agent promises something that the run's limits do not allow, such as unlimited time. Is the phrase meant?",
+   "answered_by": "assistant"
   },
   "F4": {
    "name": "The report records the digests of the effective configuration, the composed opening message, the tool text and the public description per variant, and the hidden-state digests of the check seeds",
@@ -818,7 +913,8 @@
     "quick"
    ],
    "severity": "flag",
-   "built": false
+   "built": false,
+   "answered_by": "assistant"
   },
   "G1": {
    "name": "With `experiment.minimum` set: `submit` below it is refused with the count, and the limits text states it",
@@ -832,6 +928,9 @@
    },
    "built": false,
    "severity_by": "part",
+   "answered_by": {
+    "rate": "assistant"
+   },
    "by_construction": [
     "refused_below_minimum"
    ]
@@ -897,6 +996,9 @@
    "question": {
     "placeholder": "Some text that the agent or a reviewer will read still looks like a placeholder, such as \"to be supplied\". What should it say?"
    },
+   "answered_by": {
+    "placeholder": "assistant"
+   },
    "severity_by": "part"
   },
   "H2": {
@@ -922,6 +1024,10 @@
    "question": {
     "shortcut": "You named a shortcut: a way to score well without learning the system. No simple scripted approach tries it yet, so its score is not measured. What do you expect it to score, and should a high score from it count as success?",
     "not_sure": "You answered \"not sure\" for {label}, so BroadBox used {took}. Is that what you want?"
+   },
+   "answered_by": {
+    "shortcut": "assistant",
+    "not_sure": "scientist"
    },
    "severity_by": "part"
   },
@@ -955,6 +1061,10 @@
   "E16 is a flag (13.7 gives a hard failure): whether the agent gets web access is the sandbox designer's decision.",
   "B8, part `consent_field`, is a flag (13.7 gives a hard failure): it matches field names by words such as `release`, which a field like `drug_release` also holds.",
   "E3, part `in_code` (flag): a hidden value in a Python file of the sandbox outside `private/` and `local/`.",
-  "E3, part `example_values` (flag): in a sandbox with one fixed hidden system, numbers of the example report or of the specification's Example line that equal the real report of the example request."
+  "E3, part `example_values` (flag): in a sandbox with one fixed hidden system, numbers of the example report or of the specification's Example line that equal the real report of the example request.",
+  "`answered_by` (2026-11-21): every flag test or part names who answers it, `scientist` or `assistant`, as a mapping by part (or by kind of reference answer) where the test has parts. A note in `check_notes` with `\"by\": \"assistant\"` answers an assistant flag; on a scientist flag or a hard failure it is no answer and no exception request.",
+  "D5, part `model_prior` (flag): a model's answer without experiments (`baselines/no-experiments.json`, `\"kind\": \"model_without_experiments\"`) that is above uninformed answers and gains more than `shortcut.max_scaled_share` of the best reference strategy's gain over the floor, or of the reference answer's where no reference strategy runs. The shortcut part's findings keep no part name, so notes written before still match.",
+  "D4 is not run (2026-11-21): its `reach` part, the best reference strategy's scaled score against `reach.top_scaled`, was removed because raw scores are the record; its `unreached_part` flag is not built. `reach.top_scaled` stays as contract 13.3 names it and is not read.",
+  "C12, part `exact_ties` (information): a primary result whose scoring is exact (a tie width of 0) and that states no `ties_within`."
  ]
 }

@@ -31,7 +31,8 @@ AGENTS.md                  the coding assistant's instructions; it reads this fi
 HELPER.md                  how the assistant interviews you
 REFERENCE.md               the formats of every file the assistant writes
 SPECIFICATION-TEMPLATE.md  the blank specification the assistant fills in with your answers
-review/                    the reviewer's instructions and questions, and the draft notebook rubric
+review/                    instructions for the reviewer and for a model answering without experiments, the
+                           reviewer's questions, and the draft notebook rubric
 examples/                  four example sandboxes to copy
   recorded-measurements/   a table of measurements; no code       the answer is a list of predicted values
   gene-network/            rules we wrote; two sizes              experiments change it; the answer is its wiring

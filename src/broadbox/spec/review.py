@@ -42,15 +42,17 @@ class TableSummary:
 
 @dataclass
 class MainResultScores:
-    """What four kinds of answer score on the main result, on the check world."""
+    """What each kind of answer scores on the main result, on the check world, as raw scores."""
 
     uninformed: object = None                      # the best fixed uninformed baseline's score
     uninformed_answer: str | None = None           # in words: "the average of everything measured"
     reference_strategy: object = None              # a scripted reference strategy's score
     reference_strategy_name: str | None = None
     reference_strategy_builtin: bool = False
-    human_baseline: object = None
-    human_baseline_name: str | None = None
+    beats_guessing: bool | None = None             # that strategy is above every answer made with no knowledge
+    shortcuts: list = field(default_factory=list)          # (name, score) of each shortcut strategy
+    human_baselines: list = field(default_factory=list)    # (name, score) of each human-designed baseline
+    model_answers: list = field(default_factory=list)      # (name, model, score): a model's answer without experiments
     reference_answer: object = None                # the reference answer's score
     reference_answer_kind: str | None = None       # true_answer, best_known, sample
     random_p95: object = None                      # random answers reach this one time in twenty
@@ -265,37 +267,41 @@ def _random_line(sc: MainResultScores) -> str:
     return line + "."
 
 
+REFERENCE_ON_SHEET = {"true_answer": "The true answer", "best_known": "The best answer known so far",
+                      "sample": "The sample answer"}
+SHORTCUT = "a shortcut (a way to score well without learning the system)"
+MODEL = "a model's answer without experiments"
+
+
 def _scores_lines(v, sc: MainResultScores) -> list[str]:
-    """The scores on the main result: how to read the scale first, then one score per line (rehearsals of
-    2026-11-20: five of six scientists stumbled on the scale when it came last, after one long sentence)."""
+    """The scores on the main result, one raw score per line (2026-11-21: raw results are the record, and the
+    scale with its "halfway" mark is gone), then whether the short program beats guessing."""
     main = next((r for r in v.results if r.role == "primary"), None)
-    lower = main is not None and main.direction == "lower"
     head = "Scores on the main result" + (f", {main.name.replace('_', ' ')}" if main is not None else "")
-    head += ", where lower is better" if lower else ""
-    if sc.reference_answer is not None and sc.uninformed is not None:
-        ref, lazy = float(sc.reference_answer), float(sc.uninformed)
-        head += (f": {_score(sc.reference_answer)} is the reference answer and {_score(sc.uninformed)} the best "
-                 "answer made with no knowledge")
-        if _score(sc.reference_answer) != _score(sc.uninformed):
-            side = "below" if ref > lazy else "above"
-            head += (f"; {_score((ref + lazy) / 2)} is halfway, and {side} {_score(sc.uninformed)} is worse than "
-                     "knowing nothing")
-    head += "."
+    if main is not None and main.direction in ("higher", "lower"):
+        head += f", where {main.direction} is better"
+    head += ":"
     if sc.averaged:
         head += f" {sc.averaged[0].upper()}{sc.averaged[1:]}."
-    ref_kind = {"true_answer": "the true answer", "best_known": "the best known answer",
-                "sample": "the sample answer"}.get(sc.reference_answer_kind or "true_answer", "the reference answer")
-    rows = [f"The reference answer (here: {ref_kind}): {_score(sc.reference_answer)}."]
+    ref_kind = REFERENCE_ON_SHEET.get(sc.reference_answer_kind or "true_answer", "The reference answer")
+    rows = [f"{ref_kind}: {_score(sc.reference_answer)}."]
+    # With a budget of 0 there are no experiments to run, and gate 1 does not apply, so no verdict is given.
+    experiments = v.budget != 0
+    plays = "runs the experiments" if experiments else "plays the sandbox"
     if sc.reference_strategy_name:
-        whose = "a short program built into BroadBox that plays the sandbox" if sc.reference_strategy_builtin else \
-            "a short program written for this sandbox that plays it"
+        whose = f"a short program built into BroadBox that {plays}" if sc.reference_strategy_builtin \
+            else f"a short program written for this sandbox that {plays}"
         rows.append(f"{sc.reference_strategy_name}, {whose} sensibly, with no AI: {_score(sc.reference_strategy)}.")
-    if sc.human_baseline_name:
-        rows.append(f"{sc.human_baseline_name}, {HUMAN}: {_score(sc.human_baseline)}.")
+    rows += [f"{name}, {SHORTCUT}: {_score(score)}." for name, score in sc.shortcuts]
+    rows += [f"{name}, {HUMAN}: {_score(score)}." for name, score in sc.human_baselines]
+    rows += [f"{name}, {MODEL} (from {model}): {_score(score)}." for name, model, score in sc.model_answers]
     here = f" (here: {sc.uninformed_answer})" if sc.uninformed_answer else ""
     rows.append(f"The best answer made with no knowledge{here}: {_score(sc.uninformed)}.")
     if sc.random_p95 is not None or sc.random_mean is not None:
         rows.append(_random_line(sc))
+    if sc.reference_strategy_name and sc.beats_guessing is not None and experiments:
+        rows.append(f"So {sc.reference_strategy_name} {'beats' if sc.beats_guessing else 'does not beat'} guessing "
+                    "on this result.")
     return [head] + ["  " + row for row in rows]
 
 

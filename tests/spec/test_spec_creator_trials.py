@@ -261,8 +261,7 @@ def test_random_answers_are_shown_with_their_average_and_the_bar_an_answer_must_
         "Random answers: 0.03 on average; one time in twenty they reach 0.34. An answer must beat 0.34 to count as "
         "better than guessing.")
     assert sheet_line(text, "Scores on the main result") == (
-        "Scores on the main result, potency rank correlation: 1.00 is the reference answer and 0.00 the best answer "
-        "made with no knowledge; 0.50 is halfway, and below 0.00 is worse than knowing nothing.")
+        "Scores on the main result, potency rank correlation, where higher is better:")
     lines = [ln.strip() for ln in text.splitlines()]
     assert lines.index(sheet_line(text, "Scores on the main result")) < lines.index(sheet_line(text, "Random answers"))
     # A yes-or-no result gives how often random answers are right.

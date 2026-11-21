@@ -344,7 +344,7 @@ def test_the_named_test_catches_the_planted_defect(case, tmp_path):
                                 else 0)
     printed = result.text
     section = "1. Hard failures: fix each one, or ask the core team for an exception" if case.status == "hard_failure" else \
-        "2. Flags: questions for the scientist, whose confirmed answers go to the core team"
+        "2. Flags: questions for the scientist, and technical points the assistant may answer itself"
     assert f"  {case.test}" in printed[printed.index(section):]
 
 

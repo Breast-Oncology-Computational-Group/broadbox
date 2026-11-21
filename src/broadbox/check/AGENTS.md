@@ -24,16 +24,16 @@ with no knowledge of the system does not. Its report opens with the review sheet
 
 | File | What it holds |
 |---|---|
-| `check-policy.json`, `policy.py` | The policy file of 13.3: one entry for each of the 77 tests of 13.7, sampling, thresholds |
+| `check-policy.json`, `policy.py` | The policy file of 13.3: one entry for each of the 77 tests of 13.7, sampling, thresholds, and who answers each flag (`answered_by`) |
 | `engine.py` | `run_check`: the order of the tests, the guard that turns a failure of `check` itself into an `error`, full mode's image build |
 | `outcome.py` | `Finding`, the statuses, `Recorder` (`passed`, `fail`, `info`, `skipped`, `unchecked`, `error`) |
 | `context.py` | `Run`, `VariantRun`, `CheckWorld`, `Examples`; `fix_noise` |
 | `static.py` | H1, H3 to H5, B5, B6, B8, B10, F1 to F3, G4, A13, E10 (hints, empty list), E16, E17 |
 | `functional.py` | A2 to A8, A10, A11, B1, B2, B4, C7, D1, E2, E5, E6, E12, G3, H2 |
-| `semantic.py` | The baseline tables, C1 to C5, C8 to C12, D2 to D7, the two gates, human-designed baselines |
-| `uninformed.py`, `generate.py`, `scoring.py` | Uninformed answers per field type; values from a JSON Schema; scoring, the floor, "above uninformed", the scaled score |
+| `semantic.py` | The baseline tables, C1 to C5, C8 to C12, D2, D3, D5 to D7, the two gates, `baselines/` (human-designed baselines and a model's answer without experiments) |
+| `uninformed.py`, `generate.py`, `scoring.py` | Uninformed answers per field type; values from a JSON Schema; scoring, the floor, "above uninformed", the scaled score (read only for D5's `measured`) |
 | `leak.py` | The agent-visible surface, E1, E3, E10 (words), E15 |
-| `drafts.py`, `jsonedit.py`, `notes.py` | What `check` writes: drafts, and the `measured` values of notes. `notes.attach` attaches notes to flags and, as exception requests, to hard failures |
+| `drafts.py`, `jsonedit.py`, `notes.py` | What `check` writes: drafts, and the `measured` values of notes. `notes.attach` attaches notes to flags and, as exception requests, to hard failures, and says when a note by the assistant answers nothing |
 | `sheet.py`, `report.py` | The facts of the review sheet; the JSON report and the readable report |
 | `../pack.py`, `../commands/check.py`, `../commands/pack.py` | The archives; the two commands |
 
@@ -68,8 +68,8 @@ end as `error`, the traceback goes to `.broadbox/check-faults.log`, and the repo
   key derived from the sandbox name, task, variant and check seed. Only timings differ between two runs.
 - **Every hard failure and flag carries `message` (what was found, with the measured values), `fix` (one
   sentence on what to change), `where` (file and entry) and `measured`.** A flag also carries its fixed question
-  for the scientist, from the policy file. Messages from lower layers are split at their first sentence
-  (`static.split_fix`).
+  for the scientist, from the policy file, and `answered_by`, who answers it (2026-11-21, below). Messages from
+  lower layers are split at their first sentence (`static.split_fix`).
 - **A guarantee the box server enforces is a self-test.** `Recorder.fail` turns a failed part marked
   `by_construction` in the policy file into an `error`.
 - **Four terms stay apart** in every printed row and sentence: reference answer, uninformed baseline,
@@ -107,8 +107,11 @@ changes the file it is the creator's and is never rewritten.
   a pass, and points at `not_run_in_this_version` in the JSON report for their names.
 - **The unit of every count is a test.** A test's status is the worst status among its findings over every
   variant, so the counts sum to the number of tests in the policy file (77), as in 13.8's worked example. `readiness.flags` is the number of tests whose
-  status is `flag`; such a test is answered when every one of its flag findings has an answered note.
-- A note matches a flag by `test` and by `variant` (`null` covers every variant). A noted flag whose measured
+  status is `flag`; such a test is answered when every one of its flag findings has an answered note. Since
+  2026-11-21 `readiness` and `counts` also split the flags by who answers them ("Who answers a flag", below).
+- A note matches a flag by `test` and by `variant` (`null` covers every variant), and, where a test has a note
+  of each kind, by who may answer it (`notes._pick`; a note by the assistant answers only an assistant's flag).
+  A noted flag whose measured
   values moved by more than 2% of their size (`notes.TOLERANCE`) is "changed": it is printed with its old note,
   counts as without a note, and the report says to ask again and delete the note's `measured`. A note on a hard
   failure is an exception request (next section).
@@ -199,18 +202,109 @@ tests at the end of `tests/pack/test_pack_archives.py`.
   words such as `release`, so `drug_release` matched; its fix now says to keep a field that means something else
   and record that in the note, and its question asks whether the part means something else.
 
-## Tests built in this version (59 of 77)
+## Who answers a flag, raw scores, and a model's answer without experiments (2026-11-21)
+
+An interface agreed with the documentation of the same day (root `AGENTS.md`, `HELPER.md`, `REFERENCE.md`).
+Tests: `tests/check/test_check_raw_scores_and_routing.py`, the routing tests at the end of
+`tests/check/test_check_policy.py`, `test_a_note_may_say_the_assistant_answered_it_and_nothing_else` in
+`tests/config/test_config_malformed.py`, and the plain-line test at the end of
+`tests/spec/test_spec_statement_review.py`.
+
+1. **Notes say who answered.** A `check_notes` entry may carry `"by": "assistant"` (the reader accepts that value
+   only, `config.entries.NoteBy`): the coding assistant answered a technical flag itself and the scientist never
+   saw the note. Without `by` the scientist confirmed it. `Finding.note_by` and the JSON's `note_by` are
+   `assistant` or `scientist`; the readable report labels a note `report.NOTE_BY_SCIENTIST` or
+   `report.NOTE_BY_ASSISTANT`.
+2. **Flags are routed.** Every flag test or part in the policy has `answered_by`, `scientist` or `assistant`
+   (`CheckEntry.answered_by_for`, keyed like `severity_for`; a part the mapping does not name takes its one value,
+   else the scientist). `Recorder` stores it on every flag finding (`Finding.answered_by`, JSON `answered_by`).
+   For the scientist: C3 (`best_known`), C4, C12 `cannot_separate`, D2, D4 `unreached_part`, D5 (both parts), D6,
+   E10 `empty_list`, E16, E17, H3 `not_sure`; every other flag is the assistant's. In part 2 a scientist's flag
+   starts "Ask the scientist: <question>"; an assistant's starts "For the assistant: <fix> Fix it if you can. If
+   it is intended, record a note that says why, with "by": "assistant"." (`report.FOR_ASSISTANT`), and ends with
+   "If the answer turns on the science, ask the scientist instead: <question>" and the JSON form of a note with
+   `"by": "assistant"`. Fix texts of assistant flags that used to say "Ask the scientist" now say what to do and
+   when to ask (C2 `no_range`, C10, H1 `placeholder`, H3 `shortcut`).
+   - A note by the assistant answers only an assistant flag. On a scientist flag, and on a hard failure, it is
+     attached with `note_state: "needs_scientist"` and answers nothing: part 2 says `report.NEEDS_SCIENTIST`,
+     part 1 says it is no exception request, and `exception_request` stays false. `notes._pick` lets one test
+     carry a note of each kind: a finding the scientist must answer prefers a note the scientist confirmed, an
+     assistant's finding prefers the assistant's note, and then a variant's own note before one for every
+     variant. A note left over that way is listed as "not used: another note on the same test stands beside its
+     findings".
+   - Counts (`report._routed_counts`, in `counts` and `readiness`): `flags_for_scientist`, `flags_for_assistant`,
+     `flags_without_note_for_scientist`, `flags_without_note_for_assistant`, `flags_answered_by_assistant`. The
+     unit is a test once per person who answers part of it, so C12 with a flag of each kind counts once in each.
+     `flags` and `flags_without_note` stay per test and feed the status, which keeps 15.7's wording. The counts
+     line adds "Technical flags your assistant answers: 1, answered." when there is one; `plain_status` takes
+     the split (`spec/AGENTS.md`), and `pack`'s closing line names the technical flags apart.
+3. **Questions for the scientist name only what a scientist knows**: their data, their answer, their experiments,
+   "a guess", "an answer that gives every case the average", "a short program that runs the experiments
+   sensibly". `test_a_question_for_the_scientist_names_only_what_a_scientist_knows` forbids shuffled or permuted
+   values, random answers, percentiles, the floor, tie widths, the scale, uninformed answers, check worlds and
+   seeds in them. Those stay in the messages, which the assistant reads.
+4. **Raw scores everywhere people read.** The scaled score is gone from part 3's tables (one "score" column), the
+   other worlds' lines, "How to read the tables", the review sheet's score block (`spec/AGENTS.md` item 26), the
+   flag messages, `serve`'s summary and `pack` (which prints the report). `baselines` in the JSON has no `scaled`
+   or `scaled_median`, and `pooled.strategies` no `scaled`. `facts.best_reference_strategy` is `{"name", "score"}`
+   (the mean raw score over the check worlds); `facts.top_of_scale_reached` stays `null`.
+   - **D5 keeps its rule, computed in raw numbers** (`semantic._d5`, `_too_much`): above uninformed answers, and a
+     gain over the floor (the best guess) of more than `shortcut.max_scaled_share` of the best reference
+     strategy's gain on that world (of the reference answer's where no reference strategy runs; any gain where
+     there is neither). With a reference answer above the floor this is the same as the scaled comparison it
+     replaces; where the reference answer is within the tie width of the floor, the scaled rule flagged every
+     shortcut above guessing and the raw rule compares gains. The message: "On the check world of seed 1, the
+     shortcut scores 0.80 and the sensible program `pin_and_regress` 0.88, against 0.00 for the best guess: the
+     shortcut gets 0.80 of the 0.88 that experimenting adds." (`semantic._comparison`).
+   - **D5's `measured` on a flag keeps `scaled` and `best_reference_strategy_scaled`.** They are the fingerprint
+     that confirmed D5 notes are compared with (`gene-network`'s note holds them); renaming or dropping them would
+     mark every such note as changed. They are in the JSON report and `sandbox.json` only, never printed. D5's
+     pass finding and the new part's findings are raw.
+   - **D4 is not run.** Its `reach` part compared the best reference strategy's scaled score with
+     `reach.top_scaled` (0.90) or the strategy's `expect`; it is removed, and `unreached_part` was never built,
+     so the policy marks D4 `"built": false` and every report lists it under "Not run in this version".
+     `reach.top_scaled` stays in the policy as contract 13.3 names it, unread; `@strategy(expect=)` is accepted
+     and unread.
+   - **C12 `cannot_separate`** is worded in raw numbers: "On `x`, the true answer scores 0.000 and the best answer
+     made with no knowledge 0.000: they score the same, so the result cannot tell a good answer from a guess".
+5. **A model's answer without experiments** (`semantic.read_baselines`, `MODEL_KIND`). A subagent that sees only
+   `.broadbox/agent-view/<variant>/opening-message.txt` and `describe.txt` hands in an answer; the assistant saves
+   it as `baselines/no-experiments.json`, or `baselines/no-experiments-<variant>.json`, in the format of a
+   human-designed baseline plus `"kind": "model_without_experiments"` and `"model"`. Rules: `model` is required
+   with that kind; another `kind` is a problem; a file named `no-experiments*` with no `kind` is shown as the
+   model's answer with the problem that it lacks the kind; a file named `no-experiments-<variant>.json` with no
+   `variant` answers that variant. It is scored like any baseline and kept apart from the human-designed ones
+   everywhere: `WorldTable.model`, the JSON's `model_without_experiments` (per world, with `model`, and in
+   `pooled`), part 3's rows "a model's answer without experiments  <name>" ("Five kinds of row" when present),
+   `_who`, the review sheet's line, and never D6's `human_designed_baselines`.
+   - **D5, part `model_prior`** (flag, for the scientist): the same rule as a shortcut, with the reference
+     answer's gain where no reference strategy runs; the part reports, through `vr.not_tested`, why it could not
+     compare when there is neither. Its question fills `{model_score}`, `{compare_score}` and `{compare}` ("a
+     short program that runs the experiments", or "the true answer"). Its `measured` is raw (`model`, `file`,
+     `score`, `best_guess`, `compare`, `compare_score`; on a coarse result no average). It does not run where D5
+     does not (a budget of 0, a failed D1, a coarse result that cannot separate). Without the file the part is
+     skipped: one line in part 4 (`semantic.NO_MODEL`), no finding, so D5's status is the shortcut part's. With
+     a model's answer and no shortcut strategy, D5 shows the model part alone. The shortcut part's findings keep
+     no part name, so notes written before still match their measured values.
+6. **C12, part `exact_ties` (information).** For each primary result that states no `ties_within` and whose tie
+   width computes to 0 on the first check world, one line in part 3: "`x`: the scoring is exact, so only an
+   exact tie counts as "cannot separate"; state the smallest difference that counts with `ties_within`." It never
+   changes C12's status, and C12's logic is unchanged.
+
+## Tests built in this version (58 of 77)
 
 A1 (Docker only), A2, A3, A4, A5, A6, A7, A8, A10, A11 (full mode), A13, B1, B2, B4, B5, B6, B8, B10, C1, C2, C3,
-C4, C5, C7, C8, C9, C10, C11, C12, D1, D2, D3, D4 (reach), D5, D6, D7, E1, E2, E3, E5, E6, E7 (the spelling half
-only), E10, E12, E15 (full mode), E16, E17, E18, F1, F2, F3, F4, G3, G4, H1, H2, H3, H4, H5.
+C4, C5, C7, C8, C9, C10, C11, C12, D1, D2, D3, D5, D6, D7, E1, E2, E3, E5, E6, E7 (the spelling half only), E10,
+E12, E15 (full mode), E16, E17, E18, F1, F2, F3, F4, G3, G4, H1, H2, H3, H4, H5.
 
-Not built (`"built": false` in the policy file): A9, A14, B3, B7, B9, B11, E4, E8, E9, E11, E13, E14, E19, F5,
+Not built (`"built": false` in the policy file): A9, A14, B3, B7, B9, B11, D4, E4, E8, E9, E11, E13, E14, E19, F5,
 G1, G2, G5, G6. A14 came with decision D24 of 2026-11-19 (slow experiments), all of which is build step 6: the
 policy file holds it as 13.7 gives it, and every report lists it under "Not run in this version of BroadBox".
+D4 was built as its `reach` part only, which was removed on 2026-11-21 (below); its `unreached_part` flag was
+never built, so D4 is `not_run`.
 No count is written as a literal in the code: the report prints `len(policy.tests)`. B7, B11, E8, E9, E13, G1, G5 and G6 test entries the reader reports as not available. B3 and E19 need
-`public.py` and private-file tracking, which no example exercises. A9, B9, E4, E11, E14, F5 and G2 are next:
-each needs only what exists.
+`public.py` and private-file tracking, which no example exercises. A9, B9, E4, E11, E14, F5, G2 and D4's
+`unreached_part` are next: each needs only what exists.
 
 **E7 is half built.** Its numeric-neighbour half (contract 9.3 rule 5: a numeric field moved 1.5 resolutions or
 to the next grid value, an item dropped from or added to a list, bisection to the edge of the same-case rule) is
@@ -224,7 +318,8 @@ sandbox with a listed set.
    answer is for. `check` passes each `answer` through the box server's submission checks, scores it, and prints
    it in the baseline table and on the review sheet as a human-designed baseline. It never changes a test's
    outcome. A file that cannot be read or is refused is printed with the reason. The names of the scored ones
-   are in D6's measured values, since they are the other evidence D6 asks for.
+   are in D6's measured values, since they are the other evidence D6 asks for. A file with `"kind":
+   "model_without_experiments"` is a model's answer without experiments instead (2026-11-21, below).
 2. **Example files per variant.** `examples/<variant>/request.json`, `report.json`, `submission.json` and
    `refused/` replace the files directly under `examples/` for that variant only
    (`broadbox.runtime.examples.example_path`). The runtime's `example_requests` and the box server's `describe`
@@ -239,15 +334,17 @@ sandbox with a listed set.
    public list no longer holds, the fix sentence names the field and the list. For a set that BroadBox picks it
    adds that the pick follows the sandbox's `name`, so the list changed when the name changed.
 5. **The status `not_run`**, and the JSON fields `backend`, `not_run_in_this_version`, `written_by_check`,
-   `notices`, `unused_notes`, `seconds`, and per test `name`, `level`, `where`, `question`, `note_state`,
-   `findings`; per hard failure `exception_request`; `counts` and `readiness` `hard_failures_with_request` and
-   `hard_failures_without_request` (exception requests, above).
+   `notices`, `unused_notes`, `seconds`, and per test `name`, `level`, `where`, `question`, `answered_by`,
+   `note_by`, `note_state`, `findings`; per hard failure `exception_request`; `counts` and `readiness`
+   `hard_failures_with_request` and `hard_failures_without_request` (exception requests, above) and the flag
+   counts by who answers them (2026-11-21).
 6. **Policy keys** beside 13.3's: `sampling.minimum_draws`, `generated_requests`, `draw_seconds`; thresholds
    `scan.min_plain_number_run`, `answer.typed_limit_bytes`, `tool.max_description_chars`,
    `request.max_schema_bytes`, `report.inline_limit_chars`, `coarse.max_values`; per test `built`, `question`
-   (a sentence, or one per part; `{reference}`, `{label}`, `{took}` and `{field}` are filled in by
-   `Recorder.question`), `severity_by`, `by_construction`, `parts_not_built`; and `additions`, the list of what
-   this file adds to 13.7. The version stays `1.0`, the one the contract names for the hackathon.
+   (a sentence, or one per part; `{reference}`, `{label}`, `{took}`, `{field}`, and D5's `{model_score}`,
+   `{compare_score}` and `{compare}` are filled in by `Recorder.question`), `answered_by`, `severity_by`,
+   `by_construction`, `parts_not_built`; and `additions`, the list of what this file adds to 13.7. The version
+   stays `1.0`, the one the contract names for the hackathon.
 7. **What the agent will read** (`drafts.write_agent_view`): for each variant, the composed opening message
    and each section of `describe`, in `.broadbox/agent-view/<variant>/`. The scientist approves that text, and
    two of three trial assistants started `broadbox serve` only to show it. The files are named under "Written
@@ -482,9 +579,9 @@ A yeast growth table with two answer tables and a key to real names that had to 
 3. **"Write `evaluate` in `sandbox.py` instead"** was printed to sandboxes that had one. A2 now gives the fix of
    the runtime's `WorldError` (`private/reference.json` with an own `evaluate`); see `runtime/AGENTS.md`.
 4. **Scores a scientist can read.**
-   - Part 3 opens with "How to read the tables" (`report.how_to_read`): score, scaled, the floor, that a scaled
-     value below 0 is worse than the floor, and what each kind of random answer present is
-     (`uninformed.FAMILY_MEANING`). The floor counts each kind of random answer by its median, which is 0 on a
+   - Part 3 opens with "How to read the tables" (`report.how_to_read`): the score, the floor, and what each kind
+     of random answer present is (`uninformed.FAMILY_MEANING`). It explained a "scaled" column until 2026-11-21,
+     when the tables became raw scores only. The floor counts each kind of random answer by its median, which is 0 on a
      yes-or-no result although some random answers are right, so each table's header gives "random answers
      average ..." and each random row its average (`scoring.Family.stats` has `mean`).
    - Where a main result has two kinds of random answer, its row that the review sheet quotes (the 95th
@@ -516,23 +613,23 @@ Tests: the strings are pinned in `tests/check/test_check_report.py`, `test_check
   sentence per thing still missing (problems that block, questions without a confirmed answer, a test that
   broke inside BroadBox), then "Do not submit yet."; for a status that lets the sandbox go, what it means and,
   without Docker, that BroadBox repeats the checks after submission.
-- **Part 2** is headed "2. Flags: questions for the scientist, whose confirmed answers go to the core team"
-  (`report.PART_2`) and opens with `report.FLAGS_LEAD`: a flag needs an answer and never a fix; once it has a
-  note the scientist confirmed, it does not block. Each flag entry starts with "Ask the scientist", before
-  "Where", "Found" and "What to do"; the test's id and formal name stay as the block's first line. The old lead,
-  "A flag never blocks submission", sat beside "Not ready for review: 1 flag without a note".
+- **Part 2** is headed "2. Flags: questions for the scientist, and technical points the assistant may answer
+  itself" (`report.PART_2`, since 2026-11-21) and opens with `report.FLAGS_LEAD`: a flag needs an answer and
+  never a fix; once it has its note, it does not block; each flag says who answers it. A flag for the scientist
+  starts with "Ask the scientist", before "Where", "Found" and "What to do"; a flag for the assistant starts with
+  "For the assistant" (below). The test's id and formal name stay as the block's first line. The old lead, "A
+  flag never blocks submission", sat beside "Not ready for review: 1 flag without a note".
 - **The review sheet's heading** is `report.SHEET_HEADING`: "Your sandbox as BroadBox understood it (the review
   sheet). If it describes your sandbox, say "yes, this is my sandbox"; if not, say what is wrong." The
   statement's heading is `spec.review.STATEMENT_HEADING`, with an "In short" line under it
   (`spec/AGENTS.md` item 24).
 - **Part 3**: the replicates row is "your replicates against each other", remark "about the best any answer can
   expect" (C11's line says the same); a placeholder row's remark is "BroadBox labels it a placeholder" (it was
-  "tagged"); D4's reach line names BroadBox's standard target for a sensible program (0.90) and says it is only
-  information.
+  "tagged"). D4's reach line is gone since 2026-11-21.
 - **The policy's questions** for A5, A13, C5, D2, D3, D5 and E3 (`bought`): "versions" meant both check worlds
-  and variants, so C5 and D3 say "BroadBox draws several hidden systems the way a run draws one"; D2, D3 and D5
-  say "a short program that plays your sandbox sensibly" where they said "scripted approach" or "your reference
-  strategy". D4, D6 and H3 keep "simple scripted approach".
+  and variants, so C5 and D3 say "BroadBox draws several hidden systems the way a run draws one"; D3 says "a
+  short program", and since 2026-11-21 the questions for the scientist say "a short program that runs the
+  experiments sensibly" and "a guess" (below). H3's `shortcut` keeps "simple scripted approach".
 - **`check --full` without Docker** (`commands.check.NO_DOCKER`) and `pack`'s quick-mode line both say the quick
   test is enough to submit and BroadBox runs the full test itself.
 - **`pack`**: the counts line, the status and its plain line, as at the end of `check`'s report. The plain line
@@ -666,8 +763,8 @@ image look are tested there with a faked `subprocess.run` (`tests/check/test_che
   `reading.exact(request)`.
 - A message may quote what an agent could see (a refusal's problems, a strategy's traceback). It may not quote
   `Fault.detail` or anything from `world.hidden`.
-- A new flag needs a `question` in the policy file, in words a scientist knows;
-  `tests/check/test_check_policy.py` checks both.
+- A new flag needs a `question` in the policy file, in words a scientist knows, and an `answered_by`;
+  `tests/check/test_check_policy.py` checks all three. A question for the scientist names no technical detail.
 - A hidden number rarely stands alone. When adding a source to E3, mark which numbers are the hidden ones
   (`Runs.add(..., hidden=mask)`), or the public numbers beside them will match somewhere.
 - `check` is run while other packages change. Compare two reports without `seconds` and

@@ -29,12 +29,14 @@ Results before the final answer: yes, after each experiment (default)
 Budget: <how many experiments>
 
 ## 4. What should it submit?
-Final submission: <each part in a sentence, and whether it is compared with the truth or only read by reviewers>
+Final submission: <each part in a sentence, and whether it is compared with the truth or only read by reviewers;
+for each number, its lowest and highest sensible value>
 
 ## 5. How will we evaluate success?
 Held-out cases: <none | told to the agent | hidden from the agent>, <how many, and what is new about them>
 Evaluation: <each number that comes out: a short name, what it means, and whether higher or lower is better;
-which one is the main evidence that the agent learned something>
+which one is the main evidence that the agent learned something; for a number scored exactly, the smallest
+difference you would call real>
 Shortcuts: none that I know (default)
 
 ## 6. How do we know the sandbox works?

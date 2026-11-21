@@ -40,9 +40,17 @@ def table_summary(vr: VariantRun) -> TableSummary | None:
                         control_rows=None)
 
 
+def _mean_over(b: dict, key: str, name: str):
+    """A row's mean over the check worlds, for a coarse result whose sheet gives averages; None where a world has
+    no score for it."""
+    scores = [next((x["score"] for x in w.get(key) or () if x["name"] == name), None) for w in b["worlds"]]
+    return sum(scores) / len(scores) if scores and all(s is not None for s in scores) else None
+
+
 def main_scores(vr: VariantRun, run: Run | None = None) -> MainResultScores | None:
-    """What an uninformed baseline, the scripted reference strategy, a human-designed baseline and the reference
-    answer score on the main result, on the first check world."""
+    """What each kind of answer scores on the main result, on the first check world, as raw scores: the reference
+    answer, the best scripted reference strategy, each shortcut, each human-designed baseline, a model's answer
+    without experiments, the best uninformed baseline and random answers."""
     primary = next((name for name, b in vr.baselines.items() if b.get("role") == "primary"), None)
     if primary is None or not vr.baselines[primary]["worlds"]:
         return None
@@ -59,11 +67,10 @@ def main_scores(vr: VariantRun, run: Run | None = None) -> MainResultScores | No
     if strategies:
         value = best([s["score"] for s in strategies], direction)
         strat = next(s for s in strategies if s["score"] == value)
-    human = [h for h in w["human_designed"] if h["score"] is not None]
-    hb = None
-    if human:
-        value = best([h["score"] for h in human], direction)
-        hb = next(h for h in human if h["score"] == value)
+    shortcuts = [(s["name"], s["score"]) for s in w["strategies"] if s["role"] == "shortcut" and s["score"] is not None]
+    human = [(h["name"], h["score"]) for h in w["human_designed"] if h["score"] is not None]
+    models = [(h["name"], h.get("model"), h["score"]) for h in w.get("model_without_experiments") or ()
+              if h["score"] is not None]
     ref = w.get("reference") or {}
     # The kinds of random answer: the one whose 95th percentile is the higher bar is quoted. Part 3 of the report
     # says which kind that is, and why (`report.how_to_read`, `report._table`).
@@ -77,6 +84,7 @@ def main_scores(vr: VariantRun, run: Run | None = None) -> MainResultScores | No
         # A coarse result: its tests compare averages over the check worlds, and so does the sheet.
         n, many = pooled["worlds"], pooled["worlds"] != 1
         means = {s["name"]: s["mean"] for s in pooled["strategies"]}
+        verdicts = {s["name"]: s["above_uninformed"] for s in pooled["strategies"]}
         fixed_means = [v for v in pooled["fixed"].values() if v is not None]
         marks = {f: m for f, m in pooled["p95"].items() if m is not None}
         mark = best(list(marks.values()), direction) if marks else None
@@ -89,7 +97,12 @@ def main_scores(vr: VariantRun, run: Run | None = None) -> MainResultScores | No
             reference_strategy=means.get(strat["name"]) if strat else None,
             reference_strategy_name=strat["name"] if strat else None,
             reference_strategy_builtin=bool(strat and strat.get("built_in")),
-            human_baseline=hb["score"] if hb else None, human_baseline_name=hb["name"] if hb else None,
+            beats_guessing=verdicts.get(strat["name"]) if strat else None,
+            shortcuts=[(name, means.get(name)) for name, _ in shortcuts if means.get(name) is not None],
+            human_baselines=[(name, _mean_over(b, "human_designed", name)) for name, _ in human
+                             if _mean_over(b, "human_designed", name) is not None],
+            model_answers=[(name, model, _mean_over(b, "model_without_experiments", name)) for name, model, _ in models
+                           if _mean_over(b, "model_without_experiments", name) is not None],
             reference_answer=pooled.get("reference"), reference_answer_kind=ref.get("kind"),
             random_p95=mark, random_mean=(pooled.get("random_mean") or {}).get(family),
             yes_no=bool(pooled.get("yes_no")), random_over_worlds=n,
@@ -102,7 +115,8 @@ def main_scores(vr: VariantRun, run: Run | None = None) -> MainResultScores | No
         reference_strategy=strat["score"] if strat else None,
         reference_strategy_name=strat["name"] if strat else None,
         reference_strategy_builtin=bool(strat and strat.get("built_in")),
-        human_baseline=hb["score"] if hb else None, human_baseline_name=hb["name"] if hb else None,
+        beats_guessing=strat.get("above_uninformed") if strat else None,
+        shortcuts=shortcuts, human_baselines=human, model_answers=models,
         reference_answer=ref.get("score"), reference_answer_kind=ref.get("kind"), random_p95=p95,
         coarseness=coarse, random_mean=quoted.get("mean") if quoted else None)
 

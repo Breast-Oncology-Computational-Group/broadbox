@@ -163,8 +163,9 @@ def test_serve_prints_what_a_creator_needs_and_a_whole_session_ends_on_the_lock(
                      "Refused requests: 1, none counted against the budget.",
                      "  run_experiment: invalid_request (the request did not fit the request format), 1 time",
                      "Final answer: the agent handed it in at ", ", after checking it once.",
-                     "Results (raw scores, not scaled;", "Reasoning record"):
+                     "Results (raw scores; part 3 of the report", "Reasoning record"):
         assert expected in text, expected
+    assert "scaled" not in text          # raw results are the record (2026-11-21)
     for name in ("potency rank correlation", "mean abs error"):      # each scored, with its number
         line = served.line(f"  {name}: ")
         float(line.split(": ", 1)[1])

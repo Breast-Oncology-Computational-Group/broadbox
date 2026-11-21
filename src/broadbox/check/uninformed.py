@@ -345,8 +345,13 @@ class Sampler:
                     used = False
                     break
             if used:
-                out.append(Answer(label, f"every value predicted with the {stat} of the reference answer's values",
-                                  "prior", answer))
+                # Named in words a scientist knows, since the review sheet quotes it as the best answer made with
+                # no knowledge: "an answer that gives every case the average".
+                kind = getattr(self.variant.final_evaluation, "reference_kind", None)
+                values = {"best_known": "the best known answer's values",
+                          "sample": "the sample answer's values"}.get(kind, "the true values")
+                stat_words = "average" if stat == "mean" else "median"
+                out.append(Answer(label, f"every case given the {stat_words} of {values}", "prior", answer))
         return out
 
     def random_families(self) -> dict:

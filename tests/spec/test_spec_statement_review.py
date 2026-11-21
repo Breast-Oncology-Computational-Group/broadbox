@@ -142,14 +142,15 @@ def test_review_sheet_with_facts():
     assert "the 80 requests it could make for them are refused, at no cost" in text
     assert "picked by BroadBox and listed below" in text
     assert "Held-out cases in held_out_compounds: Compound 03, Compound 06." in text
-    # How to read the scale comes first, then one score per line (rehearsals of 2026-11-20).
-    assert ("\n  Scores on the main result, potency rank correlation: 1.00 is the reference answer and 0.00 the best "
-            "answer made with no knowledge; 0.50 is halfway, and below 0.00 is worse than knowing nothing.\n"
-            "    The reference answer (here: the true answer): 1.00.\n"
-            "    group_mean, a short program built into BroadBox that plays the sandbox sensibly, with no AI: 0.71.\n"
+    # One raw score per line (2026-11-21: raw results are the record, and the scale with its "halfway" is gone).
+    assert ("\n  Scores on the main result, potency rank correlation, where higher is better:\n"
+            "    The true answer: 1.00.\n"
+            "    group_mean, a short program built into BroadBox that runs the experiments sensibly, with no AI: "
+            "0.71.\n"
             "    The best answer made with no knowledge (here: the average of everything measured): 0.00.\n"
             "    Random answers: one time in twenty they reach 0.55, because only 10 compounds are held out. An answer "
             "must beat 0.55 to count as better than guessing.\n") in text
+    assert "halfway" not in text and "scaled" not in text
     assert "The table: 40 compound values, 8 dose values, 3 replicates per condition, every combination measured, " \
            "viability from 0.02 to 1.08, no control rows." in text
     assert 'One request as the agent will see it: {"compound":"Compound 17","dose":1} returns' in text
@@ -287,3 +288,27 @@ def test_line_1_says_which_answer_is_collected_as_the_box_server_does():
             "even if an earlier one was valid.") in one
     assert "if it fails, it gets no number" in one
     assert "takes the last answer sent to check_submission" not in one
+
+
+def test_the_plain_line_keeps_questions_for_the_scientist_apart_from_the_assistants_technical_points():
+    # 2026-11-21: a flag is a question for the scientist or a technical point the assistant answers itself.
+    from broadbox.spec import plain_status
+
+    assert plain_status(hard_failures=0, flags=3, flags_without_note=2, flags_for_scientist=1,
+                        flags_for_assistant=2, flags_without_note_for_scientist=1,
+                        flags_without_note_for_assistant=1) == (
+        "In plain words: 1 question from the checks still needs an answer you confirm. An answer is enough; nothing "
+        "has to be fixed. 1 technical point from the checks is still open for your assistant, who fixes it or notes "
+        "why it is intended. Do not submit yet.")
+    assert plain_status(hard_failures=0, flags=2, flags_without_note=2, flags_for_scientist=0, flags_for_assistant=2,
+                        flags_without_note_for_scientist=0, flags_without_note_for_assistant=2) == (
+        "In plain words: 2 technical points from the checks are still open for your assistant, who fixes each or "
+        "notes why it is intended. Do not submit yet.")
+    assert plain_status(hard_failures=0, flags=2, flags_for_scientist=0, flags_for_assistant=2, full_mode=False) == (
+        "In plain words: nothing found blocks submission, and the checks raised no question for you. The 2 technical "
+        "points the checks raised for your assistant have their answers. After you submit, BroadBox repeats these "
+        "checks itself, which needs nothing from you.")
+    # Without the split, every flag is a question for the scientist, as before.
+    assert plain_status(hard_failures=0, flags=1, flags_without_note=1) == (
+        "In plain words: 1 question from the checks still needs an answer you confirm. An answer is enough; nothing "
+        "has to be fixed. Do not submit yet.")

@@ -1,4 +1,5 @@
-"""Uninformed answers, the floor, "above uninformed" and the scaled score (contract 13.5, 10.11), the
+"""Uninformed answers, the floor, "above uninformed" and the scaled score (contract 13.5, 10.11; since 2026-11-21
+kept only for D5's measured values), the
 human-designed baselines of `baselines/` (an addition to contract v3), and the example files of one variant."""
 
 from __future__ import annotations
@@ -184,7 +185,7 @@ def test_a_human_designed_baseline_is_scored_and_shown_and_changes_no_test(sandb
     world = result.report["variants"][0]["baselines"]["effect_error"]["worlds"][0]
     rows = {h["name"]: h for h in world["human_designed"]}
     assert rows["three by hand"]["score"] == pytest.approx(0.4) and rows["three by hand"]["made_by"] == "A. Scientist"
-    assert rows["three by hand"]["above_uninformed"] is True and rows["three by hand"]["scaled"] > 0
+    assert rows["three by hand"]["above_uninformed"] is True and "scaled" not in rows["three by hand"]
     assert rows["too short"]["score"] is None and "invalid_submission" in rows["too short"]["problem"]
     text = " ".join(result.text.split())
     assert "human-designed baseline three by hand 0.40" in text
