@@ -149,7 +149,8 @@ behaviour:
 - When `wait_seconds` exists, `SETUP.md` must tell `serve` users to keep a `status` wait under the agent
   program's own tool timeout or raise it (17.5): OpenCode's default is 60 seconds, and Claude Code over HTTP
   ends a call that has sent no first byte after 60 seconds. `serve` already prints settings that raise the
-  timeout to 300 seconds, and `SETUP.md` says why to use them.
+  timeout to 300 seconds, and `SETUP.md` tells the scientist to paste them exactly as given (its
+  explanation of the timeouts was cut on 2026-11-22 to keep the guide short).
 
 Decision D23 of the same commit (physim keeps the 24-hour run limit of its released configuration,
 `limits.run_minutes: 1440`) rests on an entry this version recognises and does not build: today a run's time
