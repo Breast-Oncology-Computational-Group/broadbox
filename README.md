@@ -11,8 +11,8 @@ answers questions in plain words, and the assistant writes everything else.
 ## Start here
 
 1. Read the Google Doc [How to Build a Science Sandbox](https://docs.google.com/document/d/1PE90Qn3-cMQMPnsoSgdDD9romx-pJNCwydsmaFRuivw/edit).
-   Its first tab is the one-pager on what building one looks like, the second shows a session, and the third is
-   the setup guide. The same text is in `GUIDE.md`, `WALKTHROUGH.md` and `SETUP.md` here.
+   Its first tab is the one-pager on what building one looks like, and the second is the setup guide. The same
+   text is in `GUIDE.md` and `SETUP.md` here.
 2. Follow the setup guide once, before the event.
 3. Open your coding assistant in this folder and tell it: "Read AGENTS.md and help me build my sandbox."
 
@@ -24,8 +24,7 @@ to the six questions, which you bring on Day 1.
 
 ```
 GUIDE.md                   the one-pager (tab 1 of the Google Doc)
-WALKTHROUGH.md             one session, start to finish (tab 2)
-SETUP.md                   install steps (tab 3)
+SETUP.md                   install steps (tab 2)
 IDEA-HELPER.md             upload to any chat assistant to plan before the event
 AGENTS.md                  the coding assistant's instructions; it reads this first
 HELPER.md                  how the assistant interviews you
