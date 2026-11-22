@@ -38,8 +38,15 @@ def run(args: argparse.Namespace) -> int:
 
     url = args.url or os.environ.get(URL_ENV)
     credential = args.credential or os.environ.get(CREDENTIAL_ENV)
+    if args.bridge and not url and not credential:
+        # A trial helper's bridge is started from a fixed definition, so it finds the run in the file that
+        # `serve --for-helper` writes. Plain calls never do: they could spend the helper's budget by mistake.
+        from broadbox.mcp_server.serving import read_helper_file
+
+        url, credential = read_helper_file() or (None, None)
     if not url:
-        print(f"Give the box's address with --url or the environment variable {URL_ENV}.", file=sys.stderr)
+        print(f"Give the box's address with --url or the environment variable {URL_ENV}"
+              + (", or start broadbox serve --for-helper." if args.bridge else "."), file=sys.stderr)
         return 2
     if args.bridge:
         from broadbox.mcp_server.stdio import serve_bridge

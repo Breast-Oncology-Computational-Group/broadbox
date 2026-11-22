@@ -381,3 +381,43 @@ def test_serve_points_to_the_agent_view_check_writes_when_it_exists(serve, tmp_p
     line = served.line("To read what the agent reads without starting a run")
     assert str(folder / ".broadbox" / "agent-view") in line
     assert served.stop() == 0
+
+
+def test_for_helper_lets_a_fixed_bridge_find_the_run_and_removes_the_file_at_the_end(serve, home):
+    # 2026-11-22: a coding assistant's trial helper (.claude/agents/broadbox-trial.md) starts
+    # `broadbox call --bridge` from a fixed definition, so the bridge reads the run from the file serve writes.
+    import stat
+
+    import anyio
+    from mcp import Client, StdioServerParameters
+
+    served = serve("--for-helper")
+    file = home / "broadbox-trials" / "serving.json"
+    assert served.wait_for("For the coding assistant's trial helper").endswith("until the run ends.")
+    assert stat.S_IMODE(file.stat().st_mode) == 0o600
+    found = json.loads(file.read_text())
+    assert (found["url"], found["credential"]) == (served.url, served.credential)
+    env = {k: v for k, v in os.environ.items() if k not in ("BROADBOX_URL", "BROADBOX_CREDENTIAL")}
+    env["HOME"] = str(home)
+
+    async def main():
+        params = StdioServerParameters(command=str(BROADBOX), args=["call", "--bridge"], env=env)
+        async with Client(params, mode="legacy") as client:
+            names = [t.name for t in (await client.list_tools()).tools]
+            status = await client.call_tool("status", {})
+            return names, status
+    names, status = anyio.run(main)
+    assert len(names) == 6 and not status.is_error
+    assert served.stop() == 0
+    assert not file.exists()
+    assert served.line("This was your own trial").startswith(
+        "This was your own trial, played by the coding assistant's trial helper, which cannot read your files.")
+
+
+def test_a_plain_call_never_reads_the_helper_file(serve, home):
+    served = serve("--for-helper")
+    env = {k: v for k, v in os.environ.items() if k not in ("BROADBOX_URL", "BROADBOX_CREDENTIAL")}
+    env["HOME"] = str(home)
+    done = subprocess.run([str(BROADBOX), "call", "status"], env=env, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 2 and "--url" in done.stderr and "--for-helper" not in done.stderr
+    assert served.stop() == 0

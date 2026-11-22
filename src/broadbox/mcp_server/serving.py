@@ -33,6 +33,7 @@ TOOL_TIMEOUT_S = 300                 # set in every agent program (7.16, 12.3)
 OPENING_FILE = "opening-message.txt"
 RESUME_FILE = "resume-message.txt"
 TRIALS_DIR = "broadbox-trials"     # under the home folder: the default parent of each run's agent folder
+HELPER_FILE = "serving.json"          # in ~/broadbox-trials/: the run `serve --for-helper` serves (see helper_file)
 INSTRUCTION_FILES = ("AGENTS.md", "CLAUDE.md")
 RESUME_MESSAGE = ("The run was interrupted and has resumed. Your budget, experiments and notebook are unchanged; "
                   "read them with the status tool.")   # 12.10, word for word
@@ -168,6 +169,40 @@ def choose(folder: Path, task: str | None, variant: str | None) -> tuple[str, st
 
 def default_agent_dir(run_id: str) -> Path:
     return Path.home() / TRIALS_DIR / run_id
+
+
+def helper_file() -> Path:
+    """Where `serve --for-helper` puts the address and credential of the run it serves, so that a coding
+    assistant's trial helper (`.claude/agents/broadbox-trial.md`) reaches the run through `broadbox call --bridge`
+    without either being written into the helper's definition. The one place a credential is on disk: readable
+    only by its owner, beside the agents' folders, away from the sandbox and the repository, and removed when the
+    run ends (2026-11-22)."""
+    return Path.home() / TRIALS_DIR / HELPER_FILE
+
+
+def write_helper_file(path: Path, url: str, credential: str, run_id: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump({"url": url, "credential": credential, "run_id": run_id}, f)
+    os.chmod(path, 0o600)
+
+
+def remove_helper_file(path: Path, run_id: str) -> None:
+    """Remove the file only while it still names this run: a later `serve --for-helper` may have replaced it."""
+    try:
+        if json.loads(path.read_text(encoding="utf-8")).get("run_id") == run_id:
+            path.unlink()
+    except (OSError, ValueError):
+        pass
+
+
+def read_helper_file(path: Path | None = None) -> tuple[str, str] | None:
+    try:
+        found = json.loads((path or helper_file()).read_text(encoding="utf-8"))
+        return found["url"], found["credential"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def placement_warning(agent_dir: Path, sandbox_dir: Path) -> str | None:
@@ -414,7 +449,8 @@ def _number(value) -> str:
     return str(value)
 
 
-def summary_text(served: Served, evaluation: dict | None, *, evaluation_error: str | None = None) -> str:
+def summary_text(served: Served, evaluation: dict | None, *, evaluation_error: str | None = None,
+                 helper: bool = False) -> str:
     box, run_dir = served.box, served.run_dir
     record = box.run_record()
     experiments = record.get("experiments") or {}
@@ -476,6 +512,8 @@ def summary_text(served: Served, evaluation: dict | None, *, evaluation_error: s
         f"Reasoning record (notebook and experiments in one timeline): {run_dir / 'reasoning.md'}",
         f"Run record: {run_dir / 'run.json'}",
         f"Lab folder: {served.lab_dir}",
+        "This was your own trial, played by the coding assistant's trial helper, which cannot read your files. Its "
+        "score is never an official one." if helper else
         "This was your own trial. The agent could read your files, so its score proves little and is never an "
         "official one.",
     ]
@@ -500,9 +538,10 @@ def _raise_interrupt(signum, frame):
 
 
 def serve(served: Served, *, host="127.0.0.1", port=0, repo: Path, out=sys.stdout, poll: float = 0.5,
-          on_ready=None) -> int:
+          on_ready=None, helper: bool = False) -> int:
     """Serve the run until the agent locks its answer, the time limit passes or the creator stops it; then close
-    the run, evaluate it, write the records and print what happened. Returns an exit code."""
+    the run, evaluate it, write the records and print what happened. Returns an exit code. With `helper`, the
+    address and credential also go in `helper_file()` until the run ends."""
     box = served.box
     runs = RunTable()
     credential = runs.add(box)
@@ -517,6 +556,10 @@ def serve(served: Served, *, host="127.0.0.1", port=0, repo: Path, out=sys.stdou
         if _main_thread() else {}
     print(connection_text(served, http.url, credential, repo=repo, web_access=box.variant.web_access),
           file=out, flush=True)
+    if helper:
+        write_helper_file(helper_file(), http.url, credential, box.run_id)
+        print(f"For the coding assistant's trial helper, the address and credential are also in {helper_file()}, "
+              "readable only by you, until the run ends.", file=out, flush=True)
     if on_ready is not None:
         on_ready(http.url, credential)
     reason = "agent_finished"
@@ -538,10 +581,12 @@ def serve(served: Served, *, host="127.0.0.1", port=0, repo: Path, out=sys.stdou
         for signum, handler in previous.items():
             signal.signal(signum, handler)
         http.stop()
-    return finish(served, reason, out=out)
+        if helper:
+            remove_helper_file(helper_file(), box.run_id)
+    return finish(served, reason, out=out, helper=helper)
 
 
-def finish(served: Served, reason: str, *, out=sys.stdout) -> int:
+def finish(served: Served, reason: str, *, out=sys.stdout, helper: bool = False) -> int:
     box = served.box
     evaluation, error = None, None
     try:
@@ -551,7 +596,7 @@ def finish(served: Served, reason: str, *, out=sys.stdout) -> int:
         except Exception as e:  # noqa: BLE001 - say so in plain words; the run's records stay complete
             error = str(e) or type(e).__name__
         box.write_records()
-        print(summary_text(served, evaluation, evaluation_error=error), file=out, flush=True)
+        print(summary_text(served, evaluation, evaluation_error=error, helper=helper), file=out, flush=True)
     finally:
         box.shutdown()
         if served.runtime is not None:

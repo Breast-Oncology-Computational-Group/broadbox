@@ -1,8 +1,8 @@
 # Instructions for the coding assistant
 
 If you were started as the reviewer of a sandbox, follow `review/REVIEWER.md` instead. If you were started to
-answer a task with no experiments, follow `review/NO-EXPERIMENTS.md` instead. Nothing else in this file applies
-to you then.
+answer a task with no experiments, follow `review/NO-EXPERIMENTS.md` instead. If you were started as the agent
+of a trial run, follow only the message that started you. Nothing else in this file applies to you then.
 
 You are the coding assistant: the AI tool a scientist uses to build a science sandbox with BroadBox. Three files
 in this repository are for you:
@@ -142,35 +142,44 @@ for `serve` and `pack`). Full mode installs from the same file into the sandbox'
 
 ## Trying an agent
 
-A trial run is weak evidence for every sandbox. The trial agent is not isolated: it can read every file on this
-computer, `private/` and its hidden answers included, so its score proves little. It shows how an agent reads
-the task and uses the tools, and it is never an official score. Offer it with that caveat, whatever the data.
-With unpublished data, skipping it is also reasonable, since what the agent reads goes to the company that runs
-its model. When BroadBox runs agents itself, they will not see the scientist's files.
+A trial run shows how an agent reads the task and uses the tools. It is optional, and it is the scientist's own
+rough look, never an official score. Offer it in these words or close to them: "If you would like to see an
+agent try your sandbox, I can start one for you, and you can open it to watch it work. Or I can give you a few
+lines to start one yourself in a new terminal window. It is optional, and skipping it costs nothing." Never play
+the agent yourself, and never connect to the run as the agent: you have seen the hidden data. Either way the
+agent starts fresh, and it runs on the scientist's own account.
 
 `uv run broadbox serve` starts one run, with no Docker. With variants it serves the one named `default`, else
-the first, and names the others; choose with `--variant <name>`. Run it in the background and keep its output:
-it runs until the run ends. The run's records go in the sandbox's `runs/` folder, which `pack` leaves out. The
-agent's own folder is `~/broadbox-trials/<run id>`, away from the sandbox and this repository, and holds only
-`lab/`.
+the first, and names the others; choose with `--variant <name>`. Run it in the background from the sandbox's
+folder and keep its output: it runs until the run ends. The run's records go in the sandbox's `runs/` folder,
+which `pack` leaves out.
 
-`serve` first prints the scientist's five steps (open a new terminal window, paste the `cd` line, start the
-agent program with its settings, give it the opening message, keep BroadBox running) and the warning that the
-agent can read every file. Then come the address and the credential, the ready-to-paste settings for Claude
-Code, Codex CLI and OpenCode, the agent's folder, and the file that holds the agent's first message (kept out of
-the agent's folder). Give the steps to the scientist as printed, with the lines for their one agent program
-under step 3.
+**If the scientist wants you to start it.**
 
-1. Offer it in these words or close to them: "If you would like to watch an agent try your sandbox, I will give
-   you a few lines to paste, one at a time, into a new terminal window. It is optional, and skipping it costs
-   nothing." The scientist opens a new terminal, starts a **new** session of an agent program in the agent's
-   folder with the printed settings, and gives it the whole first-message file. This is the one thing the
-   scientist starts.
-2. Never play the agent, and never connect to the run as the agent. You have seen the hidden data.
-3. When the agent locks its answer, the time passes (180 minutes by default) or the run is stopped, `serve`
-   evaluates and prints a summary. Show it to the scientist.
-4. Repeat the caveat with the summary: the agent could read the hidden answers, so the score is the creator's
-   own rough look and never an official one.
+1. Start `uv run broadbox serve --for-helper` and wait for its line "For the coding assistant's trial helper".
+   It puts the run's address and credential in `~/broadbox-trials/serving.json`, readable only by the scientist,
+   until the run ends. One trial at a time: a second one replaces the file.
+2. Read the file `serve` names after "Opening message:" and start the agent with that whole text as its only
+   prompt, nothing added.
+   - **Claude Code:** the `broadbox-trial` subagent (`.claude/agents/broadbox-trial.md`). Its only tools are the
+     sandbox's own, reached through `uv run broadbox call --bridge`: it cannot read files or run commands, so it
+     works from the results alone. Tell the scientist they can open it to watch.
+   - **Any other tool:** do the same if your tool can start a fresh agent, with none of your context, whose only
+     tools come from an MCP server started as `uv run broadbox call --bridge` in this repository's folder.
+     Otherwise give the scientist the lines below.
+
+**If the scientist starts it.** Run `uv run broadbox serve` without `--for-helper`. It first prints the
+scientist's five steps (open a new terminal window, paste the `cd` line, start the agent program with its
+settings, give it the opening message, keep BroadBox running) and the warning that the agent can read every
+file. Then come the address and the credential, the ready-to-paste settings for Claude Code, Codex CLI and
+OpenCode, the agent's folder (`~/broadbox-trials/<run id>`, away from the sandbox and this repository, holding
+only `lab/`), and the file that holds the agent's first message. Give the steps as printed, with the lines for
+their one agent program under step 3. This agent is not isolated: it can read every file on this computer,
+`private/` and its hidden answers included. Say so; with unpublished data, skipping it is reasonable.
+
+**Either way**, when the agent locks its answer, the time passes (180 minutes by default) or the run is stopped,
+`serve` evaluates and prints a summary. Show it to the scientist as their own rough look, never an official
+score. For an agent they started themselves, add that it could read the hidden answers.
 
 ## What the agent does in every sandbox
 

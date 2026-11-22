@@ -46,6 +46,10 @@ def register(subparsers) -> None:
     p.add_argument("--resume", metavar="RUN_FOLDER", default=None,
                    help="Serve an interrupted run again: its experiments, budget and notebook are kept. It gets a "
                         "new credential. Its clock kept running while it was not served.")
+    p.add_argument("--for-helper", action="store_true",
+                   help="Also write the address and credential to ~/broadbox-trials/serving.json, readable only "
+                        "by you, until the run ends, so that a coding assistant's trial helper can play the run "
+                        "through broadbox call --bridge.")
     p.add_argument("--list", action="store_true", help="List the run folders under the runs folder and stop.")
     p.set_defaults(func=run)
 
@@ -85,7 +89,7 @@ def run(args: argparse.Namespace) -> int:
                                        else serving.DEFAULT_RUN_MINUTES,
                                        runs_dir=args.runs_dir, agent_dir=args.agent_dir, cpus=args.cpus,
                                        memory=args.memory, disk=args.disk, gpu=args.gpu)
-        return serving.serve(served, host=args.host, port=args.port, repo=_repo())
+        return serving.serve(served, host=args.host, port=args.port, repo=_repo(), helper=args.for_helper)
     except serving.ServeError as e:
         print(str(e))
         return 1

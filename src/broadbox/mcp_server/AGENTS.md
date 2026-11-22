@@ -53,8 +53,8 @@ async with connect(url, credential, mode="auto") as client:   # SDK Client with 
 - **The credential selects the run.** `CredentialGate` reads `Authorization: Bearer <credential>` before the
   SDK sees the request. Unknown, missing or empty: HTTP 401 with a JSON body and `WWW-Authenticate: Bearer
   realm="lab"` (7.2: "the one exception"). Comparison is constant-time per known credential. A credential is
-  `bbx_` plus 192 random bits (12.2: at least 128). It is never stored on disk and never in a tool argument or
-  result. Two clients with one credential play one run; the box server's queue orders their calls.
+  `bbx_` plus 192 random bits (12.2: at least 128). It is never in a tool argument or result, and on disk only
+  with `serve --for-helper` (below). Two clients with one credential play one run; the box server's queue orders their calls.
 - **stdio**: `serve_stdio(box)` binds a process to one run (no credential is needed: the process is the run).
   `broadbox call --bridge` is the stdio bridge of 12.1 for `serve`: it owns no run and forwards every message
   over HTTP with the credential from `BROADBOX_CREDENTIAL`, so the credential still selects the run.
@@ -182,7 +182,14 @@ the run-limits block states; default this machine's CPUs, memory, free disk, "no
    since 2026-11-21), where `reasoning.md` and `run.json` are, and that the trial's score proves little because
    the agent could read the scientist's files. The run record keeps the contract's labels (`self_reported`,
    `agent_isolated: false`); only the printed words are plain.
-5. `--list` lists run folders with their state and agent's folder (from `run.json`). `--resume RUN_FOLDER`
+5. `--for-helper` (2026-11-22) also writes `{"url", "credential", "run_id"}` to `~/broadbox-trials/serving.json`
+   (`serving.helper_file()`), mode 0600, after the connection text, and prints where; the file is removed when the
+   run ends, only while it still names this run. `broadbox call --bridge` with no URL and no credential (no
+   flags, no environment) reads it, so the starter's fixed `.claude/agents/broadbox-trial.md` reaches the run
+   without either written into it (definition files written during a session were not picked up in a test).
+   Plain calls never read it: they could spend the trial's budget. The summary's closing line then says the
+   helper could not read the scientist's files. Tests: the last two in `tests/mcp_server/test_serve_command.py`.
+6. `--list` lists run folders with their state and agent's folder (from `run.json`). `--resume RUN_FOLDER`
    reopens an interrupted run with `reopen_run` (experiments, budget and notebook kept, stale reservations
    released; the lab folder is the one the run started with), writes `resume-message.txt` into the run folder
    with 12.10's fixed message, and serves it with a new credential in the same agent's folder (from

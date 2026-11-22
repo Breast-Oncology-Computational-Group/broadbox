@@ -84,7 +84,7 @@ BroadBox organizers who review and accept sandboxes, reads the result.
   | package (`pack`) | put your sandbox into the two files you submit, on this computer. Nothing is sent |
   | archive | one compressed file that holds many |
   | lines for the form | a few lines `pack` prints that name each archive with its digest, a fingerprint that shows the file arrived unchanged. They are pasted into the submission form, which does not exist yet |
-  | trial run | an optional test in which an agent plays your sandbox on this computer. You start it by pasting lines I give you into a new terminal window. The agent could read your files, so it is only a rough look |
+  | trial run | an optional test in which an agent plays your sandbox on this computer. I can start it for you, and you can open it to watch, or you start it yourself by pasting lines I give you into a new terminal window. It is only a rough look, never an official score |
   | scored / read by reviewers | compared with the truth by a computer / read by people, and never turned into a number |
 
 - Offer the default with each choice, so the scientist can simply say yes.
@@ -427,12 +427,12 @@ of `AGENTS.md` says) and every flag has a note:
 6. Start the reviewer, as rule 13 of `AGENTS.md` says, after telling the scientist in one sentence what it is
    for. Bring its questions to the scientist in plain words. With each change you propose, say in one sentence
    what it changes for the agent: what it reads, what it may request, or how its answer is scored.
-7. Offer a trial run of an agent (`broadbox serve`), as `AGENTS.md` describes, with its caveat for every
-   sandbox: the trial agent can read every file on this computer, the hidden answers included, so its score
-   proves little and the trial is only a rough look at how an agent reads the task. Say that it is optional,
-   that skipping it costs nothing, and that it is the one step the scientist does by hand: pasting the lines
-   you give, one at a time, into a new terminal window. It needs no Docker. With unpublished data,
-   skipping it is reasonable. When BroadBox runs agents itself, they will not see the scientist's files.
+7. Offer a trial run of an agent (`broadbox serve`) in the two ways `AGENTS.md` describes: you start it as a
+   helper the scientist can open to watch, or the scientist starts it by pasting the lines you give into a new
+   terminal window. Say that it is optional, that skipping it costs nothing, that it needs no Docker, and that it
+   is only a rough look at how an agent reads the task, never an official score. An agent the scientist starts
+   can read every file on this computer, the hidden answers included; with unpublished data, offer the helper
+   or skipping it. When BroadBox runs agents itself, they will not see the scientist's files.
 8. Tell the scientist what the status means in plain words, with its "In plain words" line, and what is left
    to do. Quote the status line itself only if they ask, then explain its words (see the table above). Never
    change or soften what it says.

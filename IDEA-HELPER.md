@@ -117,7 +117,7 @@ BroadBox organizers who review and accept sandboxes, reads the result.
   | package (`pack`) | put your sandbox into the two files you submit, on this computer. Nothing is sent |
   | archive | one compressed file that holds many |
   | lines for the form | a few lines `pack` prints that name each archive with its digest, a fingerprint that shows the file arrived unchanged. They are pasted into the submission form, which does not exist yet |
-  | trial run | an optional test in which an agent plays your sandbox on this computer. You start it by pasting lines I give you into a new terminal window. The agent could read your files, so it is only a rough look |
+  | trial run | an optional test in which an agent plays your sandbox on this computer. I can start it for you, and you can open it to watch, or you start it yourself by pasting lines I give you into a new terminal window. It is only a rough look, never an official score |
   | scored / read by reviewers | compared with the truth by a computer / read by people, and never turned into a number |
 
 - Offer the default with each choice, so the scientist can simply say yes.
@@ -460,12 +460,12 @@ of `AGENTS.md` says) and every flag has a note:
 6. Start the reviewer, as rule 13 of `AGENTS.md` says, after telling the scientist in one sentence what it is
    for. Bring its questions to the scientist in plain words. With each change you propose, say in one sentence
    what it changes for the agent: what it reads, what it may request, or how its answer is scored.
-7. Offer a trial run of an agent (`broadbox serve`), as `AGENTS.md` describes, with its caveat for every
-   sandbox: the trial agent can read every file on this computer, the hidden answers included, so its score
-   proves little and the trial is only a rough look at how an agent reads the task. Say that it is optional,
-   that skipping it costs nothing, and that it is the one step the scientist does by hand: pasting the lines
-   you give, one at a time, into a new terminal window. It needs no Docker. With unpublished data,
-   skipping it is reasonable. When BroadBox runs agents itself, they will not see the scientist's files.
+7. Offer a trial run of an agent (`broadbox serve`) in the two ways `AGENTS.md` describes: you start it as a
+   helper the scientist can open to watch, or the scientist starts it by pasting the lines you give into a new
+   terminal window. Say that it is optional, that skipping it costs nothing, that it needs no Docker, and that it
+   is only a rough look at how an agent reads the task, never an official score. An agent the scientist starts
+   can read every file on this computer, the hidden answers included; with unpublished data, offer the helper
+   or skipping it. When BroadBox runs agents itself, they will not see the scientist's files.
 8. Tell the scientist what the status means in plain words, with its "In plain words" line, and what is left
    to do. Quote the status line itself only if they ask, then explain its words (see the table above). Never
    change or soften what it says.
@@ -527,25 +527,22 @@ could in principle be answered; no proof is needed>
 
 A science sandbox is a controlled environment where an AI agent independently runs a limited number of
 experiments to figure out how a hidden system works. Its final answer is evaluated using known rules, withheld
-evidence, or new experiments, none of which it sees. You provide the science, and an AI coding assistant turns
-your knowledge into a working sandbox. BroadBox is the Broad Institute's collection of these sandboxes, and the
-platform that runs and evaluates AI agents within them.
+evidence, or new experiments, none of which the agent sees. You provide the science, and an AI coding assistant
+turns your knowledge into a working sandbox. BroadBox is the Broad Institute's collection of these sandboxes,
+and the platform that runs and evaluates AI agents within them.
 
 ### What building one looks like
 
-1. **You bring a question** and say where the feedback comes from: a table of measurements, a model trained on
-   experimental data (damp), rules you invent (dry), or a real lab (wet) that tests the agent's final design
-   after the run.
-2. **Your assistant interviews you,** one question at a time, covering the six questions below. No
-   computational experience required.
+1. **You bring a question** and pick where the feedback comes from: measurements you already have or a model
+   trained on them (damp), rules you invent (dry), or a real lab (wet) that tests the agent's final design after
+   the run.
+2. **Your assistant interviews you,** covering the six questions below. No computational experience required.
 3. **It builds and tests.** It runs BroadBox's automatic checks, drafts answers to their questions (flags) for
-   you to confirm, and shows you a review sheet, your sandbox in plain words, to approve. A second AI that
-   didn't build it reads it over and lists problems for your assistant to fix or bring to you.
-4. **If you like, watch an agent try it.** You start it by pasting your assistant's lines in a new agent window.
-5. **You submit** two files, which your assistant builds from the closest of the starter repository's four
-   working examples: a public one with your specification and any code, which the agent may see (public never
-   means published), and a private one with your data and the answers it is scored against, which only
-   BroadBox's core team receives, and only with your approval.
+   you to confirm, and shows you a review sheet to approve.
+4. **If you like, watch an agent try it.** Open a new agent window and paste in the lines your assistant gives
+   you. See what experiments it runs, where it gets stuck, and whether it finds any unexpected shortcuts.
+5. **You submit** 2 files: a public one with your specification and any code the agent can access, and a private
+   one with your data and the answers used to score the agent, accessible only to the BroadBox core team.
 
 ### The six questions
 
@@ -554,33 +551,16 @@ The example is an imagined unpublished screen of 40 compounds at 8 doses in one 
 | Question | What you decide | In the example |
 |---|---|---|
 | 1. What should the agent discover? | One specific thing to find out: a mechanism, a rule, or something to predict | This cell line's dose-response patterns, and how untested compounds would respond |
-| 2. What system will it investigate, and what stays hidden? | Where the feedback comes from; what the system really is and what the agent is told it is; what the agent knows at the start, learns by experimenting, or never sees | A real screen, with coded compound names and each one's target class. Ten compounds held out (withheld for scoring) |
-| 3. What experiments can it run? | What it can test or change (a sample, or an intervention such as a knockout), what comes back, and its budget of experiments | Request: compound 17 at 1 µM. Back comes the fractions of cells alive in three wells: 0.41, 0.44 and 0.42. 60 experiments out of 240 possible |
-| 4. What should it submit? | Each part of the final answer, and whether it is scored, judged by experts, or only read | Predicted viability for the held-out compounds (scored) & short claims (read) |
-| 5. How will we evaluate success? | What the answer is scored against, the main score, and any shortcut that should score badly | How well predictions rank the held-out compounds. Predicting the average curve should score clearly worse |
-| 6. How do we know the sandbox works? | Why choosing experiments matters, and how the question could in principle be answered. A worked approach or known controls help | Drugs with the same target respond alike, so a well-chosen quarter of the conditions says a lot about the rest |
+| 2. What system will it investigate, and what stays hidden? | Where the feedback comes from; what the agent is told about it (real names, or coded so it cannot look them up); what the agent knows at the start, learns by experimenting, or never sees | A real screen, with coded compound names and each one's target class. Ten compounds held back for scoring so the agent can't measure them |
+| 3. What experiments can it run? | What it can test or change (a sample, or an intervention such as a knockout), what comes back, and how many experiments it may run | Request: compound 17 at 1 µM<br>Sandbox returns: fraction of cells that survived<br>Budget: 60 |
+| 4. What should it submit? | Each part of the final answer, and whether it is scored, judged by experts, or only read by reviewers | Predicted viability for the held-out compounds (scored) & a few sentences on the patterns it found (read by reviewers) |
+| 5. How will we evaluate success? | What the answer is compared with (true values, held-out results or new measurements), the main score, and any shortcuts that should score badly | How well predictions rank the held-out compounds by potency. Predicting the average curve should score clearly worse |
+| 6. How do we know the sandbox works? | Why choosing experiments matters, and how the question could in principle be answered. It helps to say how you would tackle it, or a case whose answer you already know | The agent knows the target of each compound, but not which targets kill this cell line. Drugs with the same target respond alike, so a well-chosen quarter of the conditions says a lot about the rest |
 
 BroadBox's checks confirm the sandbox works: every experiment runs and returns what you described, and the
 scoring rates the real answer well above any guess made without experiments. A sensible approach, such as a
 short program your assistant may write, should score well above those guesses, and any shortcut you named well
-below that approach. Your sandbox does not have to be solvable by today's AI. BroadBox's core team reviews the
-science.
-
-**Agents show their reasoning.** Each agent explains every experiment before seeing its result and keeps a
-notebook, from a first theory to a final account. BroadBox will review this apart from the score; you set
-none of it up. Experts can also judge an answer with questions you write; BroadBox can't record their verdicts
-yet.
-
-> **Before you come**
->
-> - Set up your laptop and a coding assistant with the setup guide (the Setup tab; `SETUP.md` in the
->   repository).
-> - Bring your data, ideally one row per measurement (what was tested, conditions, value, replicate, and a
->   grouping such as drug target), or the original file.
-> - With a model, check that it predicts within seconds on a laptop, without a GPU or internet.
-> - With a lab, bring the list of designs it can test and one sample results file in its usual format.
-> - Find out whether your data or rules are published, and who must approve sharing them with BroadBox and
->   with your assistant's AI company, which sees what it reads.
+below that approach. Your sandbox does not have to be solvable by today's AI.
 
 # Part 4. Example specifications
 

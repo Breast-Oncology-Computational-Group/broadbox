@@ -40,7 +40,8 @@ examples/                  four example sandboxes to copy
 sandboxes/                 your own sandbox goes here, copied from the closest example; its local/ folder
                            holds what never leaves your computer
 src/, tests/               BroadBox itself; never edited by a creator
-.claude/agents/            a read-only helper Claude Code uses for the review steps
+.claude/agents/            helpers Claude Code starts: a read-only one for the review steps, and the agent of a
+                           trial run
 maintainers/               scripts for the people who maintain this repository
 ```
 
@@ -54,6 +55,6 @@ type them.
 | `broadbox check` | Tests the sandbox, with no AI model. The report opens with the review sheet, your sandbox described back in plain words |
 | `broadbox check --full` | The full test: the same tests inside a sealed copy of the sandbox (its software image). Needs Docker. BroadBox runs it itself on every submitted version |
 | `broadbox check --no-write` | The tests, writing nothing: for comparing designs without overwriting drafts |
-| `broadbox serve` | Serves one trial run of the sandbox to an agent program you start, in a folder away from the repository. No Docker |
+| `broadbox serve` | Serves one trial run of the sandbox, either to a helper your coding assistant starts or to an agent program you start yourself. No Docker |
 | `broadbox call` | Calls one tool of a served run, for the assistant's own tests |
 | `broadbox pack` | Checks, then writes the two files to submit: a public archive, and a private one with `private/` only. `local/` goes into neither |
