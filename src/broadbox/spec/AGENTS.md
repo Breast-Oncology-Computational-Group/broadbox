@@ -20,7 +20,8 @@ Implements contract v3 section 4 (with 3.4, 3.5, 13.7 H1/H3, 13.8, 15.7) and the
 | `framing_label(origin, context)`, `summary_label(...)`, `variant_framing_label(variant)` | 3.4 |
 | `one_round_kind(variant)`, `one_round_label(variant)`, `one_round_short(variant)`, `DESIGN_LABEL`, `PREDICTION_LABEL`, `JUDGED_LABEL`, `judged_only(variant)` | 3.5, 10.1, 10.12; `oracle.kind: none` |
 | `review_sheet(spec, sandbox, variant=None, facts=None, *, rubrics=None) -> ReviewSheet` | 4.9: `.paragraph`, `.held_out_lines`, `.statement`, `.text` |
-| `ReviewFacts`, `MainResultScores`, `TableSummary` | What `check` measures (`held_out_counts`, `held_results` and the rest). Every field optional; an absent fact prints "not measured yet". `MainResultScores` holds raw scores only: `shortcuts`, `human_baselines` and `model_answers` are lists, `beats_guessing` the short program's verdict (item 26) |
+| `ReviewFacts`, `MainResultScores`, `TableSummary` | What `check` measures (`held_out_counts`, `held_results` and the rest). Every field optional; an absent fact prints "not measured yet". `MainResultScores` holds raw scores only: `shortcuts`, `human_baselines` and `model_answers` are lists, `beats_guessing` the short program's verdict (item 26), `bar` the one bar for better than guessing (item 27) |
+| `result_range(result) -> (low, high) \| None`, `range_words(rng)` | A result's possible values: its declared `range`, else the replay kit's measure's (`replay.measures.RANGES`); None for an open end. In words: "it can range from -1 to 1", "it can be 0 or more", "it can be 1 or less", "its possible range is not stated" (item 27) |
 | `ready_status(*, hard_failures, flags, flags_without_note=0, defaults_without_decision=0, full_mode=True, reviewer_fails=None, reviewer_fails_without_note=0, reviewer_unanswered=0, hard_failures_without_request=None) -> str` | 15.7; `ready.ONCE_FULL`, `ready.NOT_READY` and `ready.WAITING` (the prefixes `pack` tests); item 23 |
 | `plain_status(*, hard_failures, flags, flags_without_note=0, full_mode=True, reviewer_fails=None, reviewer_fails_without_note=0, reviewer_unanswered=0, hard_failures_without_request=None, errors=0, flags_for_scientist=None, flags_for_assistant=0, flags_without_note_for_scientist=None, flags_without_note_for_assistant=0) -> str` | The "In plain words" line under every status; `errors` counts tests that failed inside BroadBox; items 24 and 26 |
 | `format_number(x)`, `join_and(items)` | Exact numbers in plain decimal form; "a, b and c". `broadbox.text` uses them |
@@ -200,11 +201,9 @@ Line ids: `A1.name`, `A1.authors`, `B5`, `A2`, `A12`, `A3`, `B1`, `B6`, `B7`, `A
       says the specification has none; "no specification was read" is said only when there is none.
     - **Drafted answers are listed per variant**, each label once: a line written per variant appeared once for
       each variant ("The system, The system").
-    - **The scores** (reworded on 2026-11-20, item 24). One line on random answers: their average, what one in
-      twenty reaches (on a coarse result, how often their average reaches it), and that an answer must beat it to
-      count as better than guessing (`MainResultScores.random_mean`, `yes_no`, `random_over_worlds`,
-      `random_how_often`, `averaged`). Then `few_worlds`, `check`'s sentence on a yes-or-no result over few check
-      worlds. Which kind of random answer is quoted, and why, is in part 3 of `check`'s report.
+    - **The scores** (reworded on 2026-11-20, item 24). One line on random answers gave their average and what one
+      in twenty reaches; item 27 replaced it with one bar on 2026-11-22. `few_worlds`, `check`'s sentence on a
+      yes-or-no result over few check worlds, stays under the score block.
     - **Kept back per round.** With `ReviewFacts.held_per_round` (a sandbox with `instances`) a result kept back
       "rests on fewer than 10 compared values" (or cases, when it is over a held-out set) and is "kept back until
       the submission round ends, since everyone who enters a round plays the same hidden systems" (contract 9.7,
@@ -274,15 +273,40 @@ Line ids: `A1.name`, `A1.authors`, `B5`, `A2`, `A12`, `A3`, `B1`, `B6`, `B7`, `A
       into BroadBox (or written for this sandbox) that runs the experiments sensibly, with no AI"; each shortcut
       as "<name>, a shortcut (a way to score well without learning the system)"; each human-designed baseline as
       "<name>, an answer a person designed"; each model's answer without experiments as "<name>, a model's answer
-      without experiments (from <model>)"; the best answer made with no knowledge, named in plain words ("every
-      case given the average of the true values", `check/uninformed.py`); random answers as before; and last
-      "So <program> beats guessing on this result." (or "does not beat"), from the program's "above uninformed"
-      verdict on the numbers shown (the first check world, or the averages of a coarse result). A variant with
-      a budget of 0 has no experiments and no gate 1: its program "plays the sandbox sensibly" and gets no
-      verdict. The sheet no longer says "0.50 is halfway" or "1.00 is the reference answer".
+      without experiments (from <model>)"; the bar for better than guessing (item 27, which removed the lines for
+      the best answer made with no knowledge and for random answers); and last "So <program> beats guessing on
+      this result." (or "does not beat"), from the program's "above uninformed" verdict on the numbers shown (the
+      first check world, or the averages of a coarse result). A variant with a budget of 0 has no experiments and
+      no gate 1: its program "plays the sandbox sensibly" and gets no verdict. The sheet no longer says "0.50 is
+      halfway" or "1.00 is the reference answer".
     - **`plain_status`** takes the flags by who answers them. Not ready: "1 question from the checks still needs
       an answer you confirm. ..." counts only questions for the scientist, and "1 technical point from the
       checks is still open for your assistant, who fixes it or notes why it is intended." counts the
       assistant's. Ready: after the usual sentence, "The technical point the checks raised for your assistant
       has its answer." when there is one. Without the split every flag is a question for the scientist, as
       before. `ready_status` is unchanged (15.7's wording).
+27. **One bar for better than guessing, and each result's range (rehearsal of 2026-11-22).** A simulated
+    scientist met four numbers for chance on one result (the best answer made with no knowledge 0.00, a floor of
+    0.03, and a bar for each kind of random answer, 0.33 and 0.34) and never the result's range: five of their
+    seventeen complaints. Tests: the end of `tests/spec/test_spec_creator_trials.py`, `test_review_sheet_with_facts`
+    in `tests/spec/test_spec_statement_review.py`, and `check`'s (`check/AGENTS.md`, same date).
+    - **The score block** (`review._scores_lines`): the head "Scores on the main result, <name>, where higher (or
+      lower) is better; <range words>:", the answers of item 26, then one line from `MainResultScores.bar`
+      (`_bar_line`): "Better than guessing means scoring above 0.53: the most an answer made with no knowledge of
+      the system reaches, even with luck." It says "below" where lower is better. It names knowledge, never
+      experiments, in every variant: a model's answer without experiments may score above the bar (D5, part
+      `model_prior`), and with a budget of 0 the agent's own answer is made without experiments. Then the verdict of item 26. The lines for the best answer made with no
+      knowledge and for random answers (their average, what one in twenty reaches, `coarseness`) are gone, with
+      their fields (`uninformed`, `uninformed_answer`, `random_p95`, `random_mean`, `yes_no`,
+      `random_over_worlds`, `random_how_often`, `coarseness`). The bar is `check`'s: the best of every fixed
+      uninformed answer's score and every kind of random answer's 95th percentile, on the first check world, or
+      over the check worlds' averages for a coarse result; exactly what "above uninformed" and test D2 compare
+      with. Which answer sets it is in part 3 of `check`'s report, for the assistant.
+    - **Each result's range** (`result_range`, `range_words`), in the Results line for every result ("potency rank
+      correlation (main, higher is better; it can range from -1 to 1) and mean abs error (lower is better; it can
+      be 0 or more)") and in the score block's head. The source is the result's own `range` (`[low, high]`,
+      either end `null`; `config/AGENTS.md`), else the replay kit's measure: `rank_correlation` and
+      `kendall_tau_b` -1 to 1, `mean_abs_error` and `rmse` 0 or more, `top_k_overlap` 0 to 1. A declared range
+      wins over the measure's, as a stated `ties_within` wins over a computed tie width. Without either the sheet
+      says "its possible range is not stated" and nothing more; it is no flag. A result of the sandbox's own
+      `evaluate` or read `from_report` has a range only when it declares one.

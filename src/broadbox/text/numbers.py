@@ -41,7 +41,8 @@ def configured_values(effective: dict) -> dict[Decimal, list[str]]:
     """Every number of an effective configuration by its value, with the paths that hold it.
 
     Values inside a schema's `enum` or `const` are allowed values, not configured quantities, and are left out,
-    as are `check_notes`. Booleans are not numbers.
+    as are `check_notes` and a result's `range` (its bounds, such as -1, 0 and 1, would match any "0" or "1" in
+    prose). Booleans are not numbers.
     """
     found: dict[Decimal, list[str]] = {}
 
@@ -53,7 +54,8 @@ def configured_values(effective: dict) -> dict[Decimal, list[str]]:
             found.setdefault(d.normalize() if d else Decimal(0), []).append(path)
         elif isinstance(value, dict):
             for k, v in value.items():
-                if k == "check_notes" or (in_schema and k in _SKIP_IN_SCHEMA):
+                if k == "check_notes" or (in_schema and k in _SKIP_IN_SCHEMA) \
+                        or (k == "range" and path.startswith("results[")):
                     continue
                 walk(v, f"{path}.{k}" if path else k, in_schema or k in _SCHEMA_KEYS)
         elif isinstance(value, list):

@@ -117,6 +117,7 @@ class Result:
     ties_within: Decimal | None
     declaration: dict
     within: tuple[str, ...] = ()
+    range: tuple | None = None          # (low, high) as declared, None for an open end; None when not declared
 
 
 @dataclass(frozen=True)
@@ -296,6 +297,7 @@ def build_variant(task: str, name: str, effective: dict, written: Mapping[str, s
             per=(per,) if isinstance(per, str) else tuple(per or ()), column=decl.get("column"),
             within=_names(decl.get("within")),
             k=decl.get("k"), ties_within=_dec(decl.get("ties_within")), declaration=decl,
+            range=tuple(decl["range"]) if isinstance(decl.get("range"), list) else None,
         ))
     held = {}
     for sname, decl in eff.get("held_out", {}).items():

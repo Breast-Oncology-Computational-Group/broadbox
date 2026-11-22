@@ -52,7 +52,6 @@ def test_the_sentence_is_exact():
     (lambda d: d.update(results_to_agent="never"), "results_to_agent"),
     (lambda d: d.update(lab_batch={}), "lab_batch"),
     (lambda d: d["results"][0].update(depends_on="x"), "results[0].depends_on"),
-    (lambda d: d["results"][0].update(range=[1, 0]), "results[0].range"),
     (lambda d: d["results"][0].update(needs_experiments=True), "results[0].needs_experiments"),
     (lambda d: d["results"][0].update(parts={"a": 1}), "results[0].parts"),
     (lambda d: d["results"][0].update(group="g"), "results[0].group"),
@@ -110,6 +109,27 @@ def test_built_values_of_partly_built_entries_are_accepted():
     assert fe.seeds == 3 and fe.settings == {"training": "official"}
     assert result.sandbox.task().variant("default").effective["final_evaluation"]["check_settings"] == \
         {"training": "official"}
+
+
+def test_a_result_may_declare_its_range_as_low_and_high_with_null_for_an_open_end():
+    # Built on 2026-11-22 so the review sheet can state a result's possible range. Contract 5.7 writes `range` as
+    # `[worst, best]`; this version reads `[low, high]` (config/AGENTS.md), and `when_missing` stays unbuilt.
+    for written, read_as in (([-1, 1], (-1, 1)), ([0, None], (0, None)), ([None, 100], (None, 100))):
+        data = nutrient()
+        data["results"][0]["range"] = written
+        result = read(data)
+        assert result.problems == (), [p.to_dict() for p in result.problems]
+        assert result.sandbox.task().variant("default").results[0].range == read_as
+    assert read(nutrient()).sandbox.task().variant("default").results[0].range is None
+    for written, kind in (([1, 0], "invalid_value"), ([None, None], "invalid_value"), ([0], "wrong_type"),
+                          (["0", 1], "wrong_type"), ([True, 1], "wrong_type"), ("0 to 1", "wrong_type")):
+        data = nutrient()
+        data["results"][0]["range"] = written
+        result = read(data)
+        assert [(p.kind, p.path) for p in result.problems] == [(kind, "results[0].range")], written
+    data = nutrient()
+    data["results"][0].update(range=[0, 1], when_missing="worst")
+    assert [p.path for p in find(read(data), "not_available")] == ["results[0].when_missing"]
 
 
 def test_wet_example_entries_are_built():

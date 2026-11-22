@@ -175,9 +175,14 @@ def test_quick_modes_few_worlds_are_said_in_one_sentence_with_the_true_chance(en
     sheet = flat(part(result.text, "Your sandbox as BroadBox understood it", "1. Hard failures"))
     assert "With only 3 check worlds (hidden systems that `check` draws from public seeds to test the sandbox), " \
            "this yes-or-no result is coarse:" in sheet
-    assert re.search(r"Random answers: right 0\.\d\d of the time on average; their average over the 3 check worlds "
-                     r"reaches 0\.67 about one time in \d+\. An answer must beat 0\.67 to count as better than "
-                     r"guessing\.", sheet)
+    # One bar on the sheet (2026-11-22): on a coarse result it is over averages, as D2's comparison is.
+    assert pooled["bar"] == pytest.approx(2 / 3, abs=1e-6)
+    assert "Better than guessing means scoring above 0.67: the most an answer made with no knowledge of the " \
+           "system reaches, even with luck." in sheet
+    assert "Random answers" not in sheet and "on average;" not in sheet
+    paragraph = flat(part(result.text, "This result is coarse", "With only 3 check worlds"))
+    assert ("The review sheet's bar for better than guessing is 0.67, set by the 95th percentile of a random "
+            "answer's average (uninformed, random valid answers).") in paragraph
 
 
 def test_e18_says_what_the_few_cases_are_in_a_sandbox_that_draws_a_new_system_for_each_run(enzyme):

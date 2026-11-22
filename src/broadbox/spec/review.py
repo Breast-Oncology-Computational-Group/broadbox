@@ -17,6 +17,7 @@ from decimal import Decimal
 from fractions import Fraction
 
 from ..config.entries import FIELD_BASE, FIELD_TYPES_NOT_BUILT, RESULT, availability, entry_spec
+from ..replay.measures import RANGES
 from . import template as T
 from .budget import not_sure_budget
 from .framing import JUDGED_LABEL, framing_label, framing_meaning, one_round_label, summary_label
@@ -42,10 +43,9 @@ class TableSummary:
 
 @dataclass
 class MainResultScores:
-    """What each kind of answer scores on the main result, on the check world, as raw scores."""
+    """What each kind of answer scores on the main result, on the check world, as raw scores, and the one bar an
+    answer must pass to count as better than guessing."""
 
-    uninformed: object = None                      # the best fixed uninformed baseline's score
-    uninformed_answer: str | None = None           # in words: "the average of everything measured"
     reference_strategy: object = None              # a scripted reference strategy's score
     reference_strategy_name: str | None = None
     reference_strategy_builtin: bool = False
@@ -55,12 +55,9 @@ class MainResultScores:
     model_answers: list = field(default_factory=list)      # (name, model, score): a model's answer without experiments
     reference_answer: object = None                # the reference answer's score
     reference_answer_kind: str | None = None       # true_answer, best_known, sample
-    random_p95: object = None                      # random answers reach this one time in twenty
-    coarseness: str | None = None                  # "because only 10 compounds are held out"
-    random_mean: object = None                     # what random answers score on average
-    yes_no: bool = False                           # the main result is right (1) or wrong (0) on each check world
-    random_over_worlds: int | None = None          # random_p95 is of an average over this many check worlds
-    random_how_often: str | None = None            # how often that average is reached ("about one time in 6")
+    # The best of every fixed uninformed answer's score and every kind of random answer's 95th percentile: the
+    # bar test D2 compares with ("above uninformed"). On a coarse result, of their averages over the check worlds.
+    bar: object = None
     averaged: str | None = None                    # "each number is an average over the 3 check worlds, ..."
     few_worlds: str | None = None                  # a yes-or-no result over few check worlds, in one sentence
 
@@ -244,27 +241,30 @@ def _chosen(ln, variant, facts) -> str:
     return f"{sl.label}: {ln.option or sl.default}"
 
 
-def _random_line(sc: MainResultScores) -> str:
-    """What random answers score on the main result: their average first, then the bar an answer must beat to
-    count as better than guessing. Which kind of random answer is quoted, and why, is in part 3 of `check`'s
-    report beside the tables (rehearsals of 2026-11-20: "I couldn't say what 'one in twenty reaches 0.29'
-    means")."""
-    bits = []
-    if sc.random_mean is not None:
-        bits.append(f"right {_score(sc.random_mean)} of the time on average" if sc.yes_no
-                    else f"{_score(sc.random_mean)} on average")
-    line = "Random answers: " + "; ".join(bits)
-    if sc.random_p95 is not None:
-        bar = _score(sc.random_p95)
-        if sc.random_over_worlds:
-            many = "s" if sc.random_over_worlds != 1 else ""
-            line += (f"{'; ' if bits else ''}their average over the {sc.random_over_worlds} check world{many} "
-                     f"reaches {bar} {sc.random_how_often or 'one time in twenty'}")
-        else:
-            line += f"{'; ' if bits else ''}one time in twenty they reach {bar}"
-        line += f"{', ' + sc.coarseness if sc.coarseness else ''}. An answer must beat {bar} to count as better " \
-                "than guessing"
-    return line + "."
+def result_range(result) -> tuple | None:
+    """The values a result can take, as (low, high) with None for an open end, or None when nobody states them:
+    the result's own `range` where it declares one, else the range of the replay kit's measure that scores it
+    (`broadbox.replay.measures.RANGES`)."""
+    if result.range is not None:
+        return tuple(result.range)
+    if result.measure:
+        return RANGES.get(result.measure)
+    return None
+
+
+NO_RANGE = "its possible range is not stated"
+
+
+def range_words(rng) -> str:
+    """A result's possible range in words: "it can range from -1 to 1", "it can be 0 or more"."""
+    if rng is None:
+        return NO_RANGE
+    low, high = rng
+    if low is not None and high is not None:
+        return f"it can range from {format_number(low)} to {format_number(high)}"
+    if low is not None:
+        return f"it can be {format_number(low)} or more"
+    return f"it can be {format_number(high)} or less"
 
 
 REFERENCE_ON_SHEET = {"true_answer": "The true answer", "best_known": "The best answer known so far",
@@ -273,13 +273,28 @@ SHORTCUT = "a shortcut (a way to score well without learning the system)"
 MODEL = "a model's answer without experiments"
 
 
+def _bar_line(sc: MainResultScores, direction) -> str:
+    """The one number for "better than guessing" (rehearsal of 2026-11-22: four numbers for chance on one result,
+    the best answer made with no knowledge, a floor, and one bar for each kind of random answer, were five of a
+    scientist's seventeen complaints). Which answer sets it is in part 3 of `check`'s report. It is named by
+    knowledge, never by experiments: a model's answer without experiments can score above it (D5, part
+    `model_prior`), and with a budget of 0 the agent's own answer is made without experiments."""
+    bar = _score(sc.bar)
+    side = "below" if direction == "lower" else "above"
+    return (f"Better than guessing means scoring {side} {bar}: the most an answer made with no knowledge of the "
+            "system reaches, even with luck.")
+
+
 def _scores_lines(v, sc: MainResultScores) -> list[str]:
     """The scores on the main result, one raw score per line (2026-11-21: raw results are the record, and the
-    scale with its "halfway" mark is gone), then whether the short program beats guessing."""
+    scale with its "halfway" mark is gone), then the bar for better than guessing and whether the short program
+    beats it."""
     main = next((r for r in v.results if r.role == "primary"), None)
     head = "Scores on the main result" + (f", {main.name.replace('_', ' ')}" if main is not None else "")
     if main is not None and main.direction in ("higher", "lower"):
         head += f", where {main.direction} is better"
+    if main is not None:
+        head += f"; {range_words(result_range(main))}"
     head += ":"
     if sc.averaged:
         head += f" {sc.averaged[0].upper()}{sc.averaged[1:]}."
@@ -295,10 +310,8 @@ def _scores_lines(v, sc: MainResultScores) -> list[str]:
     rows += [f"{name}, {SHORTCUT}: {_score(score)}." for name, score in sc.shortcuts]
     rows += [f"{name}, {HUMAN}: {_score(score)}." for name, score in sc.human_baselines]
     rows += [f"{name}, {MODEL} (from {model}): {_score(score)}." for name, model, score in sc.model_answers]
-    here = f" (here: {sc.uninformed_answer})" if sc.uninformed_answer else ""
-    rows.append(f"The best answer made with no knowledge{here}: {_score(sc.uninformed)}.")
-    if sc.random_p95 is not None or sc.random_mean is not None:
-        rows.append(_random_line(sc))
+    if sc.bar is not None:
+        rows.append(_bar_line(sc, main.direction if main is not None else None))
     if sc.reference_strategy_name and sc.beats_guessing is not None and experiments:
         rows.append(f"So {sc.reference_strategy_name} {'beats' if sc.beats_guessing else 'does not beat'} guessing "
                     "on this result.")
@@ -519,7 +532,7 @@ def review_sheet(spec: Specification | None, sandbox, variant=None, facts: Revie
         if r.role == "primary":
             bits.append("main")
         bits.append({"higher": "higher is better", "lower": "lower is better"}.get(r.direction, "never ranked"))
-        res.append(f"{r.name.replace('_', ' ')} ({', '.join(bits)})")
+        res.append(f"{r.name.replace('_', ' ')} ({', '.join(bits)}; {range_words(result_range(r))})")
     if res:
         g[5].append(f"Results: {join_and(res)}.")
 

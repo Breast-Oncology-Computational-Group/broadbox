@@ -273,7 +273,8 @@ F 1; Compound 17, class C, excluded). It uses only `hashlib`, so every machine d
   the mean over the rest, of predictions and truths alike. Measures: `rank_correlation` (Spearman, average ranks,
   computed in whole numbers so a perfect ranking is exactly 1.0), `kendall_tau_b`, `mean_abs_error`, `rmse`,
   `top_k_overlap` (top = largest values; items tied across the k-th place share). Rank measures give 0 when a
-  side is constant. Returns `scored(value, n, of)`; no answer → `missing`; a gap → `not_comparable`. A
+  side is constant. Each measure's possible values are `measures.RANGES` (the rank correlations -1 to 1, the two
+  errors 0 or more, `top_k_overlap` 0 to 1), which the review sheet states (`spec/AGENTS.md` item 27). Returns `scored(value, n, of)`; no answer → `missing`; a gap → `not_comparable`. A
   `sandbox.py` `evaluate` replaces it **for every result**: a `measure` written beside it is a problem at load
   (decision 19), and a declared result the sandbox's `evaluate` leaves out is `evaluation_error` naming it.
 - **What `per` means** (5.7, 5.8): `per` names the key columns whose values become the compared items. The kit

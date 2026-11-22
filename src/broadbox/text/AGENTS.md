@@ -70,7 +70,8 @@ arguments. Nothing here imports `broadbox.runtime`, `broadbox.replay` or `broadb
 9. **The example answer** in the answer format is the full nested object with `null` values (8.1: "generated
    from the declaration and the public lists, with empty values"); it is left out when the lists are not given.
 10. **F2 "configured values"** are every number of the effective configuration except `enum`/`const` values
-    inside a schema (allowed values, not quantities) and `check_notes`.
+    inside a schema (allowed values, not quantities), `check_notes`, and a result's `range` (2026-11-22: its
+    bounds -1, 0 and 1 matched "Pin 0, 1 or 2 genes" once gene-network declared its ranges).
 11. **A variant with no instruction file and no specification** gives a problem with test id F1 and an empty
     task part; the contract names no test for it.
 12. **The default Task text** quotes the scientist's Question under "The question this task asks:", so a

@@ -1,22 +1,23 @@
 # Instructions for answering with no experiments
 
+**First: run no commands, list no folder, and open only the two files named in the sentence that started
+you.** If your tool reads files only by running commands, run only commands that print one of those two files.
+Never open, list or search anything else, least of all `private/` or `local/`: they hold the hidden answers,
+and reading them, or even their file names, would make your answer worthless. Change no file.
+
 You were started to answer one science task from what you already know, with no experiments. The coding
 assistant that built the task with a scientist started you. Your answer shows whether a model could score well
 on this task without running any experiment, for example because it knows a textbook result or recognises a
-real name. It is scored like any other answer and goes into the task's public files. Nothing in this
-repository's `AGENTS.md` applies to you.
+real name. It is scored like any other answer, and its scored values go into the task's public files. Nothing
+in this repository's `AGENTS.md` applies to you.
 
 ## What you read
 
 The sentence that started you names two files in a sandbox's folder: `opening-message.txt`, the task's first
-message, and `describe.txt`, its full description with its lists and its answer format. Read only those two.
-Open or list nothing else, in the sandbox or anywhere in the repository, even a file those two name. Above all,
-open nothing in `private/` or `local/`: they hold the hidden answers, and reading them would make your answer
-worthless.
+message, and `describe.txt`, its full description with its lists and its answer format. Read nothing else,
+even a file those two name.
 
 Use no web search and no web page, unless the opening message says "The web can be reached from this run."
-
-Run no commands and change no file.
 
 ## What you do
 

@@ -31,7 +31,7 @@ with no knowledge of the system does not. Its report opens with the review sheet
 | `static.py` | H1, H3 to H5, B5, B6, B8, B10, F1 to F3, G4, A13, E10 (hints, empty list), E16, E17 |
 | `functional.py` | A2 to A8, A10, A11, B1, B2, B4, C7, D1, E2, E5, E6, E12, G3, H2 |
 | `semantic.py` | The baseline tables, C1 to C5, C8 to C12, D2, D3, D5 to D7, the two gates, `baselines/` (human-designed baselines and a model's answer without experiments) |
-| `uninformed.py`, `generate.py`, `scoring.py` | Uninformed answers per field type; values from a JSON Schema; scoring, the floor, "above uninformed", the scaled score (read only for D5's `measured`) |
+| `uninformed.py`, `generate.py`, `scoring.py` | Uninformed answers per field type; values from a JSON Schema; scoring, the floor, "above uninformed" and its bar (`bar_of`), the scaled score (read only for D5's `measured`) |
 | `leak.py` | The agent-visible surface, E1, E3, E10 (words), E15 |
 | `drafts.py`, `jsonedit.py`, `notes.py` | What `check` writes: drafts, and the `measured` values of notes. `notes.attach` attaches notes to flags and, as exception requests, to hard failures, and says when a note by the assistant answers nothing |
 | `sheet.py`, `report.py` | The facts of the review sheet; the JSON report and the readable report |
@@ -369,7 +369,7 @@ sandbox with a listed set.
 10. **JSON fields** `agent_view`, `readiness.plain`, `sandbox.hidden_system` (for `pack`'s permission line) and,
     for a coarse result, `baselines.<result>.pooled`; since 2026-11-20 `facts.builtin_not_played`, a random
     family's `mean`, and the pooled entry's `chance_at_p95`, `chance_all_right`, `random_mean`, `yes_no` and
-    `needed`.
+    `needed`; since 2026-11-22 `baselines.<result>.range`, each world's `bar` and the pooled entry's `bar`.
 11. **E3, parts `in_code` and `example_values` (flags, 2026-11-20).** Both can match by chance, so both ask and
     never block. Tests: `tests/check/test_check_e3_code_and_examples.py`.
     - **`in_code`.** `leak._public_files` reads the Python files outside `private/` and `local/` too (public
@@ -584,9 +584,8 @@ A yeast growth table with two answer tables and a key to real names that had to 
      when the tables became raw scores only. The floor counts each kind of random answer by its median, which is 0 on a
      yes-or-no result although some random answers are right, so each table's header gives "random answers
      average ..." and each random row its average (`scoring.Family.stats` has `mean`).
-   - Where a main result has two kinds of random answer, its row that the review sheet quotes (the 95th
-     percentile harder to beat) says so, and "How to read the tables" says why the harder one is quoted. The
-     sheet itself gives only the average and the bar (rehearsals of 2026-11-20).
+   - Where a main result had two kinds of random answer, the row the review sheet quoted said so. Since
+     2026-11-22 the sheet gives one bar instead, and the row that sets it says so (below).
    - **"One time in twenty" was wrong for a coarse result.** On 3 check worlds with one random answer in four
      right, the 95th percentile of a random answer's average is 2 of 3, which happens about one time in 6, and
      3 of 3 about one time in 64. `Pooled` keeps each kind's exact distribution (`dists`) and the JSON pooled
@@ -602,6 +601,38 @@ A yeast growth table with two answer tables and a key to real names that had to 
      with `instances` the key is the submission round's (contract 9.7, `per_world_set`), so it says the results
      are shown once that round ends; the review sheet says the same (`ReviewFacts.held_per_round`).
    - The ties paragraph of the final-evaluation statement is one plain sentence (`spec/AGENTS.md` item 22).
+
+## One bar for better than guessing, and each result's range (rehearsal of 2026-11-22)
+
+A simulated scientist met four numbers for chance on one result: the sheet's best answer made with no knowledge
+(0.00), the table's floor (0.03), and the 95th percentile of each kind of random answer (0.33 and 0.34). The
+sheet never gave the result's range. That was five of their seventeen complaints. Presentation only: no
+threshold and no test's verdict changed. Tests: `test_the_bar_on_the_sheet_is_the_one_d2_compares_with_and_part_3_says_which_row_sets_it`
+in `tests/check/test_check_raw_scores_and_routing.py`, the coarse case in
+`test_quick_modes_few_worlds_are_said_in_one_sentence_with_the_true_chance` (`test_check_creator_trials_3.py`),
+and `spec/AGENTS.md` item 27.
+
+- **The bar** is what `above_uninformed` compares with: the best of every fixed uninformed answer's score
+  (placeholders and the prior mean and median included, the example final submission not) and every random
+  family's 95th percentile (`scoring.bar_of`, `semantic.Row.bar`). D2, D3, C5 and D5 call an answer "above
+  uninformed" exactly when it is better than this bar, so the sheet's verdict and D2 agree. On a coarse result it
+  is the best fixed average and random 95th percentile of an average (`Pooled.bar`), which is what `Pooled.above`
+  and D2 compare there. `above_uninformed` itself is unchanged.
+- **The review sheet** shows the bar in one line and no longer the best answer made with no knowledge or random
+  answers' average and one-in-twenty values (`sheet.main_scores` reads `bar` from the JSON below; wording in
+  `spec/AGENTS.md` item 27). `few_worlds`, the sentence on a yes-or-no result over few check worlds, stays.
+- **Part 3 says which row sets it.** "How to read the tables" defines the bar and says it is what "above
+  uninformed" means and the bar D2 uses. On the main result's table of the first check world, each row at the
+  bar carries `report.BAR_SET_BY`, "sets the review sheet's bar for better than guessing" (a random row: "its 95th
+  percentile sets ..."). A coarse main result says it in the paragraph under its table: "The review sheet's bar
+  for better than guessing is 0.67, set by the 95th percentile of a random answer's average (uninformed, random
+  valid answers)." (`report._pooled_bar`). The floor, random answers' averages and every 95th percentile stay in
+  part 3, for the assistant. The remark "the review sheet quotes this one" is gone.
+- **JSON.** `baselines.<result>.range` is `[low, high]` (`null` for an open end) or `null` when not stated
+  (`spec.result_range`); each world's entry has `bar`, for every computed result; a coarse result's `pooled` has
+  `bar`, which is the sheet's for that result. `review_sheet` holds the new lines.
+- **Ranges** come from the result's own `range` or the replay kit's measure (`replay.measures.RANGES`); see
+  `spec/AGENTS.md` item 27 and `config/AGENTS.md`.
 
 ## Plain words, from six rehearsals with simulated scientists (2026-11-20)
 

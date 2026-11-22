@@ -39,7 +39,7 @@ shapes are below. A message you print can end up in your context, and you must n
 | `requirements.txt` | You | Yes | Python packages beyond `numpy` |
 | `prepare_table.py` | You | Yes | Turns the lab's file into the replay table |
 | `reviewer-answers.json` | The reviewer; you save it | Yes | The reviewer's answers (`AGENTS.md`, rule 13) |
-| `.broadbox/reviewer-idea.json` | The reviewer; you save it | No | The idea review's answers, before code exists |
+| `.broadbox/reviewer-idea.json` | The reviewer; you save it | No | The idea review's answers, on the drafted specification |
 | `private/` | You | No | The hidden files BroadBox needs: data, `HIDDEN.md`, `reference.json`, held-out files, `variants.json`, sample results |
 | `local/` | You and the scientist | No, and never packed | What stays on the scientist's computer: the key from coded names to real names, raw lab exports with real names or notes, anything else they want kept there. Git ignores it |
 
@@ -119,7 +119,7 @@ A small simulator with three functions (the agent picks nutrients and reads grow
 | `experiment.report_schema` | Drafted by `check` | The format of one report: any JSON Schema |
 | `experiment.limit` | None | A cap on charged experiments, beside the budget |
 | `experiment.max_seconds` | 60 (at most 240) | Time limit of one `oracle` call |
-| `repeats` | `same` | `same`: an identical request returns the earlier report free. `fresh`: each is a new measurement, charged |
+| `repeats` | `same` | `same`: an identical request returns the earlier report free; with a recorded table, one report holds every replicate of the condition. `fresh`: each request is a new measurement, charged; with a recorded table, it reads the condition's next replicate, a request after the last is refused free, and the public list `replicates` tells the agent how many each condition has |
 | `report.scores_hidden_sets` | `false` | `true` when an in-run report carries scores on hidden test material |
 | `instructions` | `instructions.md` | The instruction file of a variant |
 | `web_access` | `false` | `{"reason": "..."}` turns web access on. With `elsewhere.reports` `published` or `computable`, `check` flags E16 and asks whether the agent may look results up |
@@ -303,7 +303,8 @@ Each result has a `name` (letters, digits, underscores), a `meaning` (one senten
 | `truth` | `measured`, `model_generated`, `invented` or `none`. Required for a predictive model |
 | `reads` | The fields the result reads; a result is `missing` when one of them is unanswered |
 | `over` | The held-out set it is computed over, when there are several. The replay kit scores one `values` field, so with an answer table per set you write `evaluate` (see "Two answer tables") |
-| `ties_within` | The smallest difference in this result the scientist would call real (`HELPER.md`, A9). Write it when scoring is exact. Without it, `check` counts any difference as real, and only an exact tie as unable to tell knowledge from guessing |
+| `ties_within` | The largest difference in this result the scientist would still call noise (`HELPER.md`, A9): two scores that differ by no more than it count as tied, for `check` and in what the agent is told. Write it when scoring is exact. Without it, only an exact tie counts as tied |
+| `range` | The lowest and highest value the result can take, `[low, high]`; write `null` for an end with no bound (`[0, null]` for an error). The review sheet states it ("it can range from -1 to 1", "it can be 0 or more"). A result scored by a replay kit `measure` needs none: `rank_correlation` and `kendall_tau_b` run from -1 to 1, `mean_abs_error` and `rmse` are 0 or more, `top_k_overlap` runs from 0 to 1. A `range` you write wins over the measure's. Without either, the sheet says "its possible range is not stated". `[null, null]`, or a low end above the high end, is a hard failure (H5) |
 | `from_report` | When the oracle's report on the final design is the evaluation: the field of that report |
 | `measure`, `per`, `within`, `column`, `k` | Only with the replay kit (below) |
 
@@ -378,7 +379,7 @@ The rubric file, `rubrics/panel.json` (in the repository when the agent is shown
 Every question names a judged result that uses this rubric, and every judged result has at least one question.
 `truth_shown_to_judges: true` is not available in this version.
 
-Not available in this version: `range`, `when_missing`, `needs_experiments`, `parts`, `group`, `non_overlap`,
+Not available in this version: `when_missing`, `needs_experiments`, `parts`, `group`, `non_overlap`,
 `depends_on`, `missing_cases`.
 
 ## Held-out sets
@@ -669,7 +670,7 @@ category would give the task away.
   writes the table into `private/`. A raw export with real names or notes stays in `local/`, and the script
   reads it there. The script is public and goes into the public archive, so it holds no key, no seed and no
   list from which coded names could be rebuilt, and names no file whose name reveals anything, such as a strain
-  code or a real name: rename such a file first. For coded names, keep the key from codes to real names in
+  code or a real name: copy such a file into `local/` under a bland name first, leaving the original as it is. For coded names, keep the key from codes to real names in
   `local/`; when that file is absent, draw the codes with no fixed seed (`random.SystemRandom().shuffle(...)`)
   and write the key there. Without the key, running the script again draws new codes, so the scientist keeps
   `local/` safe.
@@ -743,17 +744,20 @@ informative. It never changes a test's outcome.
 one variant only.
 
 **A model's answer without experiments** (`AGENTS.md`, rule 12) has the same format, plus `"kind":
-"model_without_experiments"` and `"model"`, the name in the model's reply. `answer` is the reply's `submission`,
-unchanged. Save it as `baselines/no-experiments.json`, or `baselines/no-experiments-<variant>.json` with
-`"variant"` for each variant. `check` scores it as "a model's answer without experiments", apart from the
-human-designed baselines. When it gets more than half of what experimenting adds, `check` asks the scientist
-about it (D5, part `model_prior`).
+"model_without_experiments"` and `"model"`, the name in the model's reply. `answer` is the reply's `submission`
+with every scored value exactly as the model gave it. The file is public and free text is never scored, so the
+text of each field that is not scored (role `reviewed` or `recorded`, such as claims) is replaced by "(left
+out: text from a model's answer is not shown)". Save it as `baselines/no-experiments.json`, or
+`baselines/no-experiments-<variant>.json` with `"variant"` for each variant. `check` scores it as "a model's
+answer without experiments", apart from the human-designed baselines. When it gets more than half of what
+experimenting adds, `check` asks the scientist about it (D5, part `model_prior`).
 
 ```json
 {"name": "no experiments", "made_by": "a subagent of the coding assistant",
  "description": "A model's answer from the task text alone, with no experiment.",
  "kind": "model_without_experiments", "model": "<the name in its reply>",
- "answer": {"predictions": {"Compound 03": {"0.01": 0.95, "0.03": 0.93}}, "claims": "Typical curves by class."}}
+ "answer": {"predictions": {"Compound 03": {"0.01": 0.95, "0.03": 0.93}},
+            "claims": "(left out: text from a model's answer is not shown)"}}
 ```
 
 ## A lab (wet)
@@ -778,7 +782,7 @@ about it (D5, part `model_prior`).
 | A5 | `One experiment`: the specimen (what the agent chooses to test) and the assay (the measurement that comes back) | The request format and its rules, from the specimen; the examples that must be refused; the report format, from the assay |
 | A7 | `Example` | `examples/request.json` and `examples/report.json` |
 | A8 | `Final submission` | `final_submission.fields`, each with its `role` and `used_for`; each number's lowest and highest sensible value as its `min` and `max` |
-| A9 | `Evaluation` | `results`, each with its `role`; `headline`; the smallest real difference in an exactly scored result as its `ties_within`. A part judged by people: a judged result and its rubric |
+| A9 | `Evaluation` | `results`, each with its `role`; `headline`; the largest difference still called noise in an exactly scored result as its `ties_within`. A part judged by people: a judged result and its rubric |
 | A10 | `Shortcuts` | Strategies with the role `shortcut` |
 | A11 | `Why the experiments are informative` | A strategy with the role `reference`, where the route can be written down |
 | A12 | `Hints given to the agent` | `told.hints` |

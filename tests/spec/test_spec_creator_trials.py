@@ -2,6 +2,9 @@
 judged results), one test each, at the level of the specification and the review sheet. The `check` and `pack`
 halves are in `tests/check/test_check_creator_trials.py` and `tests/pack/test_pack_archives.py`."""
 
+from decimal import Decimal
+
+from broadbox.config import read_sandbox_data
 from broadbox.spec import ReviewFacts, read_specification, read_specification_text, ready_status, review_sheet
 from broadbox.spec.ready import ONCE_FULL
 from spec_testdata import RECORDED, ROOT, edited_spec, raw_config, sandbox_of, spec_text
@@ -247,31 +250,82 @@ def test_drafted_answers_are_listed_once_for_the_variant_they_belong_to():
                                                        "The system."
 
 
-def test_random_answers_are_shown_with_their_average_and_the_bar_an_answer_must_beat():
-    # Trial 8: "0.00" for a yes-or-no result read as "guessing scores zero". The rehearsals of 2026-11-20: the bar
-    # "one time in twenty reaches 0.34" needed a second explanation, and the scale came last. Which kind of random
-    # answer the sheet quotes, and why, is in part 3 of `check`'s report, beside the tables.
+def test_the_sheet_gives_one_bar_for_better_than_guessing_and_the_result_s_range():
+    # Rehearsal of 2026-11-22: one result met four numbers for chance (the best answer made with no knowledge
+    # 0.00, a floor of 0.03, and a bar for each kind of random answer, 0.33 and 0.34), and never its range. The
+    # sheet now gives one bar and the range; the rest is in part 3 of `check`'s report, for the assistant.
     from broadbox.spec import MainResultScores
 
-    scores = MainResultScores(uninformed=0.0, uninformed_answer="all zeros", reference_answer=1.0, random_p95=0.34,
-                              random_mean=0.03)
+    scores = MainResultScores(reference_answer=1.0, bar=0.34, reference_strategy=0.71,
+                              reference_strategy_name="group_mean", reference_strategy_builtin=True,
+                              beats_guessing=True)
     text = review_sheet(read_specification(RECORDED), sandbox_of(RECORDED),
                         facts=ReviewFacts(scores=scores)).paragraph
-    assert sheet_line(text, "Random answers") == (
-        "Random answers: 0.03 on average; one time in twenty they reach 0.34. An answer must beat 0.34 to count as "
-        "better than guessing.")
     assert sheet_line(text, "Scores on the main result") == (
-        "Scores on the main result, potency rank correlation, where higher is better:")
+        "Scores on the main result, potency rank correlation, where higher is better; it can range from -1 to 1:")
+    assert sheet_line(text, "Better than guessing") == (
+        "Better than guessing means scoring above 0.34: the most an answer made with no knowledge of the system "
+        "reaches, even with luck.")
     lines = [ln.strip() for ln in text.splitlines()]
-    assert lines.index(sheet_line(text, "Scores on the main result")) < lines.index(sheet_line(text, "Random answers"))
-    # A yes-or-no result gives how often random answers are right.
-    yes_no = MainResultScores(uninformed=0.0, reference_answer=1.0, random_p95=0.67, random_mean=0.25, yes_no=True,
-                              random_over_worlds=3, random_how_often="about one time in 6")
-    text = review_sheet(read_specification(RECORDED), sandbox_of(RECORDED),
-                        facts=ReviewFacts(scores=yes_no)).paragraph
-    assert sheet_line(text, "Random answers") == (
-        "Random answers: right 0.25 of the time on average; their average over the 3 check worlds reaches 0.67 about "
-        "one time in 6. An answer must beat 0.67 to count as better than guessing.")
+    assert lines.index(sheet_line(text, "Better than guessing")) + 1 == \
+        lines.index("So group_mean beats guessing on this result.")
+    for gone in ("Random answers", "on average", "one time in twenty", "The best answer made with no knowledge",
+                 "floor"):
+        assert gone not in text
+    assert sheet_line(text, "Results") == ("Results: potency rank correlation (main, higher is better; it can range "
+                                           "from -1 to 1) and mean abs error (lower is better; it can be 0 or more).")
+
+
+def test_the_bar_is_below_where_lower_is_better_and_named_by_knowledge_with_a_budget_of_0():
+    from broadbox.spec import MainResultScores
+
+    data = raw_config(RECORDED)
+    data["results"] = [dict(r, role="primary" if r["name"] == "mean_abs_error" else "supporting")
+                       for r in data["results"]]
+    lower = sandbox_of(RECORDED, data)
+    text = review_sheet(read_specification(RECORDED), lower, facts=ReviewFacts(
+        scores=MainResultScores(reference_answer=0.0, bar=0.23))).paragraph
+    assert sheet_line(text, "Scores on the main result") == (
+        "Scores on the main result, mean abs error, where lower is better; it can be 0 or more:")
+    assert sheet_line(text, "Better than guessing") == (
+        "Better than guessing means scoring below 0.23: the most an answer made with no knowledge of the system "
+        "reaches, even with luck.")
+    data["budget"] = 0
+    one_round = sandbox_of(RECORDED, data)
+    text = review_sheet(None, one_round, facts=ReviewFacts(scores=MainResultScores(reference_answer=0.0,
+                                                                                   bar=0.23))).paragraph
+    assert sheet_line(text, "Better than guessing") == (
+        "Better than guessing means scoring below 0.23: the most an answer made with no knowledge of the system "
+        "reaches, even with luck.")
+
+
+def test_a_result_s_range_comes_from_its_declaration_else_from_the_kit_s_measure():
+    from broadbox.spec import range_words, result_range
+
+    data = raw_config(GENE)
+    for r in data["results"]:
+        r.pop("range", None)
+    text = review_sheet(read_specification(GENE), sandbox_of(GENE, data)).paragraph
+    assert sheet_line(text, "Results") == (
+        "Results: wiring correlation (main, higher is better; its possible range is not stated) and direct over "
+        "indirect (higher is better; its possible range is not stated).")
+    data["results"][0]["range"] = [-1, 1]
+    data["results"][1]["range"] = [0, None]
+    declared = read_sandbox_data(data, GENE)
+    assert declared.problems == ()
+    results = declared.sandbox.variants[0].results
+    assert [result_range(r) for r in results] == [(-1, 1), (0, None)]
+    text = review_sheet(read_specification(GENE), declared.sandbox).paragraph
+    assert sheet_line(text, "Results") == (
+        "Results: wiring correlation (main, higher is better; it can range from -1 to 1) and direct over indirect "
+        "(higher is better; it can be 0 or more).")
+    # A declared range wins over the kit's measure, as a stated `ties_within` wins over the computed tie width.
+    recorded = raw_config(RECORDED)
+    recorded["results"][0]["range"] = [0, 1]
+    first = sandbox_of(RECORDED, recorded).variants[0].results[0]
+    assert first.measure == "rank_correlation" and result_range(first) == (0, 1)
+    assert range_words((None, Decimal("37.5"))) == "it can be 37.5 or less"
+    assert range_words(None) == "its possible range is not stated"
 
 
 def test_results_kept_back_in_a_sandbox_that_draws_its_system_for_each_run_wait_for_the_round_to_end():

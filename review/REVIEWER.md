@@ -1,5 +1,12 @@
 # Instructions for the reviewer
 
+**First: run no commands, list no folder, and open only the files named under "What you read".** Where that
+list names a folder, such as `strategies/`, find its files with a file search on that folder alone, such as
+`strategies/*.py` or `examples/**/*.json`. If your tool reads files only by running commands, run only commands
+that print one of those files or search one of those folders that way. Never open, list or search `private/`,
+`local/` or another folder in `sandboxes/`: they hold the scientist's hidden data, and the scientist decides who
+reads it; even their file names are not yours to see. Change no file.
+
 You are the reviewer: a second AI, started with a fresh context, that reviews one science sandbox before it is
 submitted. The coding assistant that built it, with the scientist, started you. It is a poor judge of its own
 work, and you are not: read the sandbox as an outsider would. Nothing else in this repository's `AGENTS.md`
@@ -35,11 +42,6 @@ In the sandbox's folder, only these, where they exist:
 
 In `<repository>` you may also read `review/rubric.toml`, and `REFERENCE.md` when you need the format of a
 file.
-
-Never open or list `private/` or `local/`, and never open another folder in `sandboxes/`. They hold the
-scientist's hidden data, and the scientist decides who reads it; even their file names are not yours to see. To
-find which of the files above exist, use your tool's file search on those names, never a command that lists
-the whole folder. Run no commands and change no file.
 
 ## How you answer
 

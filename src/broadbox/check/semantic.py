@@ -21,6 +21,7 @@ from broadbox.config import parse_json
 from broadbox.runtime import Call, Fault, Report
 from broadbox.server.envelope import plain
 from broadbox.server.reading import exact
+from broadbox.spec import result_range
 
 from .context import Run, VariantRun
 from .functional import _problem_text, probe, tool
@@ -29,6 +30,7 @@ from .scoring import (
     Family,
     above_uninformed,
     at_least,
+    bar_of,
     best,
     better,
     floor_of,
@@ -362,6 +364,10 @@ class Row:
     def above(self, score):
         return above_uninformed(score, [f["score"] for f in self.fixed], self.families, self.direction, self.pct)
 
+    def bar(self):
+        """What `above` compares with: the review sheet's one number for "better than guessing"."""
+        return bar_of([f["score"] for f in self.fixed], self.families, self.direction, self.pct)
+
     def scaled(self, score):
         return scaled(score, self.floor, self.reference, self.tie_width)
 
@@ -511,6 +517,11 @@ class Pooled:
         return all(better(mean, m, self.direction) for m in marks) if marks else None
 
     @property
+    def bar(self) -> float | None:
+        """What `above` compares with: the best fixed average and random 95th percentile of an average."""
+        return best(list(self.fixed.values()) + list(self.marks.values()), self.direction)
+
+    @property
     def top(self) -> float | None:
         return self.reference
 
@@ -529,7 +540,7 @@ class Pooled:
     def to_dict(self, strategies: dict, models: dict | None = None) -> dict:
         means = {name: sum(v * p for v, p in dist.items()) for name, dist in self.dists.items()}
         return {"coarse": True, "distinct_values": self.distinct, "scored_answers": self.answers,
-                "worlds": self.worlds, "reference": self.reference, "floor": self.floor,
+                "worlds": self.worlds, "reference": self.reference, "floor": self.floor, "bar": self.bar,
                 "separable": self.separable, "fixed": dict(self.fixed), "p95": dict(self.marks),
                 "chance_at_p95": {name: self.chance(name, mark) for name, mark in self.marks.items()},
                 "chance_all_right": (max((self.chance(name, 1.0) or 0.0) for name in self.dists)
@@ -1601,7 +1612,7 @@ def _baseline_json(run, vr, computed, tables, rows, sample_only, pooled=None) ->
         coarse = pooled.get(r.name)
         for t in tables.values():
             row = rows[(r.name, t.label)]
-            entry = {"world": t.label, "floor": row.floor, "sample_only": bool(sample_only),
+            entry = {"world": t.label, "floor": row.floor, "bar": row.bar(), "sample_only": bool(sample_only),
                      "reference": None, "ceilings": {}, "strategies": [], "human_designed": [],
                      "model_without_experiments": [], "uninformed": [], "fixed": [], "placeholders": [],
                      "draws": t.draws,
@@ -1645,7 +1656,9 @@ def _baseline_json(run, vr, computed, tables, rows, sample_only, pooled=None) ->
                                               for o in t.other_reference]
             entry["not_applicable"] = list(t.not_applicable)
             worlds.append(entry)
-        out[r.name] = {"role": r.role, "direction": r.direction, "worlds": worlds}
+        rng = result_range(r)
+        out[r.name] = {"role": r.role, "direction": r.direction, "range": list(rng) if rng else None,
+                       "worlds": worlds}
         if coarse:
             out[r.name]["pooled"] = coarse.to_dict(_strategy_means(r, tables), _model_means(r, tables))
     vr.baselines = out

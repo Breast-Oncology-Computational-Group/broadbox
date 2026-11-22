@@ -9,6 +9,10 @@ from __future__ import annotations
 import math
 
 MEASURES = ("rank_correlation", "kendall_tau_b", "mean_abs_error", "rmse", "top_k_overlap")
+# The values each measure can take, as (lowest, highest), None where there is no bound. `per` and `within` keep
+# the same range. The review sheet states it for a result the kit scores.
+RANGES = {"rank_correlation": (-1, 1), "kendall_tau_b": (-1, 1), "mean_abs_error": (0, None), "rmse": (0, None),
+          "top_k_overlap": (0, 1)}
 
 
 def _doubled_ranks(values) -> list[int]:

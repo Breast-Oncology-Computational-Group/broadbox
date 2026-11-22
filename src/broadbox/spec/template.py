@@ -152,7 +152,7 @@ LINES: tuple[LineSpec, ...] = (
     LineSpec("A9", "Evaluation", WRITTEN, 5,
              ("each number that comes out: a short name, what it means, and whether higher or lower is better; "
               "which one is the main evidence that the agent learned something; for a number scored exactly, the "
-              "smallest difference you would call real",)),
+              "largest difference you would still call noise",)),
     LineSpec("A10", "Shortcuts", WRITTEN, 5, default="none that I know"),
     LineSpec("A11", "Why the experiments are informative", WRITTEN, 6,
              ("why the experiments teach the agent something, and how the question could in principle be "

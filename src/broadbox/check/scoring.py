@@ -224,6 +224,15 @@ def floor_of(fixed_scores, families, direction) -> float | None:
     return best(candidates, direction)
 
 
+def bar_of(fixed_scores, families, direction, pct: float) -> float | None:
+    """The bar `above_uninformed` compares with: the best of every fixed uninformed answer's score and every
+    random family's 95th percentile. A score is above uninformed answers when it is better than this bar. The
+    review sheet gives it as the one number for "better than guessing"."""
+    marks = [v for v in fixed_scores if v is not None]
+    marks += [percentile_toward_better(fam.scores, pct, direction) for fam in families]
+    return best(marks, direction)
+
+
 def above_uninformed(score, fixed_scores, families, direction, pct: float) -> bool | None:
     """Above the 95th percentile of every random family and above every fixed uninformed answer (13.5). None
     when there is nothing to compare with."""

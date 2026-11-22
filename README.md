@@ -41,6 +41,7 @@ examples/                  four example sandboxes to copy
 sandboxes/                 your own sandbox goes here, copied from the closest example; its local/ folder
                            holds what never leaves your computer
 src/, tests/               BroadBox itself; never edited by a creator
+.claude/agents/            a read-only helper Claude Code uses for the review steps
 maintainers/               scripts for the people who maintain this repository
 ```
 

@@ -18,7 +18,6 @@ from .context import Run
 from .notes import answered
 from .outcome import COUNTED, ERROR, FLAG, HARD_FAILURE, NOT_RUN, PASS, SKIPPED, UNCHECKED, clean, worst
 from .policy import ASSISTANT, INFO, SCIENTIST
-from .scoring import best
 from .semantic import few_worlds_sentence, reaches
 from .uninformed import family_label, family_meaning
 
@@ -516,6 +515,16 @@ def _above(flag) -> str:
     return {True: "above uninformed", False: "not above uninformed", None: ""}[flag]
 
 
+# The remark on a row of the main result's table whose score is the review sheet's one bar for "better than
+# guessing" (rehearsal of 2026-11-22).
+BAR_SET_BY = "sets the review sheet's bar for better than guessing"
+
+
+def _remarks(*parts) -> str:
+    """Remarks joined with "; ", leaving out empty ones and the trailing "; " that `mark` gives."""
+    return "; ".join(p.strip().rstrip(";") for p in parts if p and p.strip().rstrip(";"))
+
+
 MODEL_LABEL = "a model's answer without experiments"
 
 
@@ -533,10 +542,13 @@ def _table(vr, name: str, b: dict, w: dict) -> list[str]:
     average = ("; random answers average " + " and ".join(_score(m) for m in means)) if means else ""
     floor = f" Floor {_score(w['floor'])}{average}." if w["floor"] is not None else " Floor: not available."
     lines = [_wrap(f"Result \"{name}\" ({role}, {direction}{sample}).{floor}{world}", 4, first="  ")]
-    quoted = None
-    if b["role"] == "primary" and not b.get("pooled") and len(scored_families) > 1:
-        top = best([u["p95"] for u in scored_families if u.get("p95") is not None], b["direction"])
-        quoted = next((u["family"] for u in scored_families if u.get("p95") == top), None)
+    # The review sheet's one bar for "better than guessing" on the main result: the rows that set it say so, so
+    # the assistant can explain the number. A coarse result's bar is over averages, in the paragraph below.
+    bar = w.get("bar") if b["role"] == "primary" and not b.get("pooled") and not vr.wet else None
+
+    def sets_bar(value) -> bool:
+        return bar is not None and value is not None and abs(value - bar) <= 1e-9 * max(1.0, abs(bar))
+
     lines.append(f"    {'':<48}{'score':>14}")
     floor_marked = False
 
@@ -582,10 +594,10 @@ def _table(vr, name: str, b: dict, w: dict) -> list[str]:
             lines.append(_row(f"uninformed, {words}", "n/a", f"{u['draws']} draws, none with a value"))
             continue
         average = f", average {_score(u['mean'])}" if u.get("mean") is not None else ""
-        sheet = "; the review sheet quotes this one" if u["family"] == quoted else ""
+        sets = f"; its 95th percentile {BAR_SET_BY}" if sets_bar(u.get("p95")) else ""
         lines.append(_row(f"uninformed, {words}", _score(u["median"]),
                           f"{mark(u['median'])}{u['draws']} draws, median shown{average}, SD {_score(u['sd'])}, "
-                          f"95th percentile {_score(u['p95'])}, best {_score(u['best'])}{sheet}"))
+                          f"95th percentile {_score(u['p95'])}, best {_score(u['best'])}{sets}"))
     ex = w.get("example_submission")
     if ex and ex.get("drafted_by_check"):
         lines.append(_row("the example final submission (check's draft)", _score(ex["score"], ex.get("status")),
@@ -599,13 +611,15 @@ def _table(vr, name: str, b: dict, w: dict) -> list[str]:
             unscored[f.get("status")] = unscored.get(f.get("status"), 0) + 1
             continue
         label = "uninformed, " + (f["shape"].replace("_", " ") if f["kind"] == "prior" else f["words"])
-        lines.append(_row(label, _score(f["score"]), mark(f["score"]).strip("; ")))
+        lines.append(_row(label, _score(f["score"]),
+                          _remarks(mark(f["score"]), BAR_SET_BY if sets_bar(f["score"]) else "")))
     for f in w["placeholders"]:
         if f["score"] is None:
             unscored[f.get("status")] = unscored.get(f.get("status"), 0) + 1
             continue
         lines.append(_row("placeholder, " + f["words"], _score(f["score"]),
-                          mark(f["score"]) + "BroadBox labels it a placeholder"))
+                          _remarks(mark(f["score"]), "BroadBox labels it a placeholder",
+                                   BAR_SET_BY if sets_bar(f["score"]) else "")))
     for status, n in unscored.items():
         why = " (the sample results hold no measurement of them)" if w.get("sample_only") else ""
         lines.append(_wrap(f"{n} fixed uninformed answer{'s' if n != 1 else ''} got the status "
@@ -697,11 +711,30 @@ def _pooled_lines(b: dict, full_worlds: int | None = None) -> list[str]:
             f"over the {n} check world{'s' if n != 1 else ''}: ")
     tail = "" if p.get("separable") else (" Even the reference answer's average is not above the uninformed "
                                           "answers', so these check worlds are too few to compare with.")
-    lines = [_wrap(lead + "; ".join(bits) + "." + tail, 6, first="    ")]
+    lines = [_wrap(lead + "; ".join(bits) + "." + tail + _pooled_bar(b), 6, first="    ")]
     few = few_worlds_sentence(p, full_worlds=full_worlds) if b.get("role") == "primary" else None
     if few:
         lines.append(_wrap(few, 6, first="    "))
     return lines
+
+
+def _pooled_bar(b: dict) -> str:
+    """For a coarse main result, which averages set the review sheet's bar for better than guessing."""
+    p = b["pooled"]
+    bar = p.get("bar")
+    if b.get("role") != "primary" or bar is None:
+        return ""
+
+    def at_bar(value) -> bool:
+        return value is not None and abs(value - bar) <= 1e-9 * max(1.0, abs(bar))
+
+    first = b["worlds"][0] if b["worlds"] else {}
+    kind = (first.get("reference") or {}).get("kind")
+    words = {u["family"]: family_label(u["family"], u["words"], kind) for u in first.get("uninformed") or ()}
+    who = [f"the 95th percentile of a random answer's average (uninformed, {words.get(f, f)})"
+           for f, m in p["p95"].items() if at_bar(m)]
+    who += [f"the average of the fixed answer \"{f}\"" for f, m in p["fixed"].items() if at_bar(m)]
+    return f" The review sheet's bar for better than guessing is {_score(bar)}, set by {' and '.join(who)}."
 
 
 def _full_worlds(run: Run, vr) -> int | None:
@@ -712,23 +745,25 @@ def _full_worlds(run: Run, vr) -> int | None:
 
 
 def how_to_read(run: Run) -> list[str]:
-    """What the score column, the floor and each kind of random answer mean, said once before the tables (creator
-    trials of 2026-11-20: "Floor 0.00" read as "guessing scores zero", and nobody could say which of two random
-    rows the review sheet quoted). Since 2026-11-21 the tables hold raw scores only: raw results are the record."""
+    """What the score column, the floor and each kind of random answer mean, and what the review sheet's one bar
+    for better than guessing is, said once before the tables (creator trials of 2026-11-20: "Floor 0.00" read as
+    "guessing scores zero"; rehearsal of 2026-11-22: the assistant must be able to explain the bar). Since
+    2026-11-21 the tables hold raw scores only: raw results are the record."""
     families: dict = {}
-    two = False
     for vr in run.variants:
         kind = vr.variant.final_evaluation.reference_kind if vr.variant is not None else None
         for b in vr.baselines.values():
             for w in b["worlds"][:1]:
                 scored = [u for u in w["uninformed"] if u.get("scored")]
-                two = two or (b["role"] == "primary" and len(scored) > 1)
                 for u in scored:
                     meaning = family_meaning(u["family"], kind)
                     if meaning:
                         families.setdefault(family_label(u["family"], u["words"], kind), meaning)
     if not families and not any(vr.baselines for vr in run.variants):
         return []
+    # The review sheet gives a bar wherever it gives scores: a main result that is not a lab's sample results.
+    bar = any(not vr.wet and any(b["role"] == "primary" and b["worlds"] for b in vr.baselines.values())
+              for vr in run.variants)
     text = ("How to read the tables: \"score\" is the result itself, in its own units, as the sandbox's scoring "
             "gives it. Compare the rows with each other and with the floor. The floor is the best score among the "
             "answers made with no knowledge: each fixed answer, and the middle score (the median) of each kind of "
@@ -737,9 +772,12 @@ def how_to_read(run: Run) -> list[str]:
     if families:
         text += " Kinds of random answer: " + "; ".join(f"\"uninformed, {label}\" is {meaning}"
                                                        for label, meaning in families.items()) + "."
-    if two:
-        text += (" Where a main result has two kinds, the review sheet quotes the one whose 95th percentile is "
-                 "harder to beat, because an answer must beat both to count as better than guessing.")
+    if bar:
+        text += (" The review sheet gives one bar for better than guessing on the main result: the best of every "
+                 "fixed answer's score and every kind of random answer's 95th percentile (what it reaches one time "
+                 "in twenty). It is what \"above uninformed\" means, and the bar test D2 uses. On a coarse result "
+                 "these are averages over the check worlds. The row that sets it says \"" + BAR_SET_BY + "\"; on a "
+                 "coarse result, the paragraph under its table names it.")
     return [_wrap(text, 2)]
 
 

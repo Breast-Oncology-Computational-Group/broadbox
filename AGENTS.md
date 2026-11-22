@@ -208,8 +208,13 @@ results and never added to them. Nothing in a sandbox asks for any of this.
 
 5. **Hidden data.** Ask where the data files are. What BroadBox needs to run and score the sandbox goes in
    `private/`. What must stay on the scientist's computer goes in `local/`: the key from coded names to real
-   names, raw lab exports with real names or notes, and anything else they want kept there. Never commit, print
-   or paste the data, and never copy a hidden value into instructions, descriptions, examples, tests or code.
+   names, raw lab exports with real names or notes, and anything else they want kept there. A file name in
+   either folder never carries a real name, a strain code or anything sensitive: tools, the reviewer's
+   included, can list file names, and `prepare_table.py`, which is public, names the files it reads. Copy the
+   lab's export into `local/` under a bland name such as `raw_export.csv`, and leave the original where it is.
+   Name each file before any code or `sandbox.json` entry refers to it; to rename one later, change every
+   `private:` entry and path that names it, then run `check`. Never commit, print or paste the data, and never
+   copy a hidden value into instructions, descriptions, examples, tests or code.
    Everything you read or print goes to the company that provides your model and stays in the chat record. So:
    - before you read any value, ask what is sensitive: names to replace by codes, rows not to print. Until
      then, read only column names;
@@ -290,12 +295,20 @@ results and never added to them. Nothing in a sandbox asks for any of this.
     failure go away. Never change the measure, the budget or the held-out cases without asking.
 
 11. **Show the review sheet**, the top of `.broadbox/check-report.txt`: the table summary, one request and its
-    report as the agent sees them, and the scores. Tell the scientist the sandbox's own scores in its own
-    units, each answer named in plain words: the true or best known answer, the best answer made with no
-    knowledge, a sensible approach, each shortcut and each baseline file. For example: "the true answer scores
-    0.95, giving every compound the average scores 0.30, and a sensible approach 0.83". Say whether higher or
-    lower is better. Get "yes, this is my sandbox". For a lab sandbox no real score exists yet: show the sheet,
-    the rubric questions, and the numbers on the sample results, saying that they are sample only.
+    report as the agent sees them, and the scores. Give the scientist scores only as the sheet states them,
+    each in its result's own units. For each result, say what it measures, whether higher or lower is better,
+    its possible range and its one bar for better than guessing, both as the sheet gives them; then each answer
+    on the sheet in plain words with its score. For example: "The main result is how well the predictions
+    order the held-out compounds. It can range from -1 to 1, and higher is better. Better than guessing means
+    scoring above 0.34: the most an answer made with no knowledge of the system reaches, even with luck. The
+    true answer scores 1, a short program that runs the experiments sensibly 0.83, and giving every compound its
+    class average 0.45." Never put a score on a 0 to 1 scale unless the sheet gives that range, and never call any
+    value "chance": the bar is the sheet's. The report's technical part 3 holds more numbers, such as what
+    random answers score on average; they are for you, so quote them only if the scientist asks. Where the
+    sheet says a result's possible range is not stated and the sandbox's own scoring code computes it, write a
+    result's declared range (see the results table in `REFERENCE.md`) and run `check` again. Get "yes, this is
+    my sandbox". For a lab sandbox no real score exists yet: show the sheet, the rubric questions, and the
+    numbers on the sample results, saying that they are sample only.
 
 12. **Get a model's answer without experiments** once the scientist has said "yes, this is my sandbox", and
     before the reviewer, so that the reviewer sees the result. A model that runs no experiment answers the task
@@ -306,26 +319,30 @@ results and never added to them. Nothing in a sandbox asks for any of this.
     budget of 0, where every agent already answers without experiments, and for a lab sandbox scored only on
     sample results, where no real score exists to compare. Tell the scientist in one sentence what it is for,
     then, for each other variant:
-    - Start it as you start the reviewer (rule 13): a subagent if your tool can start one, otherwise a new
-      session of your own program, not interactive, from this repository's folder. Give it only this sentence,
-      with full paths: "You are answering a science task with no experiments. Read
+    - Start it in one of the ways rule 13 gives for the reviewer, and give it only this sentence, with
+      full paths: "You are answering a science task with no experiments. Read
       <repository>/review/NO-EXPERIMENTS.md, then answer the task in
       <repository>/sandboxes/<folder>/.broadbox/agent-view/<variant>/opening-message.txt and describe.txt."
-      Add nothing of your own: you know the hidden data. If neither works, skip the step and tell the
+      Add nothing of your own: you know the hidden data. If it cannot be started, skip the step and tell the
       scientist that it was skipped.
-    - It replies with one JSON object, `{"model": "<name>", "submission": {...}}`. Save it in the baseline
+    - It replies with one JSON object, `{"model": "<name>", "submission": {...}}`. If the reply is not such an
+      object, tell the scientist that the step failed, and save nothing. Otherwise save it in the baseline
       format (`REFERENCE.md`, "Human-designed baselines") as `baselines/no-experiments.json`, or
       `baselines/no-experiments-<variant>.json` for each variant, with `"kind": "model_without_experiments"`,
       its `"model"`, its submission as `"answer"`, and `name`, `made_by` and `description` as in
-      `REFERENCE.md`'s example. Never change its answer. If the reply is not such an object, tell the
-      scientist that the step failed, and save nothing.
-    - The file is public. If `check` then reports hidden values in it (E3), the model reproduced the real
-      data from memory: tell the scientist that the data may already be published, which is itself the
-      answer to this step, and move the file to `local/` so that it is not shipped.
+      `REFERENCE.md`'s example. Keep every scored value exactly as the model gave it. The file is public and
+      free text is never scored, so before saving, replace the text of each field that is not scored (role
+      `reviewed` or `recorded`, such as claims) with "(left out: text from a model's answer is not shown)". If
+      that text named anything the scientist coded (test it against the key in `local/` inside code, printing
+      only the matching codes), tell them: the model guessed it from what it knows, which is itself worth
+      knowing.
     - Run `check` again. It scores the file as "a model's answer without experiments", apart from the
       human-designed baselines. If that answer gets more than half of what experimenting adds, `check` asks
       the scientist about it (D5, part `model_prior`): draft the note as rule 10 says. The usual fix is coding
-      the names or holding out differently, and that choice is the scientist's.
+      the names or holding out differently, and that choice is the scientist's. If `check` reports hidden
+      values in the file (E3), the model reproduced the real data from memory: tell the scientist that the
+      data may already be published, which is itself the answer to this step, and move the file to `local/`
+      so that it is not shipped.
 
 13. **Start the reviewer** after rule 12, once `check` shows no hard failure without an exception request and
     the scientist has said "yes, this is my sandbox". The reviewer is a second AI with a fresh context that
@@ -335,13 +352,22 @@ results and never added to them. Nothing in a sandbox asks for any of this.
     its answers are advice and go into the public archive. When you bring a problem, say what your proposed
     change does for the agent: what it reads, what it may request, or how its answer is scored. Run `check`
     first, so that its report is current. Then:
-    - Start a subagent if your tool can, and give it only this sentence, with this repository's full path in
-      place of `<repository>`: "You are the reviewer. Read <repository>/review/REVIEWER.md and review
-      <repository>/sandboxes/<folder>." Add nothing of your own: no summary, nothing from the conversation. If
-      your tool cannot start a subagent, start a new session of your own program, not interactive, from this
-      repository's folder, with that sentence as its prompt (for example
-      `claude -p "<sentence>"`, `codex exec "<sentence>"` or `opencode run "<sentence>"`). If neither works,
-      tell the scientist that the review was skipped and that the core team reviews every sandbox itself.
+    - Start it from this repository's folder, in one of these ways:
+      - **Claude Code:** the `broadbox-reader` subagent (`.claude/agents/broadbox-reader.md`, whose only tools
+        read and find files), or `claude -p --tools Read,Glob "<sentence>"`.
+      - **Codex:** `codex exec --sandbox read-only "<sentence>"`.
+      - **Any other tool:** make sure of four things. It starts with a fresh context, with no memory of this
+        conversation. It can read files but, as far as the tool allows, cannot change them or run commands. It
+        runs where this repository is, so nothing is copied anywhere new. It has no web access (for rule 12,
+        web access only if the sandbox allows it; in Claude Code, add `WebSearch,WebFetch` to `--tools`). If
+        your tool cannot give it a fresh context on this computer, skip the step and tell the scientist; the
+        core team runs it on every submission.
+
+      Its instruction file tells it not to run commands or open anything but the files it names, and a
+      read-only tool still enforces only part of that: it can list file names, which is why rule 5 keeps them
+      bland. Give it only this sentence, with this repository's full path in place of `<repository>`: "You are
+      the reviewer. Read <repository>/review/REVIEWER.md and review <repository>/sandboxes/<folder>." Add
+      nothing of your own: no summary, nothing from the conversation.
     - Save its reply as `reviewer-answers.json` in the sandbox's folder: the JSON object exactly, without any
       text around it. Never edit an answer. `pack` puts the file in the public archive.
     - Explain each `fail` and `unclear` to the scientist in plain words. Fix what is about the files you wrote,
@@ -350,8 +376,12 @@ results and never added to them. Nothing in a sandbox asks for any of this.
       `{"test": "V2", "variant": null, "note": "<the note>"}`. An `unclear` that begins "Needs the hidden
       files:" needs no note.
     - If you changed the sandbox, run `check` and start a new reviewer, so that the saved answers describe the
-      files you submit. Bring only new problems to the scientist. Start at most three reviewers in all; after
-      the third, bring what remains to the scientist as questions and record their notes.
+      files you submit. Bring only new problems to the scientist. Start at most three full reviewers in all;
+      the idea review (`HELPER.md`) does not count. After the third, bring what remains to the scientist as
+      questions and record their notes. If you still change files after it, tell the scientist that the saved
+      answers predate those changes, and record that as your own note under the id of the question that led
+      to the change: `{"test": "V4", "variant": null, "note": "Changed after the last review: <what changed>.
+      The saved answers predate it.", "by": "assistant"}`.
     - Report the review as advice. It never changes the ready status, and a `fail` never stops a submission.
 
 14. **Offer a trial run**, as under "Trying an agent", with its caveat.
@@ -371,10 +401,11 @@ results and never added to them. Nothing in a sandbox asks for any of this.
     could not write. Do not look for a way around it. Continue with the rest; a scripted strategy, for example,
     is optional.
 
-18. **Save progress with git** after each major step: the specification confirmed, the review sheet confirmed,
-    notes recorded, the reviewer's problems settled, packed. Stage only paths inside `sandboxes/<folder>/`,
-    check with `git status` that no data file is staged (git ignores `private/` and `local/`), and commit with a
-    message that names the step and what the scientist approved, such as "Scientist confirmed the review
+18. **Save progress with git** after each major step that changed files: the specification confirmed, the
+    review sheet confirmed, notes recorded, the reviewer's problems settled. Packing changes no tracked file,
+    so it needs no commit. Stage only paths inside `sandboxes/<folder>/`, check with `git status` that no data
+    file is staged (git ignores `private/` and `local/`), and commit with a message that starts with a verb
+    and names the step and what the scientist approved, such as "Record the scientist's approval of the review
     sheet". Never push. If the repository has no git history, run `git init` once in it. If git asks who you
     are, set a name and email for this repository only, never globally. When you return to a sandbox in a new
     session, read `git log -- sandboxes/<folder>` first: it records what the scientist approved and when.

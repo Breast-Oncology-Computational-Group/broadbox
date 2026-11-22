@@ -345,8 +345,8 @@ class Sampler:
                     used = False
                     break
             if used:
-                # Named in words a scientist knows, since the review sheet quotes it as the best answer made with
-                # no knowledge: "an answer that gives every case the average".
+                # Named in words a scientist knows, since a message may quote it: "an answer that gives every case
+                # the average".
                 kind = getattr(self.variant.final_evaluation, "reference_kind", None)
                 values = {"best_known": "the best known answer's values",
                           "sample": "the sample answer's values"}.get(kind, "the true values")

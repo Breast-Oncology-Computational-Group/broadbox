@@ -35,8 +35,8 @@ for each number, its lowest and highest sensible value>
 ## 5. How will we evaluate success?
 Held-out cases: <none | told to the agent | hidden from the agent>, <how many, and what is new about them>
 Evaluation: <each number that comes out: a short name, what it means, and whether higher or lower is better;
-which one is the main evidence that the agent learned something; for a number scored exactly, the smallest
-difference you would call real>
+which one is the main evidence that the agent learned something; for a number scored exactly, the largest
+difference you would still call noise>
 Shortcuts: none that I know (default)
 
 ## 6. How do we know the sandbox works?

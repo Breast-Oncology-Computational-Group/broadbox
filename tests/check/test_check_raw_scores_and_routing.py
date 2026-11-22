@@ -177,14 +177,50 @@ def test_the_review_sheet_gives_raw_lines_and_says_whether_the_short_program_bea
     sheet = result.report["review_sheet"]
     block = sheet[sheet.index("Scores on the main result"):sheet.index("6. How do we know")]
     lines = [line.strip() for line in block.splitlines()]
-    assert lines[0] == "Scores on the main result, potency rank correlation, where higher is better:"
+    assert lines[0] == ("Scores on the main result, potency rank correlation, where higher is better; it can range "
+                        "from -1 to 1:")
     assert lines[1] == "The true answer: 1.00."
     assert re.fullmatch(r"group_mean, a short program built into BroadBox that runs the experiments sensibly, with "
                         r"no AI: 0\.\d\d\.", lines[2])
     assert re.fullmatch(r"global_mean, a shortcut \(a way to score well without learning the system\): -?0\.\d\d\.",
                         lines[3])
-    assert lines[4].startswith("The best answer made with no knowledge (here: ")
+    assert re.fullmatch(r"Better than guessing means scoring above 0\.\d\d: the most an answer made with no "
+                        r"knowledge of the system reaches, even with luck\.", lines[4])
     assert lines[-1] == "So group_mean beats guessing on this result."
+    assert len(lines) == 6
+
+
+def test_the_bar_on_the_sheet_is_the_one_d2_compares_with_and_part_3_says_which_row_sets_it(recorded):
+    # Rehearsal of 2026-11-22: one number for chance. It is the best of every fixed uninformed answer and every
+    # random family's 95th percentile, which is what "above uninformed" and D2 compare with.
+    _, result = recorded
+    variant = result.report["variants"][0]
+    table = variant["baselines"]["potency_rank_correlation"]
+    assert table["range"] == [-1, 1] and variant["baselines"]["mean_abs_error"]["range"] == [0, None]
+    world = table["worlds"][0]
+    d2 = by_id(result)["D2"]
+    assert d2["status"] == "pass"
+    marks = [v for v in d2["measured"]["p95"].values() if v is not None] + [d2["measured"]["best_fixed"]]
+    assert world["bar"] == pytest.approx(max(marks))
+    for s in world["strategies"]:
+        assert s["above_uninformed"] == (s["score"] > world["bar"])
+    sheet = result.report["review_sheet"]
+    assert f"Better than guessing means scoring above {world['bar']:.2f}:" in sheet
+    for gone in ("Random answers", "The best answer made with no knowledge", "one time in twenty", "Floor"):
+        assert gone not in sheet
+    # Part 3 says which row sets it, and what it is.
+    part_3 = result.text[result.text.index("3. The two gates"):result.text.index("4. Not tested")]
+    setting = [line for line in part_3.splitlines() if "sets the review sheet's bar for better than guessing" in line]
+    # Which kind of random answer sets it depends on how many draws fit the time allowance.
+    families = {f"uninformed, {u['words'] if u['family'] != 'reference_permuted' else 'true values permuted'}"
+                for u in world["uninformed"] if u["p95"] == world["bar"]}
+    assert len(setting) == 1 and re.match(r"\s+(uninformed, .+?)\s{2,}", setting[0]).group(1) in families
+    assert f"95th percentile {world['bar']:.2f}, best" in setting[0]
+    legend = " ".join(part_3[part_3.index("How to read the tables"):part_3.index("Gate 1")].split())
+    assert ("The review sheet gives one bar for better than guessing on the main result: the best of every fixed "
+            "answer's score and every kind of random answer's 95th percentile (what it reaches one time in twenty). "
+            "It is what \"above uninformed\" means, and the bar test D2 uses.") in legend
+    assert "the review sheet quotes" not in result.text
 
 
 def test_a_one_round_variant_gives_no_verdict_since_there_are_no_experiments_to_run(sandbox):

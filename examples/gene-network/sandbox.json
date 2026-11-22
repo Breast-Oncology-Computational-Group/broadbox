@@ -40,9 +40,9 @@
     }
   },
   "results": [
-    {"name": "wiring_correlation", "direction": "higher",
+    {"name": "wiring_correlation", "direction": "higher", "range": [-1, 1],
      "meaning": "Correlation between the stated and the true direct effects over every ordered pair of genes; only signs and relative strengths matter, and a constant answer scores zero."},
-    {"name": "direct_over_indirect", "direction": "higher",
+    {"name": "direct_over_indirect", "direction": "higher", "range": [0, 1],
      "meaning": "How often a true direct effect is stated as stronger than an effect that passes only through other genes; one half means no separation."}
   ],
   "variants": [

@@ -119,6 +119,14 @@ rubric (`RubricPath`) naming `local/...`, in any case, are invalid values (H5). 
     `oracle.replay`, and `within` together with `per` in one result is a contradiction whose message says what
     each does. That the answer's keys cover the named column is checked by the runtime, which knows the
     answer's key lists (`runtime/AGENTS.md`).
+17. **Result `range` is `[low, high]`** (built on 2026-11-22, for the review sheet; `spec/AGENTS.md` item 27).
+    Contract 5.7 writes it `[worst, best]`, two numbers, for `when_missing: worst`. This version reads the
+    lowest and the highest value the result can take, either of which may be `null` for an end with no bound
+    (an error is `[0, null]`): a scientist states a range that way, and the direction already says which end is
+    worst. `[null, null]` and a low end above the high end are invalid values; anything but a list of two numbers
+    or `null`s is a wrong type (H5). Read as `Result.range`, a tuple. `when_missing` stays not available, and still
+    needs `range`. A result scored by a replay kit `measure` needs none: the kit knows its measure's range, and a
+    declared one wins over it.
 
 ## Built or not available: decisions beyond the assignment's list
 
@@ -145,7 +153,8 @@ Rule used: an entry marked Dec 1 is built only if a starter example of contract 
 | `notebook.entry_before_first_experiment`, `notebook.entry_before_submit` | not available to write; effective configuration carries the platform's values | Platform rules since 2026-11-18: `true` and `after_last_experiment` in a variant with a budget above 0; `false` and `any` with a budget of 0. Any written value is reported and ignored |
 | `rationale` | not an entry | The standard `run_experiment` argument is the box server's, not `sandbox.json`'s |
 | Missing reference strategy (test D6) | nothing in config | It is a `check` flag in every profile; no config entry makes it a hard failure |
-| Result `range`, `when_missing`, `needs_experiments`, `parts`, `group`, `non_overlap`, `depends_on`, `missing_cases` | not available | Placed in steps 5 and 6 (10.6, 10.8, 10.12) or unplaced, and no example uses them |
+| Result `range` | built (2026-11-22) | The review sheet states each result's possible range; written `[low, high]` (difference 17) |
+| Result `when_missing`, `needs_experiments`, `parts`, `group`, `non_overlap`, `depends_on`, `missing_cases` | not available | Placed in steps 5 and 6 (10.6, 10.8, 10.12) or unplaced, and no example uses them |
 | Result `within` | built (2026-11-19) | Added after the creator trials: "compare inside groups, then average", which `per` cannot say; difference 16 |
 | Result `ties_within`, `over`, `reads` | built | Small-model's tie width (C9, step 3); `over` and `reads` are first-workflow defaults (10.2) |
 | `final_evaluation.reference.kind` | built: `true_answer`, `best_known`, `sample` | Default unchanged: `sample` for `wet`, `true_answer` otherwise. Every kind is accepted with every oracle kind: 5.4 and 10.7 restrict none, and 13.6's table describes the usual pairing (dry and replay `true_answer`, damp design `best_known`, wet `sample`) rather than a rule |

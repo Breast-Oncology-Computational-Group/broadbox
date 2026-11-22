@@ -165,5 +165,9 @@ physim.
   answer given with no experiments (`baselines/no-experiments.json`) is scored apart from the human-designed
   baselines and checked by D5, part `model_prior`. The details and their reasons are in `check/AGENTS.md`, "Who
   answers a flag, raw scores, and a model's answer without experiments".
+- **One bar for better than guessing, and result `range` (2026-11-22).** The review sheet gives one bar per main
+  result, the bar D2 already uses, and each result's possible range. Result `range` is built as `[low, high]`
+  with `null` for an open end, where contract 5.7 writes `[worst, best]`. Details: `check/AGENTS.md`,
+  `spec/AGENTS.md` item 27 and `config/AGENTS.md` difference 17.
 
 Record each further one here with its reason.

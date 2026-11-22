@@ -15,7 +15,9 @@ from .reader import (
     read_specification_text,
 )
 from .ready import plain_status, ready_status
-from .review import MainResultScores, NOT_MEASURED, ReviewFacts, ReviewSheet, TableSummary, review_sheet
+from .review import (
+    MainResultScores, NOT_MEASURED, ReviewFacts, ReviewSheet, TableSummary, range_words, result_range, review_sheet,
+)
 from .statement import final_evaluation_statement
 from .template import BY_ID, LINES, LineSpec
 from .words import format_number, join_and
@@ -25,6 +27,7 @@ __all__ = [
     "NOT_MEASURED", "PREDICTION_LABEL", "ReviewFacts", "ReviewSheet", "SpecLine", "SpecProblem", "Specification",
     "TableSummary", "agreement_problems", "completeness_problems", "final_evaluation_statement", "format_number",
     "framing_label", "framing_meaning", "join_and", "judged_only", "not_sure_problems", "one_round_kind", "one_round_label",
-    "not_sure_budget", "one_round_short", "plain_status", "read_hidden_notes", "read_hidden_notes_text",
-    "read_specification", "read_specification_text", "ready_status", "review_sheet", "summary_label", "variant_framing_label",
+    "not_sure_budget", "one_round_short", "plain_status", "range_words", "read_hidden_notes", "read_hidden_notes_text",
+    "read_specification", "read_specification_text", "ready_status", "result_range", "review_sheet", "summary_label",
+    "variant_framing_label",
 ]

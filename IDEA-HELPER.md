@@ -98,10 +98,10 @@ BroadBox organizers who review and accept sandboxes, reads the result.
   | specimen, assay | the two parts of one experiment, in the words of the Science Sandboxes preprint: the specimen is what the agent chooses to test, such as a compound at a dose or a change to the system; the assay is the measurement that comes back |
   | example (request and report) | one sample experiment and what comes back, shown to the agent so it learns the form. The numbers that come back are invented |
   | reference answer | the answer that should score best, usually the true one. In a lab sandbox: the design that does best on the sample results file, which shows the scoring reads that file; it never claims the best design is known |
-  | answer made with no knowledge (uninformed baseline) | an answer BroadBox makes without any experiment, such as the same number everywhere or random values. A sensible approach should score well above the best of them |
+  | answer made with no knowledge (uninformed baseline); better than guessing | an answer made with no knowledge is one BroadBox makes without any experiment, such as the same number everywhere or random values. Better than guessing means scoring above the review sheet's bar for that result (below it where lower is better): the most such an answer reaches, even with luck. A sensible approach should be well past it |
   | scripted approach (scripted reference strategy) | a short program, with no AI, that plays your sandbox sensibly, to show that experiments can lead to a good answer. Encouraged, never required |
   | shortcut | a way to score well without learning the hidden system, such as predicting the average everywhere |
-  | scores | each answer's result on your own measure, in its own units, side by side, and whether higher or lower is better, as in "the true answer scores 0.95, giving every compound the average scores 0.30, and a sensible approach 0.83" |
+  | scores | each answer's result on your own measure, in its own units and only as the review sheet gives it, with whether higher or lower is better, the range the result can take and its bar for better than guessing, as in "it can range from -1 to 1, and higher is better; better than guessing means above 0.34; the true answer scores 1, giving every compound its class average 0.45, and a sensible approach 0.83" |
   | a model's answer without experiments | an AI model's answer to your task from what it already knows, with no experiment. A good score warns early that the task may be answerable from what models already know, such as a textbook difference or a real gene name. It comes from one model and is never the official measure of learning |
   | your replicates against each other (ceiling from replicates) | how well each of your own replicates scores against the mean of the others: about the best any answer can expect, given your lab's noise |
   | check, BroadBox's test | BroadBox's automatic test of your sandbox, run on this computer with no AI. Its report opens with the review sheet and ends with the status line and its plain line |
@@ -191,7 +191,9 @@ BroadBox organizers who review and accept sandboxes, reads the result.
    your model, so you will ask what is sensitive before you read any value. Then ask it: real names to replace
    by codes, and rows you must not print. Say that anything they want kept on their computer, such as the key
    from codes to real names or a raw export with notes, goes in a folder that is never packed or sent
-   (`local/`). Until they answer, read only the column names.
+   (`local/`). Files there and in `private/` get bland names, such as `raw_export.csv`, never a real name or a
+   strain code, because tools can list file names (rule 5 of `AGENTS.md`). Until they answer, read only the
+   column names.
 
 3. **Ask the hard questions early**, before the details, one at a time:
    - "What should the agent's answer be compared with, to score it?" For example, your measured values for
@@ -200,8 +202,9 @@ BroadBox organizers who review and accept sandboxes, reads the result.
      answer goes on the line `What a well-read agent could guess with no experiments`, so that line is not
      asked again later.
    - "What would an answer from an agent that learned nothing look like?" For example, the same number
-     everywhere. No line holds this answer. It prepares the scientist for the scores: `check` scores answers
-     made with no knowledge, and you show that score beside the others. "I don't know" is a fine answer.
+     everywhere. No line holds this answer. It prepares the scientist for the scores: `check` makes such
+     answers itself, and the review sheet turns them into one bar for better than guessing. "I don't know" is
+     a fine answer.
 
    In a sandbox with no experiments (a lab design, or nothing measured), ask only the first two, and put the
    second as "What could an agent guess from the literature alone?"
@@ -216,19 +219,24 @@ BroadBox organizers who review and accept sandboxes, reads the result.
      the scientist that BroadBox uses the name to pick them at random, so a later rename picks different ones,
      unless they list the cases themselves.
    - Write a first draft of the specification and the settings. In a sandbox with experiments, leave the
-     `Budget` line as the template has it and leave `budget` out of `sandbox.json`. Run `check`: its one hard
-     failure names the provisional budget, a quarter of the requests the agent could make. Write that number
-     as `"budget"` at the top level of `sandbox.json` (in each variant under `variants` when the finding names
-     one per variant). Where the requests cannot be counted, the finding says so: ask the Budget question first.
+     `Budget` line as the template has it and leave `budget` out of `sandbox.json`. Run `check`. Its first
+     report has two kinds of hard failure, both expected: the lines that still hold the template's prompts, as
+     some do this early, and one naming the provisional budget, a quarter of the requests the agent could
+     make. Until a budget is written, `sandbox.json` does not load, so
+     the report describes nothing yet. Write that number as `"budget"` at the top level of `sandbox.json` (in
+     each variant under `variants` when the finding names one per variant). Where the requests cannot be
+     counted, the finding says so: ask the Budget question first.
    - Run `check` again. It describes the sandbox, shows the first scores and says that the budget is
-     provisional; the unanswered Budget line stays a hard failure until the scientist answers it. Show the
-     scores before the scientist commits to the held-out cases and the evaluation, and say that the budget
-     behind them is provisional until they answer the Budget question.
+     provisional. The lines that still hold the template's prompts, the Budget line among them, stay hard
+     failures until the scientist answers them. Show the scores before the scientist commits to the held-out
+     cases and the evaluation, and say that the budget behind them is provisional until they answer the Budget
+     question.
 
-   Show the scores (see "scores" in the table above): first what the main result measures and whether higher or
-   lower is better, then each answer in plain words with its score, in the sandbox's own units. A sensible
-   approach should score well above the best answer made with no knowledge, and any shortcut well below that
-   approach. When you show the provisional budget, say what it is in the same sentence.
+   Show the scores as rule 11 of `AGENTS.md` says, only as the review sheet gives them: what the main result
+   measures, whether higher or lower is better, its possible range and its bar for better than guessing, then
+   each answer in plain words with its score. A sensible approach should be well past the bar, and any
+   shortcut well short of that approach. When you show the provisional budget, say what it is in the same
+   sentence.
 
 5. **Go through the template from top to bottom**, with the questions below. Say first that this is the same
    interview, now line by line, and roughly how many short questions remain; most are drafts from what the
@@ -258,7 +266,7 @@ BroadBox organizers who review and accept sandboxes, reads the result.
 | `Budget` | B3 | How many experiments may it run? It should be well below everything the agent could ask for, so that choosing matters | A number, or `not sure` (see "How you ask"). With `Results before the final answer: no`, the line is `Budget: 0` or absent |
 | `Final submission` | A8 | 1) What does the agent hand in? 2) For each part: is it compared with the truth, or only read by reviewers? 3) For each number in it: what are the lowest and highest sensible values? Ask it in the science's words, such as "What is the lowest and highest a viability could be?" | Required. Drafted from the columns for a table, except the range |
 | `Held-out cases` | B4 | 1) Are some cases kept back for scoring? 2) Is the agent told which they are? 3) How many? 4) What is new about them: whole things the agent can never measure, or settings of things it can otherwise measure? (See step 4 above first.) | `told to the agent, a quarter of the <specimens>, whole, picked by BroadBox` for recorded measurements; `none` otherwise |
-| `Evaluation` | A9 | 1) Which numbers should measure how good the answer is? 2) For each: what does it mean, and is higher or lower better? 3) Which one is the main evidence that the agent learned something? 4) For each number whose scoring is exact, so that the same answer always scores the same: what is the smallest difference in this score you would call real? | Required. The first number is the main one |
+| `Evaluation` | A9 | 1) Which numbers should measure how good the answer is? 2) For each: what does it mean, and is higher or lower better? 3) Which one is the main evidence that the agent learned something? 4) For each number whose scoring is exact, so that the same answer always scores the same: what is the largest difference in this score you would still call noise? Two scores that differ by no more than that count as tied | Required. The first number is the main one |
 | `Shortcuts` | A10 | Is there another way to score well without learning anything? BroadBox already tests lazy answers: the same number everywhere, all zeros, random numbers and, for a table, the average of the measurements made at the same settings, whichever thing was tested. In a lab sandbox, add that these lazy answers and any shortcut get a number only if the lab measures those exact designs, which can change what the lab plates | `none that I know` |
 | `Why the experiments are informative` | A11 | 1) Why do the experiments teach the agent something? 2) How could the question in principle be answered? No proof is needed | Required when One experiment is |
 
@@ -290,11 +298,15 @@ Notes on some lines:
 - **One design in the form of a request.** When the oracle reports on the agent's final design, the design has
   exactly the form of one experiment. If the design holds several items (eight recipes), one experiment holds
   them all too.
-- **Ranges and the smallest real difference.** The lowest and highest values (A8) become the bounds of the
-  answer format. The agent is told them, and `check` draws its random guesses between them, so a range holds
-  every answer that makes sense; never take it from the data's own lowest and highest values. The smallest
-  real difference (A9) becomes that result's `ties_within`. Without it, `check` counts any difference as real,
-  and only an exact tie as a score that cannot tell knowledge from guessing.
+- **Ranges and the largest difference that is noise.** The lowest and highest values (A8) become the bounds
+  of the answer format. The agent is told them, and `check` draws its random guesses between them, so a range
+  holds every answer that makes sense; never take it from the data's own lowest and highest values. The
+  largest difference the scientist would still call noise (A9) becomes that result's `ties_within`: two
+  scores that differ by no more than it count as tied, for `check` and in what the agent is told. Without it,
+  only an exact tie counts as tied. A score's own range, the lowest and highest score a result can take, is
+  something else: the replay kit's measures know theirs, and for a result the sandbox's own `evaluate`
+  computes, write it as that result's `range` from what the score is (a correlation runs from -1 to 1), asking
+  the scientist only when that is unclear. The review sheet states it.
 - **Why the experiments are informative.** This line is the likeliest to hold the hidden pattern: screen it
   (see "Public text"). A short program that plays the sandbox sensibly (a scripted reference strategy) is
   encouraged and never required. Where none can be written, other evidence will do: a
@@ -374,7 +386,7 @@ keep the default.
 | C2 | Some cases are held out, and a setting is a free number | How close must two values of this setting be to count as the same case? | A grid, or a smallest difference. **Not available in this version** |
 | C3 | Some cases are held out | Who picks the held-out cases? | **BroadBox picks them** (for a table) / I list them |
 | C6 | Recorded measurements, and the scientist mentions combinations that were not measured | If the agent asks for something that was not measured? | **Refuse at no charge** / estimate with a model, declared as such (**not available in this version**) |
-| C7 | The scientist mentions "noise", "varying wells" or "replicates" (for a recorded table, a new measurement reads the condition's next recorded replicate, and is refused, free, once all have been read) | If the agent asks for exactly the same experiment again, it gets: | **The same report, free** / a new measurement, charged |
+| C7 | The scientist mentions "noise", "varying wells" or "replicates" | For a table: should one experiment report every replicate of a condition at once, or one replicate at a time? Otherwise: if the agent asks for exactly the same experiment again, what does it get? | For a table: **all at once**: one report holds every replicate of the condition, and asking again returns it free / one at a time: each request reports the condition's next replicate and is charged, a request after the last is refused free, and the agent is told how many replicates each condition has. Otherwise: **the same report, free** / a new measurement, charged |
 | C8 | A predictive model | The five model answers (above) | See above |
 | C9 | A predictive model | Each number is compared with: | Lab measurements the model never saw / the model's own predictions. No default |
 | C10 | "a summary", "a single number", "a score during the run" | What does one report show, and does it say how the agent is doing on the held-out cases? | **Every measurement requested** / a summary per group / a single number (**not available in this version**); **no** / yes, as a summary over groups |
@@ -417,16 +429,16 @@ to them. The specification asks for none of it.
 
 ### After the specification exists
 
-When the specification is complete, before you write code, offer an idea review. A second AI reads only the
-specification and asks the questions that need no code: whether the Question names one unknown, whether every
-main result compares the answer with a hidden truth, whether the budget makes choosing experiments matter.
+As soon as the specification is drafted, offer an idea review; reshaping a table (`prepare_table.py`) may come
+first. A second AI reads only the specification and asks the questions that need no code: whether the Question
+names one unknown, whether every main result compares the answer with a hidden truth, whether the budget makes
+choosing experiments matter.
 Offer it to the scientist in one sentence: an AI that has not seen our conversation reads only your
 specification and asks whether the idea holds together; its answers are advice. Start it as rule 13 of
-`AGENTS.md` says, with the sentence "You are the reviewer. Read
+`AGENTS.md` says, with read-only tools and the sentence "You are the reviewer. Read
 <repository>/review/REVIEWER.md and review the idea in <repository>/sandboxes/<folder>.", and save its reply
-as `.broadbox/reviewer-idea.json`. Bring each
-`fail` and `unclear` to the scientist as a question; their answer may change the specification. It is optional
-and counts toward nothing.
+as `.broadbox/reviewer-idea.json`. Bring each `fail` and `unclear` to the scientist as a question; their answer
+may change the specification. It is optional, and it is not one of rule 13's three full reviewers.
 
 Loop until `check` shows no hard failure (or each has an exception request the scientist confirmed, as rule 10
 of `AGENTS.md` says) and every flag has a note:
@@ -439,7 +451,8 @@ of `AGENTS.md` says) and every flag has a note:
    Show all those drafts in one message, each beside its flag in plain words, and record what the scientist
    confirms or corrects. The first time, say what a flag is (see the table above).
 4. Show the review sheet, the top of the `check` report, and ask whether it describes the sandbox. Explain
-   each term on it at first use, and say which labels are fixed wording. Get "yes, this is my sandbox".
+   each term on it at first use, say which labels are fixed wording, and give the scores as rule 11 of
+   `AGENTS.md` says. Get "yes, this is my sandbox".
 5. Get a model's answer without experiments, as rule 12 of `AGENTS.md` says, after telling the scientist in
    one sentence what it is for: an AI model answers the sandbox's task from what it already knows, with no
    experiment, to warn early if the task can be answered that way. It is optional. If it raises a flag, draft
@@ -499,8 +512,8 @@ for each number, its lowest and highest sensible value>
 ## 5. How will we evaluate success?
 Held-out cases: <none | told to the agent | hidden from the agent>, <how many, and what is new about them>
 Evaluation: <each number that comes out: a short name, what it means, and whether higher or lower is better;
-which one is the main evidence that the agent learned something; for a number scored exactly, the smallest
-difference you would call real>
+which one is the main evidence that the agent learned something; for a number scored exactly, the largest
+difference you would still call noise>
 Shortcuts: none that I know (default)
 
 ## 6. How do we know the sandbox works?

@@ -486,12 +486,23 @@ class Cases(Spec):
 
 
 class Range(Spec):
-    expect = "a list of two numbers, `[worst, best]`"
+    """A result's possible values, `[low, high]`, with `null` for an end that has no bound (contract 5.7 writes
+    `[worst, best]`; see AGENTS.md of this folder)."""
+
+    expect = "a list of two numbers, `[low, high]`, either of which may be `null`"
 
     def check(self, value, path, ctx):
         if not isinstance(value, list) or len(value) != 2 or any(
-                isinstance(v, bool) or not isinstance(v, (int, Decimal)) for v in value):
+                v is not None and (isinstance(v, bool) or not isinstance(v, (int, Decimal))) for v in value):
             ctx.wrong_type(path, self.expect, value)
+            return MISSING
+        low, high = value
+        if low is None and high is None:
+            ctx.invalid(path, f"`{path}` gives neither end. Write the lowest or the highest value the result can "
+                        "take, or leave `range` out.")
+            return MISSING
+        if low is not None and high is not None and low > high:
+            ctx.invalid(path, f"`{path}`: the low end ({low}) is above the high end ({high}). Write `[low, high]`.")
             return MISSING
         return list(value)
 
@@ -694,7 +705,7 @@ RESULT = Obj({
     "rubric": RubricPath(),
     "truth": Enum(["measured", "model_generated", "invented", "none"]),
     "reads": ListOf(Text(), min_items=1, unique=True),
-    "range": Range(available=False),
+    "range": Range(),
     "when_missing": Enum(["worst"], available=False),
     "ties_within": Number(minimum=0),
     "needs_experiments": Bool(available=False, default=False),

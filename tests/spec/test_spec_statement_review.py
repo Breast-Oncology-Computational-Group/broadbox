@@ -130,10 +130,8 @@ def test_review_sheet_with_facts():
         example_request={"compound": "Compound 17", "dose": 1}, example_report={"viability": [0.4, 0.45, 0.43]},
         possible_requests=240, refused_requests=80,
         held_out_cases={"held_out_compounds": ["Compound 03", "Compound 06"]},
-        scores=MainResultScores(uninformed=0.0, uninformed_answer="the average of everything measured",
-                                reference_strategy=0.71, reference_strategy_name="group_mean",
-                                reference_strategy_builtin=True, reference_answer=1.0, random_p95=0.55,
-                                coarseness="because only 10 compounds are held out"),
+        scores=MainResultScores(reference_strategy=0.71, reference_strategy_name="group_mean",
+                                reference_strategy_builtin=True, reference_answer=1.0, bar=0.55),
         table=TableSummary(key_counts={"compound": 40, "dose": 8}, replicates_per_condition=3,
                            combinations_never_measured=0, value_ranges={"viability": (0.02, 1.08)}, control_rows=0),
     )
@@ -142,14 +140,15 @@ def test_review_sheet_with_facts():
     assert "the 80 requests it could make for them are refused, at no cost" in text
     assert "picked by BroadBox and listed below" in text
     assert "Held-out cases in held_out_compounds: Compound 03, Compound 06." in text
-    # One raw score per line (2026-11-21: raw results are the record, and the scale with its "halfway" is gone).
-    assert ("\n  Scores on the main result, potency rank correlation, where higher is better:\n"
+    # One raw score per line (2026-11-21: raw results are the record, and the scale with its "halfway" is gone),
+    # then one bar for better than guessing (2026-11-22).
+    assert ("\n  Scores on the main result, potency rank correlation, where higher is better; it can range from -1 "
+            "to 1:\n"
             "    The true answer: 1.00.\n"
             "    group_mean, a short program built into BroadBox that runs the experiments sensibly, with no AI: "
             "0.71.\n"
-            "    The best answer made with no knowledge (here: the average of everything measured): 0.00.\n"
-            "    Random answers: one time in twenty they reach 0.55, because only 10 compounds are held out. An answer "
-            "must beat 0.55 to count as better than guessing.\n") in text
+            "    Better than guessing means scoring above 0.55: the most an answer made with no knowledge of the system "
+            "reaches, even with luck.\n") in text
     assert "halfway" not in text and "scaled" not in text
     assert "The table: 40 compound values, 8 dose values, 3 replicates per condition, every combination measured, " \
            "viability from 0.02 to 1.08, no control rows." in text
