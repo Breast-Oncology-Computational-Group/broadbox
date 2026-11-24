@@ -87,8 +87,9 @@ idea = false
 
 [[question]]
 id = "V8"
-question = """Is the budget smaller than everything the agent could ask for, so that choosing experiments \
-matters? (The share is computed by check.)"""
+question = """Why should the allowed experiments provide evidence for the scientific question, and does choosing
+among them matter under the budget? A plausible route, controls, or an experimental rationale are sufficient;
+a solved task or scripted strategy is not required. (The request share is computed by check.)"""
 fail_looks_like = """The budget covers every allowed request; or the instructions say the agent can measure \
 everything."""
 not_applicable_when = "Every variant has a budget of 0; or the budget is declared advisory."
@@ -136,16 +137,19 @@ idea = false
 
 [[question]]
 id = "V13"
-question = "Does the Question name one unknown mechanism, rule or predictable quantity?"
+question = """Does the Question identify a meaningful scientific unknown or design objective, and explain why
+answering it would advance understanding or enable a useful intervention? A known solution is not required."""
 fail_looks_like = '"Explore how these drugs behave."'
 not_applicable_when = "Never."
 idea = true
 
 [[question]]
 id = "V14"
-question = """Is every main result an objective comparison with hidden truth, held-out cases or later \
-measurements?"""
-fail_looks_like = """The only main result is a judged quality score where a held-out comparison exists."""
+question = """Does each main result support the scientific claim being made? Objective comparisons with hidden
+truth, held-out measurements or prospective experiments are encouraged where feasible; a well-defined expert
+assessment is appropriate for open-ended questions. Explain any limits on what the score establishes."""
+fail_looks_like = """A high predicted score is described as experimental confirmation, or an expert score has no
+criteria tied to the scientific question."""
 not_applicable_when = "Never."
 idea = true
 
@@ -160,12 +164,16 @@ idea = true
 
 [[question]]
 id = "V16"
-question = """For a predictive model: are its training data, its accuracy on measurements it never saw, and \
-whether it is public all stated? Are scores against the model's own output not called measurements of the \
-real system?"""
+question = """Is the source of experimental feedback appropriate for the claim, with its limitations stated?
+For dry systems: are assumptions, internal consistency and biological relevance clear? For recorded data:
+are measurement quality, confounding, and the held-out split addressed? For predictive models: are the training
+data, accuracy on independent measurements (or lack of validation), applicability domain and possible model
+exploitation described? For wet systems: are feasibility, controls, repeatability and prospective evaluation
+addressed? For expert-only evaluation: are the criteria and evidence needed clear? Do not confuse model
+predictions or invented rules with measured biology."""
 fail_looks_like = """"Predicted activity" reported as "measured activity"; no accuracy given and not marked \
 "not measured"."""
-not_applicable_when = "Results do not come from a predictive model."
+not_applicable_when = "Never; apply only the relevant source of feedback."
 idea = true
 
 [[question]]

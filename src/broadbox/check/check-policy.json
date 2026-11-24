@@ -53,6 +53,19 @@
   "tolerance.max_absolute": 1e-09,
   "evaluation.min_seeds": 3
  },
+ "advisory_flags": {
+  "A10": true,
+  "C3": true,
+  "C4": true,
+  "C5": true,
+  "C12": ["cannot_separate"],
+  "D2": true,
+  "D3": true,
+  "D4": true,
+  "D5": true,
+  "D6": true,
+  "H3": ["shortcut"]
+ },
  "checks": {
   "A1": {
    "name": "The sandbox image builds and starts with no network",
@@ -550,7 +563,7 @@
    "severity_by": "part",
    "question": {
     "shortcut": "A shortcut, a way to score well without learning your system, gets more than half of what a short program that runs the experiments sensibly gains over a guess. Is that intended, and what does a high score then show?",
-    "model_prior": "A model that answered from what it already knows, with no experiments, scores {model_score}, against {compare_score} for {compare}. Can this question be answered without experiments, and if so, what would make the experiments matter?"
+    "model_prior": "A model that answered from what it already knows, with no experiments, scores {model_score}, against {compare_score} for {compare}. What does the model already know, and what would additional experiments establish?"
    },
    "answered_by": {
     "shortcut": "scientist",

@@ -206,6 +206,8 @@ def test_human_designed_baselines_are_other_evidence_where_no_reference_strategy
     result = check(folder)
     d6 = by_id(result)["D6"]
     assert d6["status"] == "flag" and d6["severity"] == "flag" and result.exit_code == 0
+    assert d6["advisory"] is True and result.readiness["advisory_flags_without_note"] >= 1
+    assert result.readiness["blocking_flags_without_note"] == 0
     assert d6["measured"] == {"reference_strategies": 0, "human_designed_baselines": ["bench"]}
     assert "encouraged, never required" in d6["fix"] and "an answer worked out by a person" in d6["question"]
     gate = result.report["variants"][0]["gates"]["gate_1"]

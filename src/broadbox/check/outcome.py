@@ -87,6 +87,7 @@ class Finding:
     # "answered"; "changed" (measured values differ from the note's); "needs_scientist" (a note by the assistant
     # on a flag the scientist answers, or on a hard failure); or None.
     note_state: str | None = None
+    advisory: bool = False         # scientific characterization; a flag whose note is optional
 
     @property
     def note_by(self) -> str | None:
@@ -101,6 +102,8 @@ class Finding:
             value = getattr(self, key)
             if value is not None:
                 out[key] = value
+        if self.advisory:
+            out["advisory"] = True
         if self.measured is not None:
             out["measured"] = clean(self.measured)
         if self.note is not None:
@@ -133,6 +136,7 @@ class Recorder:
             f.question = self.question(test, part, reference_kind, **words)
         if status == FLAG:
             f.answered_by = t.answered_by_for(part, reference_kind)
+            f.advisory = self.policy.advisory_flag(test, part)
         self.findings.append(f)
         return f
 

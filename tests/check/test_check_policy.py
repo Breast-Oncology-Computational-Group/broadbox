@@ -221,3 +221,20 @@ def test_d4_is_not_run_and_no_name_or_question_mentions_a_scaled_score():
         questions = entry.get("question")
         for q in (questions.values() if isinstance(questions, dict) else [questions] if questions else []):
             assert "scale" not in q, test_id
+
+
+def test_scientific_advisories_do_not_change_technical_or_leakage_severity():
+    from broadbox.check.outcome import Recorder
+
+    policy = load_policy()
+    rec = Recorder(policy)
+    for test, part, kind in (("A10", None, None), ("C3", None, "best_known"), ("C4", None, None),
+                             ("C12", "cannot_separate", None), ("D5", "model_prior", None),
+                             ("D5", None, None), ("D6", None, "true_answer"), ("H3", "shortcut", None)):
+        f = rec.fail(test, "finding", "consider", part=part, reference_kind=kind)
+        assert f.status == "flag" and f.to_dict()["advisory"] is True
+    for test, part, kind in (("A3", None, None), ("C3", None, "true_answer"), ("E3", "never_shown", None),
+                             ("E3", "in_code", None), ("E10", "empty_list", None), ("H3", "not_sure", None),
+                             ("C12", "slow", None)):
+        f = rec.fail(test, "finding", "fix", part=part, reference_kind=kind)
+        assert f.status in ("flag", "hard_failure") and not f.advisory

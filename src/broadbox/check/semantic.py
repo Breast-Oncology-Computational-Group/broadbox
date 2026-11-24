@@ -25,7 +25,7 @@ from broadbox.spec import result_range
 
 from .context import Run, VariantRun
 from .functional import _problem_text, probe, tool
-from .outcome import REFERENCE_WORDS
+from .outcome import REFERENCE_WORDS, worst
 from .scoring import (
     Family,
     above_uninformed,
@@ -1071,10 +1071,9 @@ def _comparison(what, score, guess, program, program_score, reference, ref_word,
             "program nor a reference answer to compare it with")
 
 
-MODEL_FIX = ("If the question should need experiments, take away what lets a model answer from what it already "
-             "knows (code the names, invent the system, or ask about cases nobody has published), or change the "
-             "question. If an answer from what is already known is fair here, record the scientist's reason as this "
-             "flag's note.")
+MODEL_FIX = ("Record what the model already knows; this is useful scientific context, not a reason to reject "
+             "a sandbox. Investigate unintended answer leakage separately. A paired run of the same model with "
+             "experiments is needed to estimate their incremental value; a scripted strategy is not that control.")
 NO_MODEL = ("A model's answer without experiments: there is no `baselines/no-experiments.json`, so D5 did not compare "
             "what a model knows before it experiments with what the experiments add (part `model_prior`).")
 
@@ -1549,8 +1548,15 @@ def _seeds(run, vr, computed, tables, rows) -> None:
 def _gates(run, vr, kind, sample_only) -> None:
     rec = run.rec
 
+    def gate_status(test):
+        # A model with strong prior knowledge does not negate evidence that a reference strategy can learn.
+        # Keep the prior-knowledge comparison in the baseline table and as its own advisory.
+        findings = [f.status for f in rec.for_test(test, vr.name, vr.task)
+                    if not (test == "D5" and f.part == "model_prior")]
+        return worst(findings) if findings else None
+
     def state(tests):
-        found = [rec.status(t, vr.name) for t in tests]
+        found = [gate_status(t) for t in tests]
         return [s for s in found if s]
 
     def why(test) -> str:
@@ -1576,7 +1582,7 @@ def _gates(run, vr, kind, sample_only) -> None:
             g1 = {"status": "unchecked", "words": "reachability not demonstrated: no scripted reference strategy "
                                                     "is declared (see D6)"}
         elif "flag" in s1:
-            flagged = [t for t in g1_tests if rec.status(t, vr.name) == "flag"]
+            flagged = [t for t in g1_tests if gate_status(t) == "flag"]
             if "D2" in flagged:
                 g1 = {"status": "flag", "words": "not shown (see " + ", ".join(flagged) + ")"}
             else:
@@ -1591,7 +1597,7 @@ def _gates(run, vr, kind, sample_only) -> None:
             g2 = {"status": "hard_failure", "words": "not shown: something scores better than the true answer "
                                                        "(see C3)"}
         elif "flag" in s2:
-            flagged = [t for t in g2_tests if rec.status(t, vr.name) == "flag"]
+            flagged = [t for t in g2_tests if gate_status(t) == "flag"]
             g2 = {"status": "flag", "words": "not shown (see " + ", ".join(flagged) + ")"}
         elif rec.status("C4", vr.name) == "pass" and rec.status("C3", vr.name) == "pass":
             g2 = {"status": "pass", "words": "shown"}

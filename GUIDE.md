@@ -1,8 +1,8 @@
 # How to build a science sandbox
 
-A science sandbox is a controlled environment where an AI agent independently runs a limited number of
-experiments to figure out how a hidden system works. Its final answer is evaluated using known rules, withheld
-evidence, or new experiments, none of which the agent sees. You provide the science, and an AI coding assistant
+A science sandbox is a controlled environment where an AI agent investigates a scientific question, often by
+independently running a limited number of experiments. Its final answer can be evaluated using known rules,
+withheld evidence, new measurements, or a well-defined expert assessment. The best answer need not be known. You provide the science, and an AI coding assistant
 turns your knowledge into a working sandbox. BroadBox is the Broad Institute's collection of these sandboxes,
 and the platform that runs and evaluates AI agents within them.
 
@@ -12,8 +12,9 @@ and the platform that runs and evaluates AI agents within them.
    trained on them (damp), rules you invent (dry), or a real lab (wet) that tests the agent's final design after
    the run.
 2. **Your assistant interviews you,** covering the six questions below. No computational experience required.
-3. **It builds and tests.** It runs BroadBox's automatic checks, drafts answers to their questions (flags) for
-   you to confirm, and shows you a review sheet to approve.
+3. **It builds and tests.** It runs BroadBox's automatic checks, helps resolve technical and information-
+   integrity issues, and shows you what the sandbox can and cannot yet demonstrate. Scientific advisories
+   do not require an answer before submission. You confirm the review sheet.
 4. **If you like, watch an agent try it.** Open a new agent window and paste in the lines your assistant gives
    you. See what experiments it runs, where it gets stuck, and whether it finds any unexpected shortcuts.
 5. **You submit** 2 files: a public one with your specification and any code the agent can access, and a private
@@ -32,7 +33,8 @@ The example is an imagined unpublished screen of 40 compounds at 8 doses in one 
 | 5. How will we evaluate success? | What the answer is compared with (true values, held-out results or new measurements), the main score, and any shortcuts that should score badly | How well predictions rank the held-out compounds by potency. Predicting the average curve should score clearly worse |
 | 6. How do we know the sandbox works? | Why choosing experiments matters, and how the question could in principle be answered. It helps to say how you would tackle it, or a case whose answer you already know | The agent knows the target of each compound, but not which targets kill this cell line. Drugs with the same target respond alike, so a well-chosen quarter of the conditions says a lot about the rest |
 
-BroadBox's checks confirm the sandbox works: every experiment runs and returns what you described, and the
-scoring rates the real answer well above any guess made without experiments. A sensible approach, such as a
-short program your assistant may write, should score well above those guesses, and any shortcut you named well
-below that approach. Your sandbox does not have to be solvable by today's AI.
+BroadBox checks whether the sandbox runs as described and protects hidden answers. It also characterizes the
+scientific evidence: what the evaluation measures, how guesses and known approaches score, and whether
+experiments are informative. These comparisons are useful, not entry requirements. You do not need to know
+the best answer or have a working solution. A strong result against a simulation or predictive model is
+not necessarily a discovery about real biology; describe the evidence that connects the two.

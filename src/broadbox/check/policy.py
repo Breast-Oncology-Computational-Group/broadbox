@@ -97,6 +97,11 @@ class Policy:
     def test(self, test_id: str) -> CheckEntry:
         return self.tests[test_id]
 
+    def advisory_flag(self, test_id: str, part: str | None = None) -> bool:
+        """Only named flag findings are advisory; no hard failure is exempted by this classification."""
+        entry = self.raw.get("advisory_flags", {}).get(test_id, False)
+        return entry is True or (isinstance(entry, list) and part in entry)
+
     def threshold(self, name: str):
         return self.thresholds[name]
 

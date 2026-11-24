@@ -69,12 +69,12 @@ BroadBox organizers who review and accept sandboxes, reads the result.
   | scripted approach (scripted reference strategy) | a short program, with no AI, that plays your sandbox sensibly, to show that experiments can lead to a good answer. Encouraged, never required |
   | shortcut | a way to score well without learning the hidden system, such as predicting the average everywhere |
   | scores | each answer's result on your own measure, in its own units and only as the review sheet gives it, with whether higher or lower is better, the range the result can take and its bar for better than guessing, as in "it can range from -1 to 1, and higher is better; better than guessing means above 0.34; the true answer scores 1, giving every compound its class average 0.45, and a sensible approach 0.83" |
-  | a model's answer without experiments | an AI model's answer to your task from what it already knows, with no experiment. A good score warns early that the task may be answerable from what models already know, such as a textbook difference or a real gene name. It comes from one model and is never the official measure of learning |
+  | a model's answer without experiments | an AI model's answer to your task from what it already knows, with no experiment. A good score characterizes what a model knows before experimenting. It does not by itself invalidate the task. It comes from one model and is never the official measure of learning |
   | your replicates against each other (ceiling from replicates) | how well each of your own replicates scores against the mean of the others: about the best any answer can expect, given your lab's noise |
   | check, BroadBox's test | BroadBox's automatic test of your sandbox, run on this computer with no AI. Its report opens with the review sheet and ends with the status line and its plain line |
   | review sheet | the top of the test's report: your sandbox described back to you, for you to confirm. Some labels on it are fixed wording that I cannot change |
   | framing label ("BroadBox's label for this framing") | a fixed label on the review sheet, worked out from what the system is and what the agent is told. "No physical meaning" means invented, and says nothing about how realistic the rules are |
-  | flag | a question BroadBox's test raises. I settle the technical ones myself, and my answers are marked as mine. For each one about the science, I draft an answer, you confirm or correct it, and it goes to the core team with the sandbox. A flag needs an answer, not a fix; until each has one, the sandbox is not ready for review |
+  | flag | a question BroadBox's test raises. I settle the technical ones myself, and my answers are marked as mine. For each one about the science, I draft an answer, you confirm or correct it, and it goes to the core team with the sandbox. Required technical or integrity flags need an answer or correction; scientific advisories are optional and never block submission |
   | hard failure | a problem that blocks submission. I fix those I can. If BroadBox's test is wrong for your sandbox, I draft a note saying why, for you to confirm; that note asks the core team for an exception, and they decide |
   | reviewer | a second AI that did not build your sandbox and has not seen our conversation. It reads the files as an outsider would and lists problems, which I fix or bring to you. Its answers are advice and never block submission |
   | status line, "ready for review" | the last lines of the test's report: whether the sandbox is ready for the core team, with its counts. "Waiting for the core team" means it can be submitted, and the core team first decides on each exception you asked for. I tell you what it means in plain words |
@@ -398,8 +398,8 @@ to them. The specification asks for none of it.
 
 As soon as the specification is drafted, offer an idea review; reshaping a table (`prepare_table.py`) may come
 first. A second AI reads only the specification and asks the questions that need no code: whether the Question
-names one unknown, whether every main result compares the answer with a hidden truth, whether the budget makes
-choosing experiments matter.
+names an important question, whether the main results support the intended claim, and whether the budget makes
+choosing experiments matter. A known answer or a scripted solution is not required.
 Offer it to the scientist in one sentence: an AI that has not seen our conversation reads only your
 specification and asks whether the idea holds together; its answers are advice. Start it as rule 13 of
 `AGENTS.md` says, with read-only tools and the sentence "You are the reviewer. Read
@@ -408,12 +408,13 @@ as `.broadbox/reviewer-idea.json`. Bring each `fail` and `unclear` to the scient
 may change the specification. It is optional, and it is not one of rule 13's three full reviewers.
 
 Loop until `check` shows no hard failure (or each has an exception request the scientist confirmed, as rule 10
-of `AGENTS.md` says) and every flag has a note:
+of `AGENTS.md` says) and every required flag has a note. Scientific advisories are optional:
 
 1. Run `broadbox check`.
 2. Fix each hard failure that is about the files you wrote. Explain to the scientist, in plain words, any that
    needs a decision from them.
-3. Settle each flag as rule 10 of `AGENTS.md` says. A flag marked "For the assistant" is yours: fix it, or
+3. Summarize scientific advisories without requiring a response. Settle required flags as rule 10 of
+   `AGENTS.md` says. A flag marked "For the assistant" is yours: fix it, or
    record your own note. For each flag marked "Ask the scientist", draft a note, screened (see "Public text").
    Show all those drafts in one message, each beside its flag in plain words, and record what the scientist
    confirms or corrects. The first time, say what a flag is (see the table above).
@@ -422,8 +423,8 @@ of `AGENTS.md` says) and every flag has a note:
    `AGENTS.md` says. Get "yes, this is my sandbox".
 5. Get a model's answer without experiments, as rule 12 of `AGENTS.md` says, after telling the scientist in
    one sentence what it is for: an AI model answers the sandbox's task from what it already knows, with no
-   experiment, to warn early if the task can be answered that way. It is optional. If it raises a flag, draft
-   the note as in step 3. If it could not be started, tell the scientist that it was skipped.
+   experiment, to characterize prior knowledge. It is optional; a high score is an advisory, not a blocker.
+   If it raises an advisory, summarize it as in step 3. If it could not be started, tell the scientist that it was skipped.
 6. Start the reviewer, as rule 13 of `AGENTS.md` says, after telling the scientist in one sentence what it is
    for. Bring its questions to the scientist in plain words. With each change you propose, say in one sentence
    what it changes for the agent: what it reads, what it may request, or how its answer is scored.

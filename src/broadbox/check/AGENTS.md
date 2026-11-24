@@ -102,6 +102,13 @@ changes the file it is the creator's and is never rewritten.
 
 ## Statuses, counts and the ready status
 
+- Hackathon scientific advisories are selected per test or part in `check-policy.json` (`advisory_flags`).
+  They keep their original `flag` status, measured values and optional notes; JSON findings add `advisory: true`.
+  Raw counts remain backward compatible. `readiness.blocking_*` counts only required flags and drives the
+  status and pack instructions; `advisory_flags*` reports scientific characterization separately. No hard
+  failure or leakage flag is downgraded. D5 model-prior findings are reported independently of the evidence
+  that a scripted experimental strategy works. See `review/EXPERIMENTAL-CONTROLS.md` for official controls.
+
 - Statuses are 13.2's, plus `not_run` for a test this version does not build (an addition). Under its own
   heading, "Not run in this version of BroadBox", one line gives their number and ids, says they never count as
   a pass, and points at `not_run_in_this_version` in the JSON report for their names.

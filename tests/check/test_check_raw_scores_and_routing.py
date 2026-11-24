@@ -303,9 +303,12 @@ def test_a_model_that_knows_the_answer_without_experiments_is_a_question_for_the
     result = check(folder, write=False)
     model = next(f for f in findings(result, "D5") if f.get("part") == "model_prior")
     assert model["status"] == "flag" and model["answered_by"] == "scientist"
+    assert model["advisory"] is True
+    assert result.readiness["advisory_flags_without_note"] >= 1
+    assert result.report["variants"][0]["gates"]["gate_1"]["status"] == "pass"
     assert re.fullmatch(r"A model that answered from what it already knows, with no experiments, scores 1\.00, "
-                        r"against 0\.\d\d for a short program that runs the experiments\. Can this question be "
-                        r"answered without experiments, and if so, what would make the experiments matter\?",
+                        r"against 0\.\d\d for a short program that runs the experiments\. What does the model already "
+                        r"know, and what would additional experiments establish\?",
                         model["question"])
     assert re.search(r"A model's answer without experiments \(`baselines/no-experiments\.json`, from test-model-1\) "
                      r"beats random guessing on `potency_rank_correlation` and gets more than half of what "

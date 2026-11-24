@@ -30,7 +30,8 @@ PART_2 = "2. Flags: questions for the scientist, and technical points the assist
 # "A flag never blocks" beside "Not ready for review: 1 flag without a note" confused scientists (rehearsals).
 # Since 2026-11-21 each flag says who answers it (policy `answered_by`).
 FLAGS_LEAD = (
-    "A flag needs an answer; a fix is never required. Once it has its note, it does not block submission. Each flag "
+    "Scientific advisories are recorded even without a note and never block submission. Other flags need an "
+    "answer; a fix is never required if the issue is intentional and safe. Each flag "
     "says who answers it. \"Ask the scientist\" marks a question about the science: draft a note for each one with "
     "your best answer to its question, show all the drafts to the scientist with each flag in plain words, and "
     "record only what they confirm or correct. \"For the assistant\" marks a technical point: fix it if you can, or "
@@ -82,6 +83,9 @@ def counts_line(readiness: dict) -> str:
         done = technical - (readiness.get("flags_without_note_for_assistant") or 0)
         none = "not answered yet" if technical == 1 else "none answered yet"
         line += f"Technical flags your assistant answers: {technical}{_how_many(technical, done, 'answered', none)}. "
+    if readiness.get("advisory_flags"):
+        line += (f"Scientific advisories (optional notes): {readiness['advisory_flags']}, "
+                 f"{readiness['advisory_flags_without_note']} without a note. ")
     return line + (f"Lines you answered \"not sure\", left at BroadBox's standard setting: "
                    f"{readiness['defaults_without_decision']}.")
 
@@ -141,9 +145,17 @@ def build_report(run: Run, sheets: dict, *, commit, dirty, unused_notes, seconds
                          and overall[f.test] == FLAG})
     counts["flags_without_note"] = len(unanswered)
     counts.update(_routed_counts(rec, overall))
+    advisory = [f for f in rec.findings if f.status == FLAG and f.advisory]
+    blocking = [f for f in rec.findings if f.status == FLAG and not f.advisory and overall[f.test] == FLAG]
+    counts["advisory_flags"] = len({f.test for f in advisory})
+    counts["advisory_flags_without_note"] = len({f.test for f in advisory if not answered(f)})
+    counts["blocking_flags"] = len({f.test for f in blocking})
+    counts["blocking_flags_without_note"] = len({f.test for f in blocking if not answered(f)})
+    blocking_routed = _routed_counts(rec, overall, blocking_only=True)
+    counts.update({f"blocking_{key}": value for key, value in blocking_routed.items()})
     # A test whose status is a hard failure has an exception request when every one of its hard failures, and
     # every flag it also raised, has a note that still holds.
-    unrequested = sorted({f.test for f in rec.findings if f.status in (HARD_FAILURE, FLAG) and not answered(f)
+    unrequested = sorted({f.test for f in rec.findings if f.status in (HARD_FAILURE, FLAG) and not f.advisory and not answered(f)
                           and overall[f.test] == HARD_FAILURE})
     counts["hard_failures_without_request"] = len(unrequested)
     counts["hard_failures_with_request"] = counts[HARD_FAILURE] - len(unrequested)
@@ -155,10 +167,12 @@ def build_report(run: Run, sheets: dict, *, commit, dirty, unused_notes, seconds
                  "hard_failures_with_request": counts["hard_failures_with_request"],
                  "hard_failures_without_request": len(unrequested), "flags": counts[FLAG],
                  "flags_without_note": len(unanswered), **_routed_counts(rec, overall),
-                 "defaults_without_decision": not_sure, "errors": counts[ERROR]}
+                 "defaults_without_decision": not_sure, "errors": counts[ERROR],
+                 **{key: value for key, value in counts.items()
+                    if key.startswith(("advisory_", "blocking_"))}}
     readiness["status"] = ready_status(hard_failures=counts[HARD_FAILURE],
-                                       hard_failures_without_request=len(unrequested), flags=counts[FLAG],
-                                       flags_without_note=len(unanswered), defaults_without_decision=not_sure,
+                                       hard_failures_without_request=len(unrequested), flags=counts["blocking_flags"],
+                                       flags_without_note=counts["blocking_flags_without_note"], defaults_without_decision=not_sure,
                                        full_mode=full)
     broken = [t for t, status in overall.items() if status == ERROR]
     if broken:
@@ -169,12 +183,17 @@ def build_report(run: Run, sheets: dict, *, commit, dirty, unused_notes, seconds
                                f"BroadBox itself ({', '.join(broken)}). That is BroadBox's to fix, and nothing in "
                                "the sandbox causes it. Send `.broadbox/check-report.json` to BroadBox.")
     readiness["plain"] = plain_status(hard_failures=counts[HARD_FAILURE],
-                                      hard_failures_without_request=len(unrequested), flags=counts[FLAG],
-                                      flags_without_note=len(unanswered), full_mode=full, errors=len(broken),
-                                      flags_for_assistant=readiness["flags_for_assistant"],
-                                      flags_for_scientist=readiness["flags_for_scientist"],
-                                      flags_without_note_for_assistant=readiness["flags_without_note_for_assistant"],
-                                      flags_without_note_for_scientist=readiness["flags_without_note_for_scientist"])
+                                      hard_failures_without_request=len(unrequested), flags=counts["blocking_flags"],
+                                      flags_without_note=counts["blocking_flags_without_note"], full_mode=full, errors=len(broken),
+                                      flags_for_assistant=blocking_routed["flags_for_assistant"],
+                                      flags_for_scientist=blocking_routed["flags_for_scientist"],
+                                      flags_without_note_for_assistant=blocking_routed["flags_without_note_for_assistant"],
+                                      flags_without_note_for_scientist=blocking_routed["flags_without_note_for_scientist"])
+    if advisory:
+        readiness["plain"] = readiness["plain"].replace("raised no question for you",
+                                                       "raised no question that requires an answer before submission")
+        readiness["plain"] += (" Scientific advisories describe what the sandbox does or does not yet demonstrate. "
+                               "They are retained for review; answering them is optional.")
     variants = []
     for vr in run.variants:
         found = _variant_findings(run, vr)
@@ -221,7 +240,7 @@ def build_report(run: Run, sheets: dict, *, commit, dirty, unused_notes, seconds
     return clean_report(report)
 
 
-def _routed_counts(rec, overall: dict) -> dict:
+def _routed_counts(rec, overall: dict, *, blocking_only: bool = False) -> dict:
     """The flags by who answers them (2026-11-21). The unit is a test, once for each person who answers part of
     it: C12 with a flag of each kind counts once among the questions for the scientist and once among the
     assistant's technical flags. A test counts as answered for a person when every flag finding routed to them has
@@ -229,7 +248,7 @@ def _routed_counts(rec, overall: dict) -> dict:
     by the assistant, which the scientist never saw."""
     groups: dict = {SCIENTIST: {}, ASSISTANT: {}}
     for f in rec.findings:
-        if f.status == FLAG and overall.get(f.test) == FLAG:
+        if f.status == FLAG and overall.get(f.test) == FLAG and (not blocking_only or not f.advisory):
             groups[ASSISTANT if f.answered_by == ASSISTANT else SCIENTIST].setdefault(f.test, []).append(f)
     out = {}
     for who, tests in groups.items():
@@ -361,7 +380,11 @@ def _entry_lines(run: Run, group: list, *, flag: bool) -> list[str]:
     scope = _scope(run, group).strip()
     lines = []
     technical = flag and f.answered_by == ASSISTANT
-    if technical:
+    if flag and f.advisory:
+        lines.append(_wrap("Scientific advisory (optional note): " + (f.question or f.fix or "See finding below."),
+                           pad, first=first))
+        first = "      "
+    elif technical:
         # A technical flag (policy `answered_by`): what the assistant does comes first.
         lines.append(_wrap(f"For the assistant: {f.fix + ' ' if f.fix else ''}{FOR_ASSISTANT}", pad, first=first))
         first = "      "
@@ -378,9 +401,10 @@ def _entry_lines(run: Run, group: list, *, flag: bool) -> list[str]:
     if f.message:
         lines.append(_wrap(f"Found: {f.message}", pad, first=first))
         first = "      "
-    if f.fix and not technical:
-        lines.append(_wrap(("What to do: " if flag else "Fix: ") + f.fix, pad, first=first))
-    if technical and f.question:
+    if f.fix and (not technical or f.advisory):
+        lead = "Consider: " if f.advisory else ("What to do: " if flag else "Fix: ")
+        lines.append(_wrap(lead + f.fix, pad, first=first))
+    if technical and f.question and not f.advisory:
         lines.append(_wrap(f"If the answer turns on the science, ask the scientist instead: \"{f.question}\"", pad,
                            first="      "))
     if flag:
@@ -402,8 +426,12 @@ def _note_lines(run: Run, group: list, pad: int, technical: bool) -> list[str]:
     if noted and len(noted) == len(group) and states == {"answered"}:
         return lines
     if "needs_scientist" in states:
-        return lines + [_wrap(NEEDS_SCIENTIST, pad, first="      ")]
+        return lines + [_wrap("Optional: seek the scientist's confirmation before recording their answer."
+                              if f.advisory else NEEDS_SCIENTIST, pad, first="      ")]
     if noted and "changed" in states:
+        if f.advisory:
+            return lines + [_wrap("The measured values changed; the earlier note may no longer apply. "
+                                  "Updating it is optional.", pad, first="      ")]
         return lines + [_wrap("The measured values changed since this note was written, so the flag counts as new. "
                               "Ask the question again, update the note, and delete the note's `measured` entry in "
                               "`sandbox.json`; `check` writes it again.", pad, first="      ")]
@@ -411,6 +439,11 @@ def _note_lines(run: Run, group: list, pad: int, technical: bool) -> list[str]:
     which = f" for {', '.join(missing)}" if noted and missing else ""
     variant = (f"\"{f.variant}\"" if f.variant and run.several_variants
                and len({x.variant for x in group}) < len(run.variants) else "null")
+    if f.advisory:
+        by = ', "by": "assistant"' if technical else ""
+        return lines + [_wrap(f"No note yet{which}; optional, not required for submission. "
+                              f'If recording a note: {{"test": "{f.test}", "variant": {variant}{by}, "note": "..."}}.',
+                              pad, first="      ")]
     if technical:
         return lines + [_wrap(f"No note yet{which}. If it is intended, write in `check_notes` of `sandbox.json`: "
                               f"{{\"test\": \"{f.test}\", \"variant\": {variant}, \"by\": \"assistant\", \"note\": "
@@ -895,6 +928,8 @@ def render_text(run: Run, report: dict, sheets: dict) -> str:
 
     # Part 3.
     out += ["", "3. The two gates and the baselines"]
+    out.append(_wrap("These gates characterize scientific evidence, not admission requirements. A high prior-"
+                     "knowledge score or a missing reference strategy is not a technical failure.", 2))
     model = any(w.get("model_without_experiments") for vr in run.variants for b in vr.baselines.values()
                 for w in b["worlds"][:1])
     # A model's answer without experiments is a fifth kind, kept apart from the human-designed baselines.

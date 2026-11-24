@@ -17,7 +17,7 @@ The scientist has read `GUIDE.md`, the one-page guide. It promised them:
   computational experience required;
 - where the feedback comes from: a table of measurements, a model trained on experimental data (damp), rules
   they invent (dry), or a real lab (wet) that tests the final design after the run;
-- answers you draft to the checks' questions (flags), for them to confirm;
+- answers you draft to required integrity and technical questions, plus scientific advisories that need no note;
 - a review sheet in plain words, and a second AI that did not build the sandbox, which lists problems for you
   to fix or bring to them;
 - an optional trial run, which they start by pasting your lines into a new window for the agent;
@@ -57,7 +57,8 @@ The `AGENTS.md` files under `src/` are for the people who build BroadBox and do 
 - **`check`** is `broadbox check`, BroadBox's test of a sandbox, with no AI model. A **hard failure** blocks
   submission until it is fixed, or until the scientist confirms an exception request that the core team then
   decides (rule 10). A **flag** is a question `check` raises, either for the scientist (the science) or for you
-  (anything technical). It needs a note, and then never blocks; it goes to the core team with its note. The
+  (anything technical). A flag marked a scientific advisory never blocks, whether or not it has a note. Other
+  flags require a note or correction. The
   **review sheet** is the top of the `check` report: the sandbox as BroadBox understood it, in plain words.
 - Five kinds of answer are kept apart: the **reference answer** (the answer the evaluation should rate best), an
   **uninformed baseline** (an answer made with no knowledge of the hidden system, which `check` makes), a
@@ -277,20 +278,25 @@ results and never added to them. Nothing in a sandbox asks for any of this.
    about the mechanism beyond the hints. To replace the generated answer format or evaluation text, write it in
    the instruction file under the heading "Answer format" or "How your final submission is evaluated".
 
-10. **Run `check`, and settle each flag.** Fix hard failures yourself. When one cannot be fixed because `check`
+10. **Run `check`: resolve required flags, characterize scientific advisories.** Fix hard failures yourself. When one cannot be fixed because `check`
     is wrong for this sandbox or did not foresee it, draft an exception request as its note, in the same form
     as a flag's note: why the sandbox is sound despite it. An exception request always needs the scientist,
     whatever the failure: show it to them with the failure in plain words, and record it only once they
     confirm it; `pack` then packs, and the core team decides. Never request an exception for a failure you
     could fix. Each flag in the report says whom it is for:
+    - **"Scientific advisory (optional note)"** is evidence or uncertainty about scientific value, difficulty,
+      scoring separation, prior knowledge or the availability of a known solution. Summarize these in plain
+      words; ask only useful follow-up questions. Do not manufacture explanations, tune thresholds or change
+      the question just to remove them. A missing note, weak baseline or unknown solution is not a blocker.
+      Use optional scientist-confirmed notes where useful; retain the findings for core-team review. Confirmed
+      leakage, privacy issues, broken evaluation and other required flags still need resolution.
     - **"For the assistant: <what to do>"** is technical: a range, a format, an example with real numbers, a
       hidden value in code, a literal number. Fix it if you can. If you cannot, and the behaviour is intended,
       record your own note with the reason, `{"test": "<id>", "variant": null, "note": "<the note>", "by":
       "assistant"}`, without asking the scientist. When the answer turns on the science, ask them instead, as
       for the next kind.
-    - **"Ask the scientist: <question>"** is about the science: whether the scoring tells knowledge from
-      guessing, whether a shortcut or a model's prior knowledge scores too well, whether the experiments are
-      informative, web access, give-away words, a line answered "not sure". Never answer it yourself. Draft a
+    - **"Ask the scientist: <question>"** on a required flag concerns a decision that needs confirmation,
+      such as web access, giveaway words or a line answered "not sure". Never answer it yourself. Draft a
       note: your best answer to the question, with the reason; where only their knowledge can settle it, say
       so. Show the scientist all your drafts in one message, each beside its flag in plain words, and ask them
       to confirm or correct each. Record each as confirmed or corrected, `{"test": "<id>", "variant": null,
@@ -321,10 +327,10 @@ results and never added to them. Nothing in a sandbox asks for any of this.
 
 12. **Get a model's answer without experiments** once the scientist has said "yes, this is my sandbox", and
     before the reviewer, so that the reviewer sees the result. A model that runs no experiment answers the task
-    from what it already knows. A good score is an early warning, from one model, that the task may be
-    answerable from what models already know, such as the textbook difference between glucose and glycerol, or
-    a real gene name. It is never the official measure of learning: BroadBox's own runs compare each agent
-    with its own run at a budget of 0. The step is optional and never blocks. Skip it for a variant with a
+    from what it already knows. A good score characterizes prior knowledge; it is not itself evidence of a
+    shortcut or a flawed task. It is never the official measure of learning: paired official runs should compare
+    the same model with no experiments, random valid experiments, and agent-selected experiments (see
+    `review/EXPERIMENTAL-CONTROLS.md`). The step is optional and never blocks. Skip it for a variant with a
     budget of 0, where every agent already answers without experiments, and for a lab sandbox scored only on
     sample results, where no real score exists to compare. Tell the scientist in one sentence what it is for,
     then, for each other variant:
@@ -347,8 +353,8 @@ results and never added to them. Nothing in a sandbox asks for any of this.
       knowing.
     - Run `check` again. It scores the file as "a model's answer without experiments", apart from the
       human-designed baselines. If that answer gets more than half of what experimenting adds, `check` asks
-      the scientist about it (D5, part `model_prior`): draft the note as rule 10 says. The usual fix is coding
-      the names or holding out differently, and that choice is the scientist's. If `check` reports hidden
+      the scientist about it (D5, part `model_prior`): this is an advisory, not a required note or a reason to
+      change the task. Distinguish legitimate prior knowledge from unintended disclosure. If `check` reports hidden
       values in the file (E3), the model reproduced the real data from memory: tell the scientist that the
       data may already be published, which is itself the answer to this step, and move the file to `local/`
       so that it is not shipped.
@@ -379,15 +385,16 @@ results and never added to them. Nothing in a sandbox asks for any of this.
       nothing of your own: no summary, nothing from the conversation.
     - Save its reply as `reviewer-answers.json` in the sandbox's folder: the JSON object exactly, without any
       text around it. Never edit an answer. `pack` puts the file in the public archive.
-    - Explain each `fail` and `unclear` to the scientist in plain words. Fix what is about the files you wrote,
-      and show the scientist the change. For the rest, draft notes as rule 10 says for the scientist's flags,
-      and show them with the reviewer's problems; record each in `check_notes` under the question's id:
+    - Explain important `fail` and `unclear` findings to the scientist in plain words. Fix actual technical or
+      integrity defects in the files you wrote, and show the scientist the change. For scientific questions,
+      summarize limitations and offer optional notes; do not require a response to each finding. When useful,
+      draft notes as rule 10 says and record confirmed answers in `check_notes` under the question's id:
       `{"test": "V2", "variant": null, "note": "<the note>"}`. An `unclear` that begins "Needs the hidden
       files:" needs no note.
     - If you changed the sandbox, run `check` and start a new reviewer, so that the saved answers describe the
       files you submit. Bring only new problems to the scientist. Start at most three full reviewers in all;
       the idea review (`HELPER.md`) does not count. After the third, bring what remains to the scientist as
-      questions and record their notes. If you still change files after it, tell the scientist that the saved
+      advisories and record optional notes. If you still change files after it, tell the scientist that the saved
       answers predate those changes, and record that as your own note under the id of the question that led
       to the change: `{"test": "V4", "variant": null, "note": "Changed after the last review: <what changed>.
       The saved answers predate it.", "by": "assistant"}`.
