@@ -54,6 +54,41 @@ class Oracle:
     model: OracleModel | None
 
 
+# File answers (contract 8.5, pilot numbers). A `file` field may set its own cap with `max_mib`, up to the
+# ceiling; every other cap is the platform's.
+SUBMISSION_FOLDER = "submission"
+FILE_MIB = 20                 # one file as stored
+FILE_EXPANDED_MIB = 64        # one gzip file after decompression
+STAGE_FILES_MIB = 64          # all files of one stage together
+FILE_MIB_CEILING = 256        # the most a `file` field's `max_mib` may raise its cap to
+TABLE_MAX_ROWS = 100_000      # a `table` field's rows when it declares no `max_rows`
+MIB = 1024 * 1024
+
+# Program answers (contract 8.7). The defaults are the contract's resource policy; the ceilings are BroadBox's
+# (proposed in 8.7: 4 CPUs, 8 GiB, 600 seconds per request, 2 hours per evaluation; the others are this
+# version's). One program folder: at most `artifact_mib` in all, `file_mib` per file, and these counts.
+# `output_mib`, the most one prediction may send back, is not in the contract, which names an output cap without
+# an entry; 128 MiB holds physim's largest prediction (about 114 MiB of float64).
+EXECUTOR_DEFAULTS = {"cpus": 1, "memory_gib": 1, "cpu_seconds": 20, "wall_seconds": 30, "artifact_mib": 64,
+                     "file_mib": 20, "output_mib": 128, "isolation": "per_request", "scoring_timeout_seconds": 7200}
+EXECUTOR_CEILINGS = {"cpus": 4, "memory_gib": 8, "cpu_seconds": 2400, "wall_seconds": 600, "artifact_mib": 256,
+                     "file_mib": 256, "output_mib": 512, "scoring_timeout_seconds": 7200}
+PROGRAM_MAX_FILES = 10_000
+PROGRAM_MAX_DEPTH = 20
+
+# These types are always files; `text`, `values` and `request` are files with
+# `"as": "file"`. The formats BroadBox reads for each type, the first being the default suffix of the file name.
+ALWAYS_FILE_TYPES = ("set", "table", "file", "program")
+AS_FILE_TYPES = ("values", "text", "request")
+FILE_FORMATS = {
+    "values": (".csv", ".json", ".npy"),
+    "set": (".jsonl", ".json", ".txt"),
+    "table": (".csv", ".jsonl", ".json"),
+    "text": (".md", ".txt"),
+    "request": (".json",),
+}
+
+
 @dataclass(frozen=True)
 class Experiment:
     price: Decimal | None
@@ -89,6 +124,31 @@ class Field:
     def scored(self) -> bool:
         return self.role == "scored"
 
+    @property
+    def delivered_as_file(self) -> bool:
+        """Whether the agent hands this field in as a file under `submission/` (8.5)."""
+        return self.type in ALWAYS_FILE_TYPES or (self.type in AS_FILE_TYPES and self.declaration.get("as") == "file")
+
+    @property
+    def folder_name(self) -> str | None:
+        """A `program` field's folder in `submission/`: the declared `folder`, else the field's name (8.7)."""
+        if self.type != "program":
+            return None
+        return self.declaration.get("folder") or self.name
+
+    @property
+    def file_name(self) -> str | None:
+        """The file's name in `submission/`: the declared `file`, or the field's name with its type's default
+        suffix (a `file` field: its `suffix`, if any). None for a field handed in inline, and for a `program`,
+        which is a folder (`folder_name`)."""
+        if not self.delivered_as_file or self.type == "program":
+            return None
+        if self.declaration.get("file"):
+            return self.declaration["file"]
+        if self.type == "file":
+            return self.name + (self.declaration.get("suffix") or "")
+        return self.name + FILE_FORMATS.get(self.type, ("",))[0]
+
 
 @dataclass(frozen=True)
 class FinalSubmission:
@@ -97,6 +157,16 @@ class FinalSubmission:
     @property
     def scored_fields(self) -> dict:
         return {n: f for n, f in self.fields.items() if f.scored}
+
+    @property
+    def file_fields(self) -> dict:
+        """The fields handed in as one file each under `submission/` (8.5); a `program` is a folder."""
+        return {n: f for n, f in self.fields.items() if f.delivered_as_file and f.type != "program"}
+
+    @property
+    def program_fields(self) -> dict:
+        """The fields handed in as a folder of code under `submission/` (8.7)."""
+        return {n: f for n, f in self.fields.items() if f.type == "program"}
 
 
 @dataclass(frozen=True)
@@ -149,6 +219,35 @@ class FinalEvaluation:
 
 
 @dataclass(frozen=True)
+class Executor:
+    """The resource policy of a program answer (8.7): one for the run check and for scoring."""
+
+    cpus: Decimal
+    memory_gib: Decimal
+    cpu_seconds: Decimal
+    wall_seconds: Decimal
+    artifact_mib: Decimal
+    file_mib: Decimal
+    output_mib: Decimal
+    isolation: str
+    scoring_timeout_seconds: Decimal
+
+    @classmethod
+    def from_entry(cls, entry: dict | None) -> "Executor":
+        values = {**EXECUTOR_DEFAULTS, **(entry or {})}
+        return cls(**{k: (values[k] if k == "isolation" else Decimal(str(values[k])))
+                      for k in cls.__dataclass_fields__})
+
+    def to_dict(self) -> dict:
+        return {k: (getattr(self, k) if k == "isolation" else _plain_number(getattr(self, k)))
+                for k in self.__dataclass_fields__}
+
+
+def _plain_number(value: Decimal):
+    return int(value) if value == value.to_integral_value() else float(value)
+
+
+@dataclass(frozen=True)
 class Variant:
     name: str
     task: str
@@ -178,6 +277,15 @@ class Variant:
     def effective(self) -> dict:
         """The effective configuration (section 5.1): a fresh copy, holding ints and Decimals as numbers."""
         return copy.deepcopy(self._effective)
+
+    @property
+    def executor(self) -> Executor:
+        """The `executor` policy with the contract's defaults filled in (8.7)."""
+        return Executor.from_entry(self._effective.get("executor"))
+
+    @property
+    def failed_request(self) -> str:
+        return self._effective.get("final_evaluation", {}).get("failed_request", "invalid")
 
     @property
     def one_shot(self) -> bool:

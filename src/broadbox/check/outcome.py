@@ -136,7 +136,7 @@ class Recorder:
             f.question = self.question(test, part, reference_kind, **words)
         if status == FLAG:
             f.answered_by = t.answered_by_for(part, reference_kind)
-            f.advisory = self.policy.advisory_flag(test, part)
+            f.advisory = self.policy.advisory_flag(test, part, reference_kind)
         self.findings.append(f)
         return f
 

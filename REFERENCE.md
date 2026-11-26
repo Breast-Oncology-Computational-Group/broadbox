@@ -141,10 +141,11 @@ A small simulator with three functions (the agent picks nutrients and reads grow
 
 Not available in this version (a hard failure if written): `budget_advisory`, `experiment.price`,
 `experiment.minimum`, `experiment.notes_schema`, `experiment.bulk_fields`, `experiment.request_file`,
-`repeatability`, `report.granularity`, `notebook.*`, `limits.*`, `executor`, `never_shown`, `bought`,
-`withholds`, `after`, `carries`, `final_evaluation.max_minutes`, `final_evaluation.check_settings`,
-`final_evaluation.alternatives`, `final_evaluation.failed_request`, `evaluation_unit`, `summary`, `stages`,
-`lab_batch`.
+`repeatability`, `report.granularity`, `notebook.*`, `limits.*`, `executor.isolation: per_batch`,
+`never_shown`, `bought`, `withholds`, `after`, `carries`, `final_evaluation.max_minutes`,
+`final_evaluation.check_settings`, `final_evaluation.alternatives`, `final_evaluation.failed_request:
+uninformed`, `evaluation_unit`, `summary`, `stages`, `lab_batch`. `executor` applies only with a `program` field
+("An answer that is a program").
 
 ### The request format
 
@@ -252,7 +253,8 @@ them, and the agent is told them, so never take them from the data's own lowest 
   numeric list's items are keys written as text in their shortest form (`"0.01"`, `"1"`).
 - `selection` takes `k` different items of a public list; `ordered: true` makes their order count.
 - `ranking` orders every item of a public list (`of`).
-- `set` is a list of `count` items, each matching the JSON Schema `item`.
+- `set` is a list of `count` items, each matching the JSON Schema `item`. It is always handed in as a file
+  (below).
 - `json` is any value matching a JSON Schema 2020-12 `schema`.
 - `request` is one request in the experiment's own format, for a one-round design whose report is the
   evaluation. It takes no setting of its own:
@@ -286,8 +288,134 @@ def evaluate(hidden, submission, context):
     return {"mean_yield": float(np.mean(predict([item["level"] for item in submission["design"]])))}
 ```
 
-Not available in this version: the types `table`, `file` and `program`; `abstain`; `placeholders`;
-`incomplete: accept`; `as: file` except on `values` and `set`.
+**Answers handed in as files.** An agent can type at most 8 KB into one call. A larger answer is a file: the
+agent writes it in the folder `submission/` of its working folder, beside `lab/`, and calls `submit` without
+it; BroadBox copies the file when the agent calls, reads it, and checks it exactly like a typed answer. `set`,
+`table` and `file` fields are always files. A `values`, `text` or `request` field becomes one with
+`"as": "file"`. `file` names the file; without it the name is the field's name with its type's first format:
+
+| Type | Formats BroadBox reads (the first is the default) |
+|---|---|
+| `values` | `.csv` (one column per key list, then one named after the field), `.json` (the nested object), `.npy` (a NumPy array, one axis per key list) |
+| `set` | `.jsonl` (one member per line), `.json` (a list), `.txt` (one text member per line) |
+| `table` | `.csv` (a header with the columns), `.jsonl` (one row object per line), `.json` (a list of rows) |
+| `text` | `.md`, `.txt` |
+| `request` | `.json` |
+
+Any of these may end in `.gz` for a gzip-compressed file. A file holds at most 20 MiB (64 MiB once
+decompressed), and all the files of one answer together 64 MiB. `evaluate` and `validate_submission` receive
+what BroadBox read, in the same shape as the typed field.
+
+- `table` is rows with fixed `columns`, as many rows as the agent decides, at most `max_rows` (default
+  100,000). A column is `text` (optional `max_chars`), `number` (`min`, `max`, `integer`) or `choice` (`from`: a
+  list of allowed values or `public:<name>`). The rows arrive as a list of objects, one per row.
+- `file` is any other file, which only your own code reads: a structure, an image, a fitted model. BroadBox
+  checks only that it is one regular file within its cap (`max_mib`, default 20, at most 256) and, with
+  `suffix`, that its name ends that way. Your functions receive `{"name", "path", "sha256", "bytes"}`, where
+  `path` is a read-only copy of the file.
+
+```json fields
+{
+  "predictions": {"type": "values", "keys": ["public:compound", "public:dose"], "min": 0, "max": 1.5,
+                  "as": "file", "file": "predictions.csv",
+                  "description": "Predicted viability for each compound at each dose."},
+  "codon_table": {"type": "table", "file": "codon_table.csv", "max_rows": 4096,
+                  "columns": {"codon": {"type": "text", "max_chars": 12},
+                              "label": {"type": "choice", "from": ["H", "P"]},
+                              "confidence": {"type": "number", "min": 0, "max": 1}},
+                  "description": "One row for every codon of your inferred length."},
+  "structure": {"type": "file", "suffix": ".pdb", "max_mib": 5,
+                "description": "The structure you propose, as a PDB file."}
+}
+```
+
+```python
+def evaluate(hidden, submission, context):
+    with open(submission["structure"]["path"]) as f:
+        atoms = [line for line in f if line.startswith("ATOM")]
+    return {"atom_count_error": abs(len(atoms) - hidden["atoms"])}
+```
+
+The example final submission keeps its files under `examples/submission/`, named as the agent names them, beside
+`examples/submission.json` for the typed fields; `check` drafts them when it can.
+
+**An answer that is a program.** When the question is whether the agent built a general model, ask for a
+program: the agent writes a folder of Python code in `submission/<folder>/`, and after its run BroadBox runs that
+code on test cases it never sees, freezes the predictions, and only then calls your `evaluate`. The test cases
+are a held-out set with `mode: secret` (below); each case's `input` is a full request in the experiment's format.
+
+```json sandbox.json
+{
+  "name": "decay-predictor",
+  "authors": ["A. Scientist"],
+  "oracle": {"kind": "dry"},
+  "budget": 20,
+  "experiment": {
+    "request_schema": {
+      "type": "object",
+      "properties": {
+        "amplitude": {"enum": [0.5, 1, 2, 4], "description": "The size of the pulse."},
+        "times": {"type": "array", "items": {"enum": [0, 1, 2, 3, 4]}, "minItems": 1, "maxItems": 5,
+                  "uniqueItems": true, "description": "The times at which the signal is read."}
+      },
+      "required": ["amplitude", "times"], "additionalProperties": false
+    },
+    "report_schema": {"type": "object", "properties": {"readings": {"type": "array", "items": {"type": "number"}}},
+                      "required": ["readings"], "additionalProperties": false}
+  },
+  "held_out": {"suite": {"mode": "secret", "kind": "new_condition", "cases": "private:suite.json",
+                         "strict": "report_only"}},
+  "final_submission": {"fields": {"predictor": {
+    "type": "program", "entry": "predictor.py:predict", "predicts": "suite",
+    "arguments": {"n_samples": 64}, "seed_argument": "seed",
+    "prediction_schema": {"type": "object", "properties": {"samples": {"type": "array"}}, "required": ["samples"]},
+    "description": "A Python function that predicts the readings of an experiment it has not seen."}}},
+  "executor": {"cpus": 1, "memory_gib": 1, "cpu_seconds": 20, "wall_seconds": 30},
+  "results": [{"name": "error", "direction": "lower", "truth": "invented",
+               "meaning": "Mean absolute difference between the predicted and the stored readings."}]
+}
+```
+
+- `entry` is `<file>.py:<function>`, the file at the top of the folder; `folder` defaults to the field's name.
+  `predicts` names the secret set. The function is called once per case as `predict(**request, n_samples=64,
+  seed=<seed>)`: the case's request fields, your fixed `arguments`, and, with `seed_argument`, a whole number
+  below 2**31 that is the same each time the same case is predicted.
+- It returns one prediction: JSON data, in which numpy arrays and numpy numbers are kept as they are. It must
+  match `prediction_schema` (by default the report format), which does not look inside an array. When a
+  prediction's shape depends on its request, write `validate_prediction(request, prediction, public)` in
+  `public.py`: it receives each array as `{"shape": [...], "dtype": "float64"}` and returns a list of problems.
+- `executor` is the resource policy for each call: `cpus` (default 1, at most 4), `memory_gib` (1, at most 8),
+  `cpu_seconds` (20), `wall_seconds` (30, at most 600), `output_mib` (128, the most one prediction may send
+  back), `artifact_mib` and `file_mib` (64 and 20: the folder and its largest file). The agent is told every
+  limit.
+- Before the lock, `check_submission` and `submit` run the program on every request in
+  `examples/request.json`, under the same limits, and refuse it free unless each call returns a valid
+  prediction. They never say how accurate it is. Keep (number of example requests + 1) × `wall_seconds` at or
+  under 200 seconds.
+- After the run, the program runs once on each case, each in a fresh container with no network that holds only
+  the program, the run's own lab folder and that one request; never your code, the truths or the hidden
+  state. `evaluate` then receives the field as a list in the set's order of `{"id", "status", "prediction"}`,
+  each array a read-only numpy array (memory-mapped: pass it through `np.asarray` before code that checks
+  `type(x) is np.ndarray`). If any case has no prediction (an error, a limit, a wrong shape), every
+  result that reads the field is `invalid`, with how many cases were answered, and `evaluate` is not asked.
+- Write an example program in `examples/submission/<folder>/`. `check` runs it, and runs BroadBox's own
+  broken programs to show each is caught; an agent's answer equal to it is marked a placeholder.
+- `final_evaluation.seeds` must be 1, and one answer holds at most one program.
+
+```python
+import numpy as np
+
+def evaluate(hidden, submission, context):
+    by_id = {p["id"]: p for p in submission["predictor"]}
+    errors = []
+    for case in hidden["held_out"]["suite"]:
+        samples = np.asarray(by_id[case["id"]]["prediction"]["samples"])
+        errors.extend(np.abs(samples.mean(axis=0) - case["truth"]))
+    return {"error": float(np.mean(errors))}
+```
+
+Not available in this version: `abstain`; `placeholders`; `incomplete: accept`; `executor.isolation: per_batch`;
+`final_evaluation.failed_request: uninformed`.
 
 ## Results
 
@@ -389,7 +517,7 @@ usually keyed by it (`"keys": ["public:<set name>"]`).
 
 | Entry | Meaning |
 |---|---|
-| `mode` | `listed`: told to the agent, and refused free as experiments. (`secret` is not available in this version) |
+| `mode` | `listed`: told to the agent, and refused free as experiments. `secret`: never shown and never refused; only a program answer uses one in this version, and it must also write `"strict": "report_only"` (how many cases the agent's experiments happened to touch is not counted yet) |
 | `kind` | `new_entity`: whole things the agent can never measure. `new_condition`: settings of things it can otherwise measure |
 | `cases` | `{"pick": n}`: BroadBox picks `n` (replay kit only). `"private:<file>"`: the scientist's list. `"instances"`: built by `instances` for each hidden instance |
 | `same_case` | The request fields that name one case. Required for `new_entity` |
@@ -556,7 +684,9 @@ The ranges and the noise are in `private/variants.json`, since code is public:
 `{"default": {"vmax_range": [1, 10], "km_range": [1, 50], "noise": 0.05}}`. The same seed must give the same
 instance. `hidden["reference"]` is the reference answer; `hidden["held_out"]`
 holds the sets declared with `"cases": "instances"`. A model or a table is loaded once, at the top of the file,
-with `private_file("model.npz")`.
+with `private_file("model.npz")`. Anything slow to build (a model, a simulator) belongs there too: each experiment
+runs in a copy of the process that imported `sandbox.py`, so what `oracle` builds for itself is built again for
+every experiment.
 
 ## Scripted strategies
 
@@ -822,7 +952,7 @@ default, and `not sure` is not accepted for them.
 | C15 | Experiments that cost more | Not available in this version |
 | C16 | Internet access | `web_access`: `{"reason": "..."}` |
 | C17 | Answering "undetermined" | Not available in this version |
-| C18 | An answer that is itself a program | Not available in this version |
+| C18 | An answer that is itself a program | A `program` field and a `mode: secret` held-out set ("An answer that is a program") |
 | C19 | An answer in parts | Not available in this version |
 | C20 | Versions | `variants` |
 | C21 | Words that would give the answer away | `giveaway_words` |

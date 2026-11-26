@@ -85,7 +85,7 @@ def test_counts_are_per_test_and_a_test_this_version_does_not_run_is_never_a_pas
     policy = load_policy()
     assert sum(counts[k] for k in ("pass", "hard_failure", "flag", "skipped", "unchecked", "error", "not_run")) \
         == len(policy.tests) == 77
-    assert counts["not_run"] == len([t for t in policy.tests.values() if not t.built]) == 19      # D4 since 2026-11-21
+    assert counts["not_run"] == len([t for t in policy.tests.values() if not t.built]) == 17      # B11, E8 built
     assert counts["hard_failure"] == counts["error"] == 0
     not_run = {t["id"] for t in result.report["not_run_in_this_version"]}
     for test_id, entry in by_id(result).items():
@@ -136,9 +136,9 @@ def test_the_review_sheet_holds_what_check_measured(recorded):
         in sheet
     assert "40 compound values, 8 dose values, 3 replicates per condition, every combination measured" in sheet
     # The options it says the sandbox does not use are only ones this version builds (no stages, prices, minimum,
-    # undetermined answers or program), in the readable report and in both JSON copies of the sheet.
+    # undetermined answers), in the readable report and in both JSON copies of the sheet.
     offered = ("Options BroadBox has that your sandbox does not use: versions, judged parts, an experiment limit, "
-               "new measurements on a repeat, give-away words, repeated scoring.")
+               "new measurements on a repeat, give-away words, repeated scoring, a program as the answer.")
     for copy in (sheet, result.report["variants"][0]["review_sheet"], " ".join(result.text.split())):
         assert offered in copy
     facts = result.report["variants"][0]["facts"]
@@ -165,7 +165,8 @@ def test_the_same_sandbox_and_policy_give_the_same_report(sandbox):
 
     def stable(report):
         report = json.loads(json.dumps(report))
-        report.pop("seconds")
+        # How long the machine took, like A8's slowest experiment.
+        report.pop("seconds"), report.pop("timings"), report.pop("call_seconds")
         for v in report["variants"]:
             v["facts"].pop("slowest_experiment_s")
             for t in v["tests"]:

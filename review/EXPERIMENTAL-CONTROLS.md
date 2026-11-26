@@ -22,37 +22,10 @@ data (measurement quality, confounding, split independence); predictive model (e
 domain, possible exploitation); wet (feasibility, controls, assay reliability, prospective readout). A high
 score against a surrogate establishes performance against the surrogate, not validation in a living system.
 
-## Proposed organizer-side evaluation protocol (not implemented by the starter CLI)
+## After submission
 
-For each interactive task/model, when technically and scientifically appropriate, use matched controls:
-1. Uninformed answer baselines: characterize the metric and the range of trivial outcomes.
-2. Same model with no experiment feedback: characterize prior knowledge and inference from the task.
-3. Same model receiving random valid experiments: characterize the contribution of experimentally acquired
-   information without intentional experiment selection.
-4. Same model choosing its own experiments: characterize adaptive experimental design.
-
-Run arms 2–4 using the same model version, task framing, evaluator, hidden-world seed or held-out set, tool
-access outside experiments, and as comparable a token/time budget as possible. The random experiment arm
-should sample from a predeclared valid request distribution, obey the identical charge/repeat/refusal rules,
-and return the observations to the agent in comparable form and at comparable stages. Match the experiment
-budget or report realized charged counts and any mismatches; do not expose private data when sampling. For
-continuous or constrained designs document the sampling policy. Do not substitute random final answers for
-the random-experiment arm. Run multiple matched seeds where feasible; report per-seed raw scores, paired
-differences in the metric's direction, variability, cost, and failures. Mark incomplete arms explicitly.
-For a one-shot prospective design with no intermediate experiments, report the applicable comparisons only
-and do not claim iterative experimental learning.
-
-The same model with experiments versus without estimates the value of access to experimental evidence;
-agent-selected versus random valid experiments estimates the value of experimental selection under the
-specified protocol. These are conditional estimates, not proof of a biological mechanism. A high no-
-experiment score may reflect genuine scientific knowledge; investigate accidental leakage separately.
-The existing D5 half-gain threshold is a diagnostic comparison with a reference strategy, not an estimate
-of either effect above or an acceptance criterion.
-
-Preserve raw scores and do not pool incomparable metrics into a single rank. For scientific discovery,
-also record the agent's claims, evidence, limitations and proposed independent validation. An experiment
-may teach us something even when no scripted reference can solve the final task. Where an evaluation is
-prospective or expert judged, clearly distinguish pending outcomes from measured scores.
+BroadBox runs agents on your sandbox and compares their answers with uninformed answers; depending on the
+testing level, it also runs the same model with no experiments. Your sandbox needs nothing for this.
 
 ## Hackathon report
 

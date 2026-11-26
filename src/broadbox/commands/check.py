@@ -26,6 +26,15 @@ def register(subparsers) -> None:
     parser.add_argument("--json", action="store_true", help="print the JSON report in place of the readable one")
     parser.add_argument("--no-write", action="store_true",
                         help="write nothing into the folder: no report file, no draft, no measured values of notes")
+    parser.add_argument("--depth", choices=("standard", "light"), default="standard",
+                        help="`light` runs every test with fewer generated requests, random answers and repeats, for "
+                             "quick reruns while fixing; it has no ready status and is written to "
+                             "`.broadbox/check-light.txt`. `pack` always uses the standard depth")
+    parser.add_argument("--only", metavar="TESTS", default=None,
+                        help="run only these tests, with what they need, while fixing them: test ids or levels "
+                             "(static, functional, semantic, leak), comma-separated, as in `--only E3,F2`. A partial "
+                             "run has no ready status and is written to `.broadbox/check-partial.txt`; run the "
+                             "whole check before `pack`")
     parser.set_defaults(func=run)
 
 
@@ -39,6 +48,17 @@ def run(args) -> int:
     if backend == "docker" and not docker_available():
         print(NO_DOCKER)
         return EXIT_NOT_RUN
-    result = run_check(args.folder, mode=mode, backend=backend, write=not args.no_write)
+    only = None
+    if args.only is not None:
+        from broadbox.check import load_policy
+        from broadbox.check.engine import resolve_only
+
+        only, unknown = resolve_only(load_policy(), args.only.split(","))
+        if unknown or not only:
+            print(f"`--only` names no test BroadBox knows: {', '.join(unknown) or args.only}. Use test ids such as "
+                  "E3 or F2, or a level: static, functional, semantic, leak.", file=sys.stderr)
+            return EXIT_NOT_RUN
+    result = run_check(args.folder, mode=mode, backend=backend, write=not args.no_write, only=only,
+                       depth=args.depth)
     print(json.dumps(result.report, indent=1, ensure_ascii=False) if args.json else result.text)
     return result.exit_code

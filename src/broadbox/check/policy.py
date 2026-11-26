@@ -97,9 +97,14 @@ class Policy:
     def test(self, test_id: str) -> CheckEntry:
         return self.tests[test_id]
 
-    def advisory_flag(self, test_id: str, part: str | None = None) -> bool:
-        """Only named flag findings are advisory; no hard failure is exempted by this classification."""
+    def advisory_flag(self, test_id: str, part: str | None = None, reference_kind: str | None = None) -> bool:
+        """Only named flag findings are advisory; no hard failure is exempted by this classification. An entry is
+        `true` (every flag of the test), a list of parts, or parts mapped to the kinds of reference answer under
+        which they are advisory: C12 `cannot_separate` stays required against the true answer (Kevin, 2026-11-24)."""
         entry = self.raw.get("advisory_flags", {}).get(test_id, False)
+        if isinstance(entry, dict):
+            kinds = entry.get(part, False)
+            return kinds is True or (isinstance(kinds, list) and (reference_kind or "true_answer") in kinds)
         return entry is True or (isinstance(entry, list) and part in entry)
 
     def threshold(self, name: str):

@@ -175,8 +175,15 @@ class WorkerBackend:
         return {k: v for k, v in reply.items() if k not in ("id",)}
 
     def call(self, channel, function, args, ctx, limit) -> dict:
-        fresh = channel == "evaluation"
-        proc = self._start(channel) if fresh else self._proc(channel)
+        if channel != "evaluation":
+            return self._ask(self._proc(channel), channel, function, args, ctx, limit)
+        proc = self._start(channel)
+        try:
+            return self._ask(proc, channel, function, args, ctx, limit, fresh=True)
+        finally:
+            proc.stop()
+
+    def _ask(self, proc, channel, function, args, ctx, limit, fresh=False) -> dict:
         wait = limit + self.grace_seconds + (self.startup_seconds if fresh else 0)
         try:
             reply = proc.request({"op": "call", "function": function, "args": args, "context": ctx,
@@ -185,12 +192,11 @@ class WorkerBackend:
             return fault("bad_return", f"arguments are not JSON: {e}")
         if reply is None or "outcome" not in reply:
             tail = "\n".join(list(proc.stderr_tail)[-20:])
-            proc.stop()
-            self._procs.pop(channel, None)
+            if not fresh:
+                proc.stop()
+                self._procs.pop(channel, None)
             return fault("worker_lost", f"the sandbox worker did not answer `{function}`" + (f":\n{tail}" if tail
                                                                                                 else ""))
-        if fresh:
-            proc.stop()
         return reply["outcome"]
 
     def close(self) -> None:

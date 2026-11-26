@@ -16,9 +16,21 @@
   "repeat_scorings": 3,
   "minimum_draws": 3,
   "generated_requests": 20,
+  "repeat_requests": 4,
+  "surface_requests": 5,
   "draw_seconds": {
    "quick": 20,
    "full": 120
+  },
+  "depth": {
+   "light": {
+    "generated_requests": 5,
+    "uninformed_draws": 30,
+    "draw_seconds": 5,
+    "repeat_requests": 2,
+    "repeat_scorings": 2,
+    "surface_requests": 2
+   }
   }
  },
  "thresholds": {
@@ -36,7 +48,8 @@
   "tool.max_description_chars": 4000,
   "request.max_schema_bytes": 5000,
   "report.inline_limit_chars": 12000,
-  "coarse.max_values": 10
+  "coarse.max_values": 10,
+  "program.run_check_seconds": 200
  },
  "probes": {
   "cases_per_world": 20,
@@ -54,11 +67,10 @@
   "evaluation.min_seeds": 3
  },
  "advisory_flags": {
-  "A10": true,
   "C3": true,
   "C4": true,
   "C5": true,
-  "C12": ["cannot_separate"],
+  "C12": {"cannot_separate": ["best_known", "sample"]},
   "D2": true,
   "D3": true,
   "D4": true,
@@ -171,14 +183,14 @@
    "answered_by": "assistant"
   },
   "A10": {
-   "name": "Reports differ between check worlds for at least one example request (between requests, with one fixed world)",
+   "name": "What an experiment returns depends on the hidden system: at least one request returns different reports in different check worlds (with one fixed world: two requests return different reports)",
    "level": "functional",
    "mode": [
     "quick"
    ],
    "severity": "flag",
    "built": true,
-   "question": "Every experiment that BroadBox's check tried gave back the same result. Can an experiment tell the agent anything about the hidden system?",
+   "question": "In BroadBox's test, what an experiment returned never depended on {what}. Can an experiment then tell the agent anything about the hidden system?",
    "answered_by": "assistant"
   },
   "A11": {
@@ -335,16 +347,33 @@
    "name": "For a `program` field: the example program passes the run check and a two-phase evaluation; planted programs get the right status; example requests stay within the time allowed; no example request equals a held-out one",
    "level": "functional",
    "mode": [
+    "quick",
     "full"
    ],
    "severity": {
-    "program": "hard_failure",
-    "largest_example": "flag"
+    "example_program": "hard_failure",
+    "planted_status": "hard_failure",
+    "memory_limit": "hard_failure",
+    "isolation": "hard_failure",
+    "time_allowed": "hard_failure",
+    "example_is_case": "hard_failure",
+    "largest_example": "flag",
+    "prediction_checks": "flag"
    },
-   "built": false,
+   "built": true,
    "severity_by": "part",
+   "by_construction": [
+    "planted_status",
+    "memory_limit",
+    "isolation"
+   ],
+   "question": {
+    "largest_example": "The agent's program is tried on the example experiments before it is handed in, and the largest of them is smaller than the largest experiment it is scored on. A program can then pass that trial and run out of time when it is scored. Should a larger example experiment be added?",
+    "prediction_checks": "Nothing checks the form of what the agent's program predicts before it is scored, so a prediction of the wrong form reaches the scoring as it is. Should the form of a prediction be stated so that BroadBox can refuse a wrong one?"
+   },
    "answered_by": {
-    "largest_example": "assistant"
+    "largest_example": "assistant",
+    "prediction_checks": "assistant"
    }
   },
   "C1": {
@@ -399,7 +428,7 @@
    }
   },
   "C4": {
-   "name": "The reference answer is above every uninformed answer, of every family, on every check world, in the declared direction",
+   "name": "The reference answer is above uninformed answers on every check world: above the 95th percentile of every random family and above every fixed uninformed answer, in the declared direction",
    "level": "semantic",
    "mode": [
     "quick",
@@ -407,7 +436,7 @@
    ],
    "severity": "flag",
    "built": true,
-   "question": "A guess, made with no knowledge of your data, scores as well as {reference}. How should the score tell a good answer from a guess?",
+   "question": "A guess, made with no knowledge of your data, scores as well as {reference}. Why does a guess score this well, and does the score still show what you want it to show?",
    "answered_by": "scientist"
   },
   "C5": {
@@ -628,6 +657,7 @@
    ],
    "severity": {
     "never_shown": "hard_failure",
+    "shared_text": "flag",
     "bought": "flag",
     "in_code": "flag",
     "example_values": "flag"
@@ -635,11 +665,13 @@
    "built": true,
    "severity_by": "part",
    "question": {
+    "shared_text": "A word or phrase from the hidden data also appears in the text the agent reads. Some words belong in both, such as the name of an instrument or an ordinary word used in another sense. Does this one tell the agent anything it should find out for itself?",
     "bought": "A measurement the agent should have to spend an experiment on appears in a file that the agent may read, as anyone with the sandbox can. Is it an invented number, or a real one?",
     "in_code": "Some values written in the sandbox's code (its Python files) also appear in the hidden data, which only BroadBox's team receives. Anyone with the sandbox's code can read them, and so may the agent. Are these values meant to be public, and if so, why? If not, should they move into the private folder (the folder of hidden files) so that the code reads them from there?",
     "example_values": "Some numbers in the example (the Example line of the specification, or the example result file) are the same as the result that your hidden data or model gives for that same experiment. The example is shown to everyone who reads the sandbox, including the agent, so it should use invented numbers. Are these numbers real measurements?"
    },
    "answered_by": {
+    "shared_text": "assistant",
     "bought": "assistant",
     "in_code": "assistant",
     "example_values": "assistant"
@@ -698,6 +730,7 @@
    "name": "A secret held-out case runs, is priced and is reported like any other request",
    "level": "leak",
    "mode": [
+    "quick",
     "full"
    ],
    "severity": {
@@ -705,8 +738,13 @@
     "reveal_inputs": "hard_failure",
     "overlap_rate": "flag"
    },
-   "built": false,
+   "built": true,
    "severity_by": "part",
+   "parts_not_built": [
+    "reveal_inputs",
+    "overlap_rate"
+   ],
+   "question": "Random experiments, made with no knowledge of the system, often happen to measure cases that are kept back for scoring. Should those cases be drawn from a wider range of experiments?",
    "answered_by": {
     "overlap_rate": "assistant"
    }
@@ -743,7 +781,7 @@
     "full"
    ],
    "severity": {
-    "giveaway_word": "hard_failure",
+    "giveaway_word": "flag",
     "hint_missing": "hard_failure",
     "empty_list": "flag",
     "judged_packet": "flag"
@@ -751,10 +789,12 @@
    "built": true,
    "severity_by": "part",
    "question": {
+    "giveaway_word": "A word you listed as giving the answer away appears in the text the agent reads. Is it used there in a sense that tells the agent nothing about the hidden system?",
     "empty_list": "The agent is told something other than what your system really is. Are there words, such as the name of the real system or of the hidden rule, that would give the answer away if the agent saw them?",
     "judged_packet": "What the judges read with an answer holds words that could give the answer away. Is that intended?"
    },
    "answered_by": {
+    "giveaway_word": "assistant",
     "empty_list": "scientist",
     "judged_packet": "assistant"
    }
@@ -1078,6 +1118,12 @@
   "`answered_by` (2026-11-21): every flag test or part names who answers it, `scientist` or `assistant`, as a mapping by part (or by kind of reference answer) where the test has parts. A note in `check_notes` with `\"by\": \"assistant\"` answers an assistant flag; on a scientist flag or a hard failure it is no answer and no exception request.",
   "D5, part `model_prior` (flag): a model's answer without experiments (`baselines/no-experiments.json`, `\"kind\": \"model_without_experiments\"`) that is above uninformed answers and gains more than `shortcut.max_scaled_share` of the best reference strategy's gain over the floor, or of the reference answer's where no reference strategy runs. The shortcut part's findings keep no part name, so notes written before still match.",
   "D4 is not run (2026-11-21): its `reach` part, the best reference strategy's scaled score against `reach.top_scaled`, was removed because raw scores are the record; its `unreached_part` flag is not built. `reach.top_scaled` stays as contract 13.3 names it and is not read.",
-  "C12, part `exact_ties` (information): a primary result whose scoring is exact (a tie width of 0) and that states no `ties_within`."
+  "C12, part `exact_ties` (information): a primary result whose scoring is exact (a tie width of 0) and that states no `ties_within`.",
+  "B11 runs in quick mode too, with the `local` executor (13.7 gives full mode only); its parts `memory_limit` and `isolation` need the `docker` executor and are `unchecked` without it. `program.run_check_seconds` is the 200 seconds that (example requests + 1) times `executor.wall_seconds` may take (8.7).",
+  "B11, part `prediction_checks` (flag): nothing refuses a prediction of the wrong form before scoring (no `prediction_schema`, no report format and no `validate_prediction`, or none of them refuses BroadBox's planted wrong predictions).",
+  "E8 runs in quick mode too (13.7 gives full mode only), and only its part `runs_like_any_other` is built: `reveal_inputs` waits for stages, and the uninformed overlap rate is not measured.",
+  "E3 and E10 look in what BroadBox generates only for text that the sandbox's own material also holds (Kevin, 2026-11-24): a word that reaches the agent only through BroadBox's own sentences cannot give the sandbox's answer away.",
+  "E3, part `shared_text` (flag, the assistant answers and asks the scientist when the science decides): a word or phrase of a private file or of the hidden state, other than the reference answer and the held-out truths, in what the agent reads or in a public data file. 13.7 gives a hard failure; some words belong in both places (Kevin, 2026-11-24). The reference answer, the held-out truths, runs of numbers and whole sentences stay hard failures (`never_shown`).",
+  "E10, part `giveaway_word`, is a flag the assistant answers (13.7 gives a hard failure): a listed word may be used in another sense (Kevin, 2026-11-24)."
  ]
 }

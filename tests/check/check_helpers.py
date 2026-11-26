@@ -22,6 +22,8 @@ SOURCES = {
     "wet-design": REPO / "examples" / "wet-design",
     "nutrient-effects": REPO / "tests" / "fixtures" / "nutrient-effects",
     "nutrient-effects-fixed": REPO / "tests" / "fixtures" / "nutrient-effects-fixed",
+    # A program answer (contract 8.7): a decaying signal, and a secret set the program predicts.
+    "program-predictor": REPO / "tests" / "fixtures" / "program-predictor",
     # Two sandboxes from the usability trials of 2026-11-18 (see tests/check/fixtures/README.md).
     "yeast-growth": REPO / "tests" / "check" / "fixtures" / "yeast-growth",
     "enzyme-inhibitor": REPO / "tests" / "check" / "fixtures" / "enzyme-inhibitor",

@@ -36,7 +36,8 @@ def register(subparsers) -> None:
     p.add_argument("--runs-dir", default=None, help="Where run folders go: the records and the hidden world "
                                                     "(default: FOLDER/runs).")
     p.add_argument("--agent-dir", default=None,
-                   help="The folder the agent program is started in. It holds only lab/. Default: "
+                   help="The folder the agent program is started in. It holds only lab/, and submission/ when "
+                        "the answer has files. Default: "
                         "~/broadbox-trials/<run id>, away from the sandbox and its repository.")
     p.add_argument("--cpus", type=int, default=None, help="CPUs to state to the agent (default: this machine's).")
     p.add_argument("--memory", default=None, help="Memory to state to the agent, as text such as \"8 GB\" "

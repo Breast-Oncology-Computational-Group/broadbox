@@ -8,7 +8,7 @@ import json
 
 import numpy as np
 import pytest
-from check_helpers import by_id, check, copy_sandbox, small_policy
+from check_helpers import by_id, check, copy_sandbox, edit, small_policy
 
 from broadbox.check import run_check
 from broadbox.check.generate import count_values, generate_valid
@@ -207,7 +207,7 @@ def test_human_designed_baselines_are_other_evidence_where_no_reference_strategy
     d6 = by_id(result)["D6"]
     assert d6["status"] == "flag" and d6["severity"] == "flag" and result.exit_code == 0
     assert d6["advisory"] is True and result.readiness["advisory_flags_without_note"] >= 1
-    assert result.readiness["blocking_flags_without_note"] == 0
+    assert result.readiness["flags_without_note"] == 1      # E10 only: the fixture's give-away list is empty
     assert d6["measured"] == {"reference_strategies": 0, "human_designed_baselines": ["bench"]}
     assert "encouraged, never required" in d6["fix"] and "an answer worked out by a person" in d6["question"]
     gate = result.report["variants"][0]["gates"]["gate_1"]
@@ -237,3 +237,28 @@ def test_a_variants_own_example_files_replace_the_shared_ones_for_that_variant_o
     (other / "examples" / "large" / "refused" / "tenth_gene.json").write_text('{"pinned": ["G10"], "level": 1}')
     assert example_path(other, "large", "refused") == other / "examples" / "large" / "refused"
     assert by_id(check(other), "large")["A6"]["measured"] == {"invalid_examples": 1}
+
+
+def _lucky_one_time_in(folder, n: int) -> None:
+    # A planted scoring: one answer in `n`, picked by a hash of the answer, scores as well as the true answer.
+    edit(folder / "sandbox.py", "def evaluate(hidden, submission, context):   # one number for each declared result\n",
+         "def evaluate(hidden, submission, context):\n"
+         "    import hashlib, json\n"
+         "    if int(hashlib.sha256(json.dumps(submission, sort_keys=True).encode()).hexdigest(), 16) % "
+         f"{n} == 0:\n"
+         "        return {\"effect_error\": 0.0}\n")
+
+
+@pytest.mark.parametrize("one_in, flagged", [(50, False), (4, True)])
+def test_c4_counts_a_lucky_guess_only_beyond_one_in_twenty(sandbox, one_in, flagged):
+    # Kevin, 2026-11-25: C4 used to flag when any single random answer scored as well as the true answer, so a
+    # small answer space flagged by luck alone. It now uses 13.5's "above uninformed" (the 95th percentile).
+    folder = sandbox("nutrient-effects")
+    _lucky_one_time_in(folder, one_in)
+    result = check(folder, write=False)
+    c4 = by_id(result)["C4"]
+    if flagged:
+        assert c4["status"] == "flag"
+        assert "more than the one in twenty that counts as luck" in c4["message"]
+    else:
+        assert c4["status"] == "pass" and c4["measured"]["uninformed_at_or_above"] > 0

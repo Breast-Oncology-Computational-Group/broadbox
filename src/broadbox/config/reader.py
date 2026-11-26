@@ -12,13 +12,15 @@ from pathlib import Path
 
 from .canonical import parse_json
 from .entries import CATALOGUE, SECRET_ONLY, Ctx, Obj, join
-from .model import ReadResult, Sandbox, Task, build_variant
+from .model import EXECUTOR_DEFAULTS, ReadResult, Sandbox, Task, build_variant
 from .pointers import public_names, substitute_public
 from .problems import (
     CONTRADICTION,
     INVALID_VALUE,
     MALFORMED_JSON,
     MISSING_ENTRY,
+    NOT_AVAILABLE,
+    NOT_AVAILABLE_KIND,
     UNREADABLE,
     WRONG_TYPE,
     dedupe,
@@ -319,6 +321,13 @@ def _fill_defaults(eff: dict, ctx: Ctx, written: dict) -> dict:
     ref.setdefault("replicates", "mean")
     if any(f.get("type") == "program" for f in fields.values()):
         fe.setdefault("failed_request", "invalid")
+        executor = eff.setdefault("executor", {})
+        for key, value in EXECUTOR_DEFAULTS.items():
+            executor.setdefault(key, value)
+        for name, decl in fields.items():
+            if decl.get("type") == "program":
+                decl.setdefault("folder", name)
+                decl.setdefault("arguments", {})
     eff.setdefault("results_to_agent", "after_lock")
     eff.setdefault("release", {}).setdefault("public_review", False)
     return eff
@@ -560,6 +569,10 @@ def _check_variant(eff: dict, written: dict, emit):
             for key in SECRET_ONLY:
                 if key in decl:
                     contradiction(join(h_at, key), f"`{key}` applies only to a set with `mode: secret`. Remove it")
+        if decl.get("mode") == "secret" and decl.get("strict") != "report_only":
+            emit(NOT_AVAILABLE_KIND, join(h_at, "strict"), "`strict: zero_overlap`, a secret set's default, needs "
+                 f"the overlap audit, and {NOT_AVAILABLE}. Write `\"strict\": \"report_only\"`: every run is then "
+                 "compared on the whole set, and how many cases its experiments touched is not counted")
 
     # Stages.
     for i, stage in enumerate(stages or []):
@@ -574,3 +587,35 @@ def _check_variant(eff: dict, written: dict, emit):
 
     if "executor" in eff and not any(f.get("type") == "program" for f in fields.values()):
         contradiction(at("executor"), "`executor` applies only with a `program` field. Remove it")
+    programs = [n for n, f in fields.items() if f.get("type") == "program"]
+    if len(programs) > 1:
+        contradiction(at("final_submission.fields"), "This version runs one program per answer; this one has "
+                      + str(len(programs)) + ": " + ", ".join(f"`{n}`" for n in programs) + ". Keep one")
+    for name in programs:
+        decl = fields[name]
+        f_at = join(at("final_submission.fields"), name)
+        target = decl.get("predicts")
+        if target is None:
+            continue
+        if target not in held:
+            contradiction(join(f_at, "predicts"), f"`predicts` names the held-out set whose cases the program is "
+                          f"run on, and `{target}` is not declared in `held_out`. Declare it with `mode: secret`, "
+                          "or name one of: " + (", ".join(f"`{h}`" for h in held) or "(none declared)"))
+        elif held[target].get("mode") != "secret":
+            contradiction(join(f_at, "predicts"), f"The held-out set `{target}` that the program predicts must have "
+                          "`mode: secret`: a program is run on cases the agent never sees (section 8.7)")
+        props = ((exp.get("request_schema") or {}).get("properties") or {}) if isinstance(exp, dict) else {}
+        reused = [k for k in list(decl.get("arguments") or {}) + [decl.get("seed_argument")] if k and k in props]
+        if reused:
+            contradiction(join(f_at, "arguments" if reused[0] != decl.get("seed_argument") else "seed_argument"),
+                          "The program is called with the request's fields as keyword arguments, so a fixed "
+                          "argument or the seed cannot have a request field's name: "
+                          + ", ".join(f"`{k}`" for k in reused) + ". Rename it")
+    if programs and _num(eff.get("final_evaluation", {}).get("seeds")) not in (None, 1):
+        contradiction(join(at("final_evaluation"), "seeds"), "A program answer is run once per hidden case, so "
+                      "`final_evaluation.seeds` must be 1 with a `program` field")
+    ex = eff.get("executor") or {}
+    if programs and ex.get("file_mib") is not None and ex.get("artifact_mib") is not None \
+            and ex["file_mib"] > ex["artifact_mib"]:
+        contradiction(join(at("executor"), "file_mib"), "`executor.file_mib` caps one file of the program folder "
+                      "and `executor.artifact_mib` the whole folder, so `file_mib` cannot be above `artifact_mib`")

@@ -28,7 +28,7 @@ from .heldout import protected_files
 from .loader import defined_functions, load_file
 
 SANDBOX_FUNCTIONS = ("oracle", "evaluate", "instances")
-PUBLIC_FUNCTIONS = ("cost", "validate_request", "validate_submission")
+PUBLIC_FUNCTIONS = ("cost", "validate_request", "validate_submission", "validate_prediction")
 RESERVED = ("held_out", "reference", "judge_questions")
 
 
@@ -121,18 +121,27 @@ class WorkerCore:
     # --- one call ----------------------------------------------------------------------------------------
 
     def run(self, function: str, args: dict, ctx: dict | None = None) -> dict:
+        uploads = wire.UploadFolder()
         try:
-            return self._run(function, args, ctx or {})
+            return self._run(function, args, ctx or {}, uploads)
         except BaseException:  # noqa: BLE001 - nothing escapes a call
             return fault("exception", traceback.format_exc())
+        finally:
+            try:
+                uploads.remove()
+            except OSError:
+                pass
 
-    def _run(self, function, args, ctx) -> dict:
+    def _run(self, function, args, ctx, uploads) -> dict:
         fn = self.functions.get(function)
         if fn is None:
             where = "; ".join(f"{k}: {v.strip().splitlines()[-1] if v.strip() else v}"
                               for k, v in self.load_faults.items())
             return fault("not_defined", f"`{function}` is not defined" + (f" ({where})" if where else ""))
-        args = wire.restore(args)
+        try:
+            args = wire.restore(args, uploads, ctx.get("files_dir"))
+        except wire.WireError as e:
+            return fault("bad_return", f"the call's arguments cannot be read: {e}")
         if function in PUBLIC_FUNCTIONS:
             return self._public(function, fn, args)
         mode = ctx.get("mode", "experiment")
@@ -177,6 +186,8 @@ class WorkerCore:
                 if args.get("notes") is not None:
                     call.append(args["notes"])
                 value = fn(*call)
+            elif function == "validate_prediction":
+                value = fn(args["request"], args["prediction"], args.get("public") or {})
             else:
                 value = fn(args["submission"], args.get("public") or {}, args.get("history") or [])
         except InvalidInput as e:
@@ -193,7 +204,7 @@ class WorkerCore:
                                                "credits")
                 value = generic
             try:
-                return {"kind": "return", "value": wire.to_plain(value)}
+                return {"kind": "return", "value": wire.to_plain(value, escape=False)}
             except wire.WireError as e:
                 return fault("bad_return", f"`cost` returned {e}")
         if not isinstance(value, (list, tuple)):
@@ -231,8 +242,8 @@ def _instances_outcome(value) -> dict:
     if not isinstance(value["public"], dict):
         return fault("bad_return", "the `public` part of an instance must be a JSON object")
     try:
-        public = wire.to_plain(value["public"], path="$.public")
-        hidden = wire.hidden_to_plain(value["hidden"], path="$.hidden")
+        public = wire.to_plain(value["public"], path="$.public", escape=False)
+        hidden = wire.hidden_to_plain(value["hidden"], path="$.hidden", escape=False)
     except wire.WireError as e:
         return fault("bad_return", f"`instances` returned {e}")
     return {"kind": "return", "value": {"public": public, "hidden": hidden}}
@@ -241,10 +252,10 @@ def _instances_outcome(value) -> dict:
 def _oracle_outcome(value) -> dict:
     try:
         if isinstance(value, Refused):
-            problems = wire.to_plain(list(value.problems), path="$.problems")
+            problems = wire.to_plain(list(value.problems), path="$.problems", escape=False)
             return {"kind": "refused", "problems": problems}
         if isinstance(value, Pending):
-            return {"kind": "pending", "reference": wire.to_plain(value.reference, path="$.reference")}
+            return {"kind": "pending", "reference": wire.to_plain(value.reference, path="$.reference", escape=False)}
         cost = hidden = None
         if isinstance(value, Result):
             report, cost, hidden = value.report, value.cost, value.hidden
@@ -252,17 +263,17 @@ def _oracle_outcome(value) -> dict:
             report = value
         if not isinstance(report, dict):
             return fault("bad_return", f"`oracle` returned {type(report).__name__}; a report is a JSON object")
-        out = {"kind": "report", "report": wire.to_plain(report, files=True, path="$.report")}
+        out = {"kind": "report", "report": wire.to_plain(report, files=True, path="$.report", escape=False)}
         if cost is not None:
             if isinstance(cost, bool):
                 return fault("bad_return", "the actual cost is a number")
-            out["cost"] = wire.to_plain(cost, path="$.cost")
+            out["cost"] = wire.to_plain(cost, path="$.cost", escape=False)
             if not isinstance(out["cost"], (int, float)) or out["cost"] < 0:
                 return fault("bad_return", "the actual cost is a number from 0 up to the quote")
         if hidden is not None:
             if not isinstance(hidden, dict):
                 return fault("bad_return", "a new hidden state is a JSON object")
-            out["hidden"] = wire.hidden_to_plain({k: v for k, v in hidden.items() if k not in RESERVED})
+            out["hidden"] = wire.hidden_to_plain({k: v for k, v in hidden.items() if k not in RESERVED}, escape=False)
         return out
     except wire.WireError as e:
         return fault("bad_return", f"`oracle` returned {e}")
@@ -278,7 +289,7 @@ def _evaluate_outcome(value) -> dict:
             return fault("bad_return", "`evaluate` returned a result name that is not text")
         if name == "per_case":
             try:
-                per_case = wire.to_plain(v, path="$.per_case")
+                per_case = wire.to_plain(v, path="$.per_case", escape=False)
             except wire.WireError as e:
                 per_case = None
                 results.setdefault("__problems__", []).append(f"per_case: {e}")

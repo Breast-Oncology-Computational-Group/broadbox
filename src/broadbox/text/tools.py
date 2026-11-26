@@ -65,7 +65,8 @@ ARGUMENTS = {
         "type": "object",
         "properties": {"answer": {"type": "object",
                                   "description": "Your final submission: one object holding the fields the answer "
-                                                 "format names."}},
+                                                 "format names to type here. Fields it hands in as files are not "
+                                                 "in `answer`: they are read from your folder submission/."}},
         "required": ["answer"], "additionalProperties": False,
     },
 }

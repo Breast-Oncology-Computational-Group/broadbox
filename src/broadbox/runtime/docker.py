@@ -12,14 +12,17 @@ tests check the commands, the mounts and the build context without it.
   `/sandbox/private`.
 - `public` channel: the same image with no private mount.
 - `evaluation` channel: a fresh container for every call, with a copy of the whole private upload mounted
-  read-only.
-- Both copies are made in a temporary folder only this user may open, readable inside it by the container's
+  read-only. A call with a files folder (`Call.files_dir`, frozen `.npy` arrays) also gets a staged copy of that
+  folder mounted read-only at `/broadbox/files`, made for the call and removed when it ends. Not yet run in a
+  container: the unit tests check the command, the staging and the call with a stand-in `docker`.
+- Every copy is made in a temporary folder only this user may open, readable inside it by the container's
   user. Containers are named `broadbox-<sandbox>-<channel>-<random>`.
 """
 
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import secrets
 import shutil
@@ -27,8 +30,10 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from . import wire
 from .backends import WorkerBackend, _Process
 from .api import is_closed
+from .core import fault
 from .heldout import protected_files
 from .worlds import ARCHIVE_SUFFIXES, GENERATED_FOLDERS
 
@@ -49,6 +54,7 @@ USER 65534:65534
 EXCLUDED = ("private", "strategies", "local", ".git", "__pycache__", ".venv", *GENERATED_FOLDERS)
 CONTAINER_SANDBOX = "/sandbox"
 CONTAINER_PRIVATE = "/sandbox/private"
+CONTAINER_FILES = "/broadbox/files"
 
 
 def _excluded_top(folder: Path, name: str) -> bool:
@@ -131,18 +137,21 @@ def container_name(sandbox_dir, channel: str) -> str:
     return f"broadbox-{slug[:40]}-{channel}-{secrets.token_hex(4)}"
 
 
-def _run_prefix(name=None, private_mount=None) -> list[str]:
+def _run_prefix(name=None, private_mount=None, files_mount=None) -> list[str]:
     argv = ["docker", "run", "-i", "--rm", "--network", "none", "--read-only", "--tmpfs", "/tmp",
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges"]
     if name is not None:
         argv += ["--name", name]
     if private_mount is not None:
         argv += ["--volume", f"{Path(private_mount).resolve()}:{CONTAINER_PRIVATE}:ro"]
+    if files_mount is not None:
+        argv += ["--volume", f"{Path(files_mount).resolve()}:{CONTAINER_FILES}:ro"]
     return argv
 
 
-def run_command(image, *, task, variant, role, access, private_mount=None, name=None) -> list[str]:
-    return _run_prefix(name, private_mount) + [
+def run_command(image, *, task, variant, role, access, private_mount=None, files_mount=None,
+                name=None) -> list[str]:
+    return _run_prefix(name, private_mount, files_mount) + [
         image, "python", "-m", "broadbox.runtime.worker", "--sandbox", CONTAINER_SANDBOX, "--task", task,
         "--variant", variant, "--role", role, "--access", access]
 
@@ -216,6 +225,32 @@ def stage_experiment_private(sandbox_dir, variant, out_dir) -> Path:
     return stage_private(sandbox_dir, out_dir, protected_files(variant, Path(sandbox_dir).resolve()))
 
 
+def stage_files(files_dir, out_dir) -> Path:
+    """A copy of a call's files folder that the container's user can read: each `<sha256 hex>.npy` file at its
+    top level (other names, links and folders are left out), in `out_dir` (0755).
+
+    A file is hard-linked when the two folders are on one file system and the file is already readable by other
+    users; otherwise it is copied with mode 0644. A hard link shares the frozen file's mode, so the staging never
+    changes the mode of the frozen file itself."""
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    out.chmod(0o755)
+    with os.scandir(files_dir) as entries:
+        for entry in entries:
+            if not entry.is_file(follow_symlinks=False) or not wire.ARRAY_FILE_NAME.fullmatch(entry.name):
+                continue
+            target = out / entry.name
+            if entry.stat(follow_symlinks=False).st_mode & 0o004:
+                try:
+                    os.link(entry.path, target)
+                    continue
+                except OSError:
+                    pass
+            shutil.copyfile(entry.path, target)
+            target.chmod(0o644)
+    return out
+
+
 class _Container(_Process):
     """A `docker run -i` client. Killing the client does not stop its container, so a container still there
     after an unclean stop is removed by name."""
@@ -242,10 +277,13 @@ class DockerBackend(WorkerBackend):
         self._variant_config = variant_config
         self._staged: Path | None = None   # a folder only this user may open; the mounts are inside it
 
-    def _stage(self, kind: str) -> Path:
+    def _stage_root(self) -> Path:
         if self._staged is None:
             self._staged = Path(tempfile.mkdtemp(prefix="broadbox-private-"))
-        out = self._staged / kind
+        return self._staged
+
+    def _stage(self, kind: str) -> Path:
+        out = self._stage_root() / kind
         if not out.exists():
             if kind == "full":
                 stage_private(self.sandbox_dir, out)
@@ -261,19 +299,41 @@ class DockerBackend(WorkerBackend):
     def _experiment_private(self) -> Path:
         return self._stage("experiment")
 
-    def argv(self, channel: str, name: str | None = None) -> list[str]:
+    def argv(self, channel: str, name: str | None = None, files: Path | None = None) -> list[str]:
+        """`files`: a staged files folder (`stage_files`), mounted only on the `evaluation` channel."""
         if channel == "public":
             return run_command(self.image, task=self.task, variant=self.variant, role="public", access="none",
                                name=name)
         if channel == "evaluation":
             return run_command(self.image, task=self.task, variant=self.variant, role="sandbox", access="full",
-                               private_mount=self._stage("full"), name=name)
+                               private_mount=self._stage("full"), files_mount=files, name=name)
         return run_command(self.image, task=self.task, variant=self.variant, role="sandbox", access="experiment",
                            private_mount=self._experiment_private(), name=name)
 
-    def _start(self, channel) -> _Process:
+    def _start(self, channel, files: Path | None = None) -> _Process:
         name = container_name(self.sandbox_dir, channel)
-        return _Container(self.argv(channel, name), name, cwd=str(self.sandbox_dir))
+        return _Container(self.argv(channel, name, files), name, cwd=str(self.sandbox_dir))
+
+    def call(self, channel, function, args, ctx, limit) -> dict:
+        """A call with a files folder gets its own staged copy, mounted at `CONTAINER_FILES`, and the worker in
+        the container is told that path instead of the host's."""
+        files_dir = ctx.get("files_dir") if channel == "evaluation" else None
+        if files_dir is None:
+            return super().call(channel, function, args, ctx, limit)
+        staged = Path(tempfile.mkdtemp(prefix="files-", dir=self._stage_root()))
+        try:
+            try:
+                stage_files(files_dir, staged)
+            except OSError as e:
+                return fault("bad_return", f"the call's files folder cannot be staged: {e}")
+            proc = self._start(channel, staged)
+            try:
+                return self._ask(proc, channel, function, args, {**ctx, "files_dir": CONTAINER_FILES}, limit,
+                                 fresh=True)
+            finally:
+                proc.stop()
+        finally:
+            shutil.rmtree(staged, ignore_errors=True)
 
     def close(self) -> None:
         super().close()

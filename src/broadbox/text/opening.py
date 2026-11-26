@@ -238,7 +238,7 @@ def task_text(variant, *, instructions: Instructions | str | None = None, spec=N
 
 def compose_opening_message(variant, *, instructions: Instructions | str | None = None, spec=None,
                             public_lists: dict | None = None, limits: RunLimits | None = None,
-                            rubrics: dict | None = None) -> OpeningMessage:
+                            rubrics: dict | None = None, example_requests=None) -> OpeningMessage:
     """Compose the opening message for one variant from its effective configuration and its own files only.
 
     `instructions` is the variant's instruction file (text or `Instructions`), or None for BroadBox's default
@@ -256,7 +256,7 @@ def compose_opening_message(variant, *, instructions: Instructions | str | None 
         answer, p = fill_variables(instructions.answer_format, variant, where=f"instructions.md#{ANSWER_FORMAT}")
         problems += p
     else:
-        answer = answer_format_text(variant, public_lists)
+        answer = answer_format_text(variant, public_lists, example_requests)
     if instructions is not None and instructions.evaluation:
         evaluation, p = fill_variables(instructions.evaluation, variant, where=f"instructions.md#{EVALUATION}")
         problems += p

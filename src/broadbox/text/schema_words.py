@@ -318,9 +318,10 @@ _Validator = jsonschema.validators.extend(jsonschema.Draft202012Validator,
 _ENUM_FORMS: contextvars.ContextVar = contextvars.ContextVar("broadbox_enum_forms")
 
 
-def schema_problems(instance, schema: dict, root: str = "request") -> list[dict]:
+def schema_problems(instance, schema: dict, root: str = "request", skip_paths=()) -> list[dict]:
     """Every problem of one value against a schema, as the contract's problem objects
-    (`field`, `rule`, `got`, `about`), at most one per field, in the order of the schema's fields.
+    (`field`, `rule`, `got`, `about`), at most one per field, in the order of the schema's fields. A problem at or
+    under one of `skip_paths` (tuples of keys and indexes) is left out.
 
     Numbers sent as floats are compared exactly (through their shortest repr). Pass values read with
     `broadbox.config.parse_json` where possible.
@@ -344,6 +345,8 @@ def schema_problems(instance, schema: dict, root: str = "request") -> list[dict]
 
     for err in validator.iter_errors(instance):
         parts = list(err.absolute_path)
+        if skip_paths and any(tuple(parts[:len(p)]) == tuple(p) for p in skip_paths):
+            continue
         top = parts[0] if parts else None
         top = top if isinstance(top, str) else None
         rank_base = props[top] if top in props else len(props) + sent.get(top, 0)

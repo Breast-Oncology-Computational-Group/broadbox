@@ -643,9 +643,17 @@ def _schema_names(schema, out: set) -> None:
         for key in ("oneOf", "anyOf"):
             for sub in schema.get(key) or ():
                 _schema_names(sub, out)
-        for value in schema.get("enum") or ():
+        for value in list(schema.get("enum") or ()) + [schema.get("const")]:
             if isinstance(value, str):
                 out.add(value)
+
+
+def _is_json(text: str) -> bool:
+    try:
+        json.loads(text)
+    except ValueError:
+        return False
+    return True
 
 
 def known_names(vr: VariantRun, public: dict) -> set:
@@ -668,8 +676,13 @@ def known_names(vr: VariantRun, public: dict) -> set:
     _schema_names(v.experiment.report_schema, names)
     for name, f in v.final_submission.fields.items():
         names.add(name)
-        if f.declaration.get("as") == "file":
-            names.add(f"submission/{name}.json")
+        if f.file_name:
+            names |= {f"submission/{f.file_name}", f.file_name}
+        if f.type == "program":
+            entry_file, _, function = (f.declaration.get("entry") or "").partition(":")
+            folder = f.folder_name
+            names |= {f"submission/{folder}/", f"submission/{folder}/{entry_file}", folder, entry_file, function}
+            names |= set(f.declaration.get("arguments") or {}) | {f.declaration.get("seed_argument") or ""}
     names |= {r.name for r in v.results}
     for key, value in (public or {}).items():
         names |= {key, f"lab/public/{key}.json", f"{key}.json"}
@@ -725,6 +738,12 @@ def text_tests(run: Run, vr: VariantRun, public: dict, opening, describe: dict |
             bare = name.strip().strip(".,;:()")
             if not bare or bare.lower() in lowered or bare.rstrip("/").lower() in lowered:
                 continue
+            if bare[0] in "{[" and _is_json(bare):
+                continue                    # an example value written out, such as a request, not a name
+            if "<" in bare and re.sub(r"<[^<>/]+>", "NNNN", bare).lower() in lowered:
+                continue                    # `lab/experiments/<number>/report.json`: a placeholder for a part
+            if "(" in bare and bare.split("(")[0].lower() in lowered:
+                continue                    # a known function written as a call, such as `predict(actions, ...)`
             if "/" in bare and not names_a_path(bare):
                 continue
             if re.fullmatch(r"\{\{.*\}\}", bare) or re.fullmatch(r"-?[\d.,]+", bare):
@@ -1003,12 +1022,18 @@ def example_size(run: Run, vr: VariantRun) -> None:
         rec.skipped("B5", "there is no example final submission (see B1)", **where)
         return
     limit = run.policy.threshold("answer.typed_limit_bytes")
-    size = len(json.dumps(json.loads(canonical_json(ex.submission)), separators=(",", ":")).encode("utf-8"))
+    # Only the inline part counts: a field handed in as a file or a program folder is not typed into the call (8.5).
+    files = {n for n, f in vr.variant.final_submission.fields.items() if f.delivered_as_file} \
+        if vr.variant is not None else set()
+    inline = {k: v for k, v in ex.submission.items() if k not in files} if isinstance(ex.submission, dict) \
+        else ex.submission
+    size = len(json.dumps(json.loads(canonical_json(inline)), separators=(",", ":")).encode("utf-8"))
     file = ex.path("submission.json")
     if size > limit:
         rec.fail("B5", f"The example final submission holds {size} bytes of compact JSON; an agent can type at "
-                 f"most {limit} bytes in one call.", "Make the answer smaller: fewer cases, or one number per "
-                 "case. Answers delivered as files are not available in this version.", part="over_limit",
+                 f"most {limit} bytes in one call.", "Declare this field as a file: add `\"as\": \"file\"` to "
+                 "the largest field in `final_submission.fields`, so the agent writes it under submission/ "
+                 "instead of typing it.", part="over_limit",
                  where=f"{file}; sandbox.json: final_submission.fields", measured={"bytes": size, "limit": limit},
                  **where)
     elif size > limit / 2:

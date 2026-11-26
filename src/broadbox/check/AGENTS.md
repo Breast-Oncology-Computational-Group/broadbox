@@ -25,11 +25,12 @@ with no knowledge of the system does not. Its report opens with the review sheet
 | File | What it holds |
 |---|---|
 | `check-policy.json`, `policy.py` | The policy file of 13.3: one entry for each of the 77 tests of 13.7, sampling, thresholds, and who answers each flag (`answered_by`) |
-| `engine.py` | `run_check`: the order of the tests, the guard that turns a failure of `check` itself into an `error`, full mode's image build |
+| `engine.py` | `run_check`: the order of the tests, the guard that turns a failure of `check` itself into an `error`, full mode's image build and, for a program answer, the executor image (`build_executor_image`) |
 | `outcome.py` | `Finding`, the statuses, `Recorder` (`passed`, `fail`, `info`, `skipped`, `unchecked`, `error`) |
 | `context.py` | `Run`, `VariantRun`, `CheckWorld`, `Examples`; `fix_noise` |
 | `static.py` | H1, H3 to H5, B5, B6, B8, B10, F1 to F3, G4, A13, E10 (hints, empty list), E16, E17 |
-| `functional.py` | A2 to A8, A10, A11, B1, B2, B4, C7, D1, E2, E5, E6, E12, G3, H2 |
+| `functional.py` | A2 to A8, A10, A11, B1, B2, B4, C7, D1, E2, E5, E6, E8 (its hard half), E12, G3, H2 |
+| `programs.py` | B11, and scoring a program answer through the box server's two phases (`program_run`, `predictions_for`); see "Program answers in `check`" below |
 | `semantic.py` | The baseline tables, C1 to C5, C8 to C12, D2, D3, D5 to D7, the two gates, `baselines/` (human-designed baselines and a model's answer without experiments) |
 | `uninformed.py`, `generate.py`, `scoring.py` | Uninformed answers per field type; values from a JSON Schema; scoring, the floor, "above uninformed" and its bar (`bar_of`), the scaled score (read only for D5's `measured`) |
 | `leak.py` | The agent-visible surface, E1, E3, E10 (words), E15 |
@@ -70,6 +71,12 @@ end as `error`, the traceback goes to `.broadbox/check-faults.log`, and the repo
   sentence on what to change), `where` (file and entry) and `measured`.** A flag also carries its fixed question
   for the scientist, from the policy file, and `answered_by`, who answers it (2026-11-21, below). Messages from
   lower layers are split at their first sentence (`static.split_fix`).
+- **A flag about the science is worked through with the scientist** (Kevin, 2026-11-24). Its `fix` names a bug
+  to look for first in the code or the strategies, which are the assistant's; then it says to tell the scientist,
+  suggest changes when the finding shows a real problem and make the one they choose, or record their reason as
+  the note. It ends with `semantic.WITH_THE_SCIENTIST`: the question, the hidden system, what is held out, the
+  results and the budget change only with the scientist's agreement, never just to clear the flag.
+  `test_check_policy` checks that the old imperative fixes, which changed the science outright, stay gone.
 - **A guarantee the box server enforces is a self-test.** `Recorder.fail` turns a failed part marked
   `by_construction` in the policy file into an `error`.
 - **Four terms stay apart** in every printed row and sentence: reference answer, uninformed baseline,
@@ -84,7 +91,7 @@ end as `error`, the traceback goes to `.broadbox/check-faults.log`, and the repo
 | The reports | `.broadbox/check-report.json`, `.broadbox/check-report.txt`; `.broadbox/check-faults.log` when creator code or `check` failed | Every run | |
 | `experiment.report_schema` (5.4: "`check` drafts it from the example report ... and writes it into the file") | `sandbox.json`, one member added to the top-level `experiment` object by `jsonedit.insert_member`; the rest of the file keeps its text | The entry is absent for every variant that needs it, and the example report gives one form for all | Changes an entry that exists. With variants that need different formats nothing is written, and a sentence says so |
 | The instruction file (5.4, 12.4, 15.3 step 3, 15.4 rule 9) | The path of each variant's `instructions` entry, from `text.default_instructions` | The file is absent and every variant that names it gets the same text; or the file still is `check`'s own draft and the specification now gives another text | Touches a file a creator wrote or changed. Variants that share an absent file and need different text get drafts in `.broadbox/drafts/instructions-<variant>.md` |
-| The example final submission (an addition, below) | `examples/submission.json`; `examples/<variant>/submission.json` for each variant when their answers have other keys | The file is absent, and placeholder values pass the box server's submission checks on every check world | Touches a file a creator wrote or changed. A type it cannot fill in (`json`, `table`, `file`, `program`) leaves the file absent, and a note and B1 say why |
+| The example final submission (an addition, below) | `examples/submission.json` (the inline fields; not written when every field is a file); `examples/<variant>/submission.json` for each variant when their answers have other keys; the files of fields handed in as files under `examples/submission/` (2026-11-24, `draft_submission_files`) | The file is absent, and placeholder values pass the box server's submission checks on every check world | Touches a file a creator wrote or changed, or rewrites a drafted example file. A type it cannot fill in (`json`, `table`, `file`, `program`) leaves the file absent, and a note and B1 say why. Never writes a program: a missing example program is B1's hard failure |
 | `measured` of a note (13.8) | `sandbox.json`, one member added to the note | The first time the note stands beside its flag or hard failure | Rewrites `measured` |
 | What the agent will read (an addition, below) | `.broadbox/agent-view/<variant>/opening-message.txt` and `describe.txt`, every section in full | Every run that writes | Leaves a runner's value as a raw variable: each is `[set by the runner: <name>]`. Shortens a section |
 
@@ -102,12 +109,20 @@ changes the file it is the creator's and is never rewritten.
 
 ## Statuses, counts and the ready status
 
-- Hackathon scientific advisories are selected per test or part in `check-policy.json` (`advisory_flags`).
+- Hackathon scientific advisories are selected per test or part in `check-policy.json` (`advisory_flags`):
+  `true` for every flag of a test, a list of parts, or parts mapped to the kinds of reference answer under which
+  they are advisory (Arya Rao's PR #1, 2026-11-24, with two changes by Kevin: A10 stays required, since it
+  catches an oracle that ignores its input; C12 `cannot_separate` is advisory only against a best-known answer or
+  sample results, since against the true answer it means the scoring cannot tell right from wrong).
   They keep their original `flag` status, measured values and optional notes; JSON findings add `advisory: true`.
-  Raw counts remain backward compatible. `readiness.blocking_*` counts only required flags and drives the
-  status and pack instructions; `advisory_flags*` reports scientific characterization separately. No hard
+  Every flag count without "advisory" in its name (`flags`, `flags_without_note`, `flags_for_*`) counts only
+  flags that need a note, and drives the status and `pack`'s instructions; `advisory_flags` and
+  `advisory_flags_without_note` count the advisories apart, so the counts line, the status and the JSON agree.
+  `counts.flag` stays the number of tests whose status is `flag`, advisories included. No hard
   failure or leakage flag is downgraded. D5 model-prior findings are reported independently of the evidence
-  that a scripted experimental strategy works. See `review/EXPERIMENTAL-CONTROLS.md` for official controls.
+  that a scripted experimental strategy works. The organizer-side controls of Arya's PR are in contract 16.5
+  (decided) and 16.11 (the random-experiment arm, open); `review/EXPERIMENTAL-CONTROLS.md` keeps only what a
+  creator needs (decision D28).
 
 - Statuses are 13.2's, plus `not_run` for a test this version does not build (an addition). Under its own
   heading, "Not run in this version of BroadBox", one line gives their number and ids, says they never count as
@@ -298,18 +313,18 @@ Tests: `tests/check/test_check_raw_scores_and_routing.py`, the routing tests at 
    exact tie counts as "cannot separate"; state the smallest difference that counts with `ties_within`." It never
    changes C12's status, and C12's logic is unchanged.
 
-## Tests built in this version (58 of 77)
+## Tests built in this version (60 of 77)
 
-A1 (Docker only), A2, A3, A4, A5, A6, A7, A8, A10, A11 (full mode), A13, B1, B2, B4, B5, B6, B8, B10, C1, C2, C3,
-C4, C5, C7, C8, C9, C10, C11, C12, D1, D2, D3, D5, D6, D7, E1, E2, E3, E5, E6, E7 (the spelling half only), E10,
-E12, E15 (full mode), E16, E17, E18, F1, F2, F3, F4, G3, G4, H1, H2, H3, H4, H5.
+A1 (Docker only), A2, A3, A4, A5, A6, A7, A8, A10, A11 (full mode), A13, B1, B2, B4, B5, B6, B8, B10, B11, C1, C2,
+C3, C4, C5, C7, C8, C9, C10, C11, C12, D1, D2, D3, D5, D6, D7, E1, E2, E3, E5, E6, E7 (the spelling half only), E8
+(its hard half only), E10, E12, E15 (full mode), E16, E17, E18, F1, F2, F3, F4, G3, G4, H1, H2, H3, H4, H5.
 
-Not built (`"built": false` in the policy file): A9, A14, B3, B7, B9, B11, D4, E4, E8, E9, E11, E13, E14, E19, F5,
-G1, G2, G5, G6. A14 came with decision D24 of 2026-11-19 (slow experiments), all of which is build step 6: the
+Not built (`"built": false` in the policy file): A9, A14, B3, B7, B9, D4, E4, E9, E11, E13, E14, E19, F5, G1, G2,
+G5, G6. A14 came with decision D24 of 2026-11-19 (slow experiments), all of which is build step 6: the
 policy file holds it as 13.7 gives it, and every report lists it under "Not run in this version of BroadBox".
 D4 was built as its `reach` part only, which was removed on 2026-11-21 (below); its `unreached_part` flag was
 never built, so D4 is `not_run`.
-No count is written as a literal in the code: the report prints `len(policy.tests)`. B7, B11, E8, E9, E13, G1, G5 and G6 test entries the reader reports as not available. B3 and E19 need
+No count is written as a literal in the code: the report prints `len(policy.tests)`. B7, E9, E13, G1, G5 and G6 test entries the reader reports as not available. B3 and E19 need
 `public.py` and private-file tracking, which no example exercises. A9, B9, E4, E11, E14, F5, G2 and D4's
 `unreached_part` are next: each needs only what exists.
 
@@ -317,6 +332,17 @@ No count is written as a literal in the code: the report prints `len(policy.test
 to the next grid value, an item dropped from or added to a list, bisection to the edge of the same-case rule) is
 not built: `"parts_not_built": ["near_copy"]` in the policy file, and the report's part 4 says so for every
 sandbox with a listed set.
+
+**E8 is built as its hard half** (contract 9.4 item 3, part `runs_like_any_other`): `functional.secret_cases`
+sends every case input of each `mode: secret` set through the real box server's `run_experiment` on a probe run
+(a fresh probe when the budget runs out) and requires that it runs, is charged and is reported. A case that does
+not is a hard failure naming the set and the case id, never the input, which is hidden; `_why_not_run` says which
+rule it broke (the request format's rule, `validate_request`, a listed set's same-case rule, `cost`, `oracle`, the
+report format) by calling the runtime directly. `reveal_inputs` (it waits for stages) and the uninformed overlap
+rate are not built: `"parts_not_built": ["reveal_inputs", "overlap_rate"]`, and part 4 says so for every
+sandbox with a secret set (`functional.E8_NOT_BUILT`). A set whose cases are units of a request (`unit`) is not
+sent, and part 4 says that too. E8 is `skipped` in a variant with no experiments (13.7's note) and runs in quick
+mode (13.7 gives full mode only).
 
 ## Additions to contract v3
 
@@ -346,7 +372,7 @@ sandbox with a listed set.
    `hard_failures_with_request` and `hard_failures_without_request` (exception requests, above) and the flag
    counts by who answers them (2026-11-21).
 6. **Policy keys** beside 13.3's: `sampling.minimum_draws`, `generated_requests`, `draw_seconds`; thresholds
-   `scan.min_plain_number_run`, `answer.typed_limit_bytes`, `tool.max_description_chars`,
+   `program.run_check_seconds` (B11's 200 seconds), `scan.min_plain_number_run`, `answer.typed_limit_bytes`, `tool.max_description_chars`,
    `request.max_schema_bytes`, `report.inline_limit_chars`, `coarse.max_values`; per test `built`, `question`
    (a sentence, or one per part; `{reference}`, `{label}`, `{took}`, `{field}`, and D5's `{model_score}`,
    `{compare_score}` and `{compare}` are filled in by `Recorder.question`), `answered_by`, `severity_by`,
@@ -400,6 +426,27 @@ sandbox with a listed set.
       another E3 finding of the variant already names is left out. Skipped with `instances`: an example cannot
       show a hidden system drawn per run. An in-run reading of a noisy oracle is a draw of `check`'s own world,
       so a noisy reading copied from another run is not found; a number the oracle reports without noise is.
+12. **BroadBox's own words, and words a sandbox shares with its hidden data (Kevin, 2026-11-24, after physim).**
+    physim failed E3 because its private `manifest.json` holds the word "evaluation", which BroadBox's
+    evaluation statement uses, and E10 because physim's forbidden-word list holds "field", which BroadBox uses
+    for a part of an answer. Two changes, in `leak.py`:
+    - **`sandbox_material(run, vr)`** is every piece of text the sandbox itself puts into what the agent reads:
+      `static.creator_texts`, every string of `sandbox.json` but `giveaway_words` and `check_notes`, the variant's
+      settings, each check world's public description, the example files, the oracle's reports as the lab folder
+      holds them (`lab/experiments/*/report.json`; a tool result or `status` wraps them in BroadBox's words, so
+      those are left out) and what `validate_request` says of the refused examples. In what BroadBox generates
+      (the surface, not public files), E3 and E10 look only for text and words this material also holds: a word
+      that reaches the agent only through BroadBox's own sentences cannot carry the sandbox's secret.
+    - **E3, part `shared_text` (flag, the assistant answers).** A text value of a private data file or of the
+      wider hidden state found in what the agent reads, or in a public data file, used to be `never_shown`, a
+      hard failure. Some words belong in both places (physim's "apparatus", the name of its instrument), so it is
+      now a flag that names the text (it already stands where the agent can read it) and its source. Text values
+      of the reference answer and the held-out truths, runs of numbers, sentences of private text files and
+      copies of private files stay `never_shown`.
+    - **E10, part `giveaway_word`, is a flag the assistant answers.** A listed word may be used in another sense
+      in the sandbox's own text; the fix says to note that, or remove the word.
+    Tests: `tests/check/test_check_shared_words.py`. A run of numbers that matches by chance (physim's round
+    example values against its world files' round parameters) is still `never_shown`.
 
 ## Found by an adversarial review (2026-11-18), and what answers each
 
@@ -751,13 +798,70 @@ Tests: the strings are pinned in `tests/check/test_check_report.py`, `test_check
       often than one time in twenty (third round of creator trials, item 4).
       The per-world rows of such a result carry no "above uninformed" verdict.
     - Where even the reference answer's average is not above the uninformed answers', the check worlds at
-      hand cannot separate anything: C4, D2 and D5 are `unchecked` with that reason and a suggestion (a finer
-      primary result, or more check worlds in full mode). They are never flags. A choice among four separates
+      hand cannot separate anything: C4, D2 and D5 are `unchecked` with that reason, and the fix says nothing
+      in the sandbox should change for it; full mode uses more check worlds (decision D27 removed the earlier
+      suggestion of a finer primary result). They are never flags. A choice among four separates
       with 3 worlds (1 in 64), a choice between two needs 5 (1 in 32).
     - A flag's `measured` then holds no average, which changes with the number of worlds.
     - C3, C5, D3 and C12 are unchanged. C5 and D3 cannot flag on such a result, which is the safe side.
 19. **D2 and a built-in reference strategy**: usability finding 1.
 20. **E10's empty list**: usability finding 16.
+21. **B11 and E8 run in quick mode.** 13.7 gives both mode F. The `local` executor runs a program in quick mode
+    (it is the box server's own, refused on every run but a creator's own unless `check` opens it), so every part
+    of B11 that needs no container runs there, and E8's requests need none. B11's `memory_limit` and `isolation`
+    need the `docker` executor and are `unchecked` without it, with that reason; B11's status in quick mode is
+    therefore at best `unchecked`.
+22. **B11's `prediction_checks`.** 8.7 checks a prediction against `prediction_schema`, else the report format,
+    and with `validate_prediction`. The part is decided by what happens, not by which entries exist: BroadBox's
+    planted program returns a wrong prediction that every check present refuses (`programs.choose_wrong`); when
+    none is refused, the run check passes it and the part is a flag. When the sandbox's checks refuse it and the
+    run check does not, that is the box server's failure (`planted_status`, an `error`).
+23. **C4 on a fine-grained result** (Kevin, 2026-11-25). 13.7 says the reference answer is above every
+    uninformed answer; one random draw at or above it flagged C4. With five items to rank, one random order in
+    120 is right, and 300 draws found one 92% of the time, so a sound sandbox flagged by luck while its review
+    sheet said the true answer was far above guessing. C4 now uses 13.5's "above uninformed", the one closeness
+    test (above every family's 95th percentile and every fixed answer), as the pooled branch of item 18 already
+    did. Fixed answers still count one by one. The message names each family that reaches the reference more
+    than one time in twenty and how many of its draws did; `measured` keeps `uninformed_at_or_above` (now also
+    on a pass) and adds `p95`. Contract 13.7's row is changed to match (decision D29).
+24. **A slow sandbox** (Kevin, 2026-11-25; contract 13.1 rules 9 and 10, decision D30). physim's quick run took
+    776 s, against 0.3 to 4 s for the starter examples: 417 s simulating E8's 49 hidden protocols, and most of
+    check's own time generating requests physim refused. `maintainers/bench_check.py` times the slow fixtures of
+    `tests/check/slow_boxes.py` (a slow oracle, a slow `evaluate`, a slow program, 40 hidden cases).
+    - `generate.generate_valid` gives up after `GIVE_UP_AFTER` (200) values with none accepted, and
+      `functional.valid_requests` remembers the world (`vr.facts["generation_given_up"]`) so later tests do not
+      draw again; part 4 says only the examples were used.
+    - E8 in quick mode sends every case through the real `run_experiment` but simulates only the first, the last,
+      the largest and the most expensive of each set (`_simulated_cases`, by position, size and price, so the
+      same on every computer); `_Injector.stand_in()` gives the others the last real report. Full mode
+      simulates every case. A case the sandbox's rules refuse still fails E8 (`test_check_programs`).
+    - B1 asks only whether each example is accepted: after its first real report, the stand-in answers for the
+      other examples (A3 runs them all for real).
+    - A4 makes one fresh call for each of A3's first four requests on a world and compares it with A3's report,
+      kept in `vr.oracle_reports` as canonical JSON (key order in a report can follow the request's); planted
+      case 8 (state kept between calls) still fails it. E3's `example_values` reads the same reports.
+    - `run.timings` holds every `_guard`'s seconds; the JSON report has `timings`, and part 4 names the five
+      slowest stages of a run over `report.SLOW_RUN_SECONDS` (60).
+    - `--only` (`engine.check_variant`'s stage table: tests, function, the stages it reads; `_wanted_stages`;
+      `resolve_only` takes ids or levels). A partial run keeps the named tests' findings, filters the policy for
+      `_fill` and the report, writes `check-partial.*`, no draft, no note and no faults log, and its status is
+      `PARTIAL_STATUS`. `pack` reruns every test.
+    - `--depth light` (`Run.depth`, `Run.sample(key)` reading `sampling.depth.light` in the policy): every test
+      with fewer generated requests (5 per world, not 20), random answers (30, within 5 s per world, not 100
+      within 20 s), A4 requests and repeat scorings (2), surface requests (2), and E8 simulating the first and
+      the last case of each set. The counts are fixed per depth, so the same depth always gives the same
+      report: Kevin asked for the assistant to choose how long a run takes, and a wall-clock limit would make
+      findings appear and vanish. A light run is a side run like a partial one (`check-light.*`,
+      `LIGHT_STATUS`, no draft, no note), so notes' `measured` values always come from the standard depth. The
+      report gives `depth` and `call_seconds` (the mean experiment, from A3, and the mean scoring), which the
+      slow-run line prints for the assistant to judge a run's length.
+    - Not done, from the Fable review of the design: a per-run memory of experiments (not exact: `oracle` also
+      receives the run's log, hidden state and evaluation seeds; it would save little), a wall-clock time target
+      (findings would appear and vanish between runs; the depth levels replace it), and `--jobs` (the
+      `worker` backend forks per call, so planted case 8 passes there and fails inline; a process per variant
+      with a snapshot for the report is the safe form). Still slow: a slow `evaluate` (the scoring stage scores
+      every fixed answer, the reference, the strategies and the random draws on each world; `draw_seconds` is
+      per world).
 
 ## Full mode with Docker: what has run
 
@@ -791,6 +895,19 @@ network (the base image and pip); the containers never have it. `docker_availabl
 for a machine without Docker are tested on the Mac; the A1 probe's verdict, the build-failure message and E15's
 image look are tested there with a faked `subprocess.run` (`tests/check/test_check_full_mode.py`).
 
+**The executor image (2026-11-24) has never run.** For a sandbox with a program field, full mode with Docker
+builds BroadBox's executor image beside the sandbox's (`engine.build_executor_image`:
+`executor.docker.prepare_context`, `build_command`, `image_tag`) and opens every run with `executor="docker"`
+and that tag (`Run.open_options`). A build that fails is an `error` on B11, and every variant with a program is
+`blocked`. The build command, the options, the planted programs' source and the verdict on the isolation probe's
+output are tested on the Mac without Docker (`tests/check/test_check_programs.py`). Full mode ran on spark06
+(Linux arm64, Docker Engine 29.2.1) on 2026-11-24 on `tests/fixtures/program-predictor`: the first run's
+isolation part reported two things that were not leaks, now fixed: Docker's `--init` program is mounted at
+`/usr/sbin/docker-init` there (added to `programs.DOCKER_MOUNTS`), and the lab folder the executor mounts is
+rebuilt under the run's `host/executor/lab-*`, which `known_contents` counted as hidden (now left out). The
+second run: no hard failure and no error; the memory and isolation parts passed, and no executor container was
+left behind.
+
 ## Easy to get wrong
 
 - Open a run for a test with `functional.probe` and shut it down. Score many answers with `scoring.Scorer`, never
@@ -809,3 +926,65 @@ image look are tested there with a faked `subprocess.run` (`tests/check/test_che
   `slowest_experiment_s`.
 - A changed number or severity in `check-policy.json` is a new policy version (13.3 rule 3), and the planted
   cases in `tests/check/test_check_planted_defects.py` must still be caught.
+
+## File answers in `check` (2026-11-24)
+
+- **Every answer is handed in as an agent hands it in.** `functional.tool` (and the direct calls in `leak.py`
+  and the request-field test) call `server.stage_answer` first, which writes each field handed in as a file to
+  the probe run's `submission/` with `server.formats.write`, so B1, B2, C2, D1 and the leak suite go through
+  collection and the readers. A near-miss that a format cannot express (`formats.Unwritable`: a CSV table row
+  missing a column, a non-number in a `.npy`) is skipped, not counted in B2's `tried`.
+- **The example's files** are `examples/submission/<file>` (a variant's own `examples/<variant>/submission/`
+  wins), read by `context.Examples` with the same readers into `ex.submission`; a `file` field holds a
+  `formats.FileRef`, the path as text. A file field may also stay in `submission.json`: `check` writes it out.
+  A file that cannot be read is a sentence in `ex.problems`, and B1 fails on it.
+- **B5 counts the inline part only.** Its fix now says to declare the largest field as a file.
+- **Scoring in memory** (`scoring.Scorer`, C7) passes a `file` field to creator code through
+  `formats.for_creator`, as the upload the box server would send. A locked answer from another run whose
+  `file` field points at a copy in that run's folder cannot be scored again (D3, C5): its results are
+  `not_comparable`.
+- **Near-misses of a `table`**: an unknown column, text in a number column, an unknown choice, too many rows,
+  and a row missing a column (skipped for CSV, where a missing cell reads as empty text).
+
+## Program answers in `check` (2026-11-24)
+
+Contract 8.7. The box server's run check and phases, and the executor, are in `server/programs.py` and
+`executor/`; this is how `check` uses them. Tests: `tests/check/test_check_programs.py`, on
+`tests/fixtures/program-predictor/`.
+
+- **The local executor is `check`'s.** `open_run(..., allow_local_executor=True)` skips the box server's rule
+  that the unisolated `local` executor serves only `purpose: creator_local` (`programs.check_allowed`); the
+  parameter is for `check` alone. Every run `check` opens (`functional.probe`, `leak.build_surface`, the
+  strategies' `run_strategy`) passes `Run.open_options()`: the opt-in, and with Docker `executor="docker"` and the
+  executor image's tag. Quick mode and `--backend worker` run programs as plain processes on this computer.
+- **The example program** is `examples/<variant>/submission/<folder>/` when it exists, else
+  `examples/submission/<folder>/` (`Examples.program_path`). `Examples` puts it in `ex.submission` as a `Path`,
+  which `server.stage_answer` copies to the probe run's `submission/<folder>/`; `functional.tool` leaves out a
+  program value that is no folder on this computer. A program is never drafted: a missing one is a B1 hard failure
+  whose fix names the folder, the entry file and its function, the arguments and the seed argument
+  (`programs.example_program_fix`), and the example final submission is not handed in. An answer made only of
+  programs needs no `examples/submission.json` (`drafts._fresh_submission`). B5 counts no program.
+- **Scoring a program answer.** Its predictions exist only after the box server's phase 1, so `Scorer` gets them
+  from `programs.predictions_for`: `program_run` hands the answer in on a probe run (`check_submission`, `submit`,
+  `evaluate`), once per check world and answer (keyed by the folder's content, `CheckWorld.program_runs`), and
+  `scoring.frozen_predictions` reads the frozen predictions back. `Scorer` then calls `evaluate` itself (phase 2),
+  with the results BroadBox decides itself (a request without a prediction makes the results that read the field
+  `invalid`) set as the box server sets them. The example final submission is thus scored, and tagged a
+  placeholder (8.10). C1's self-test scores the pipeline's locked answer on that run's own frozen predictions. A
+  program locked in another run (D3, C5) is `not_comparable`, so D3 is `unchecked` ("a program a strategy handed
+  in on one check world cannot be run again on another here") where every answer it would cross is a program;
+  it used to pass with nothing compared. Random uninformed programs need `uninformed`, which is not built: part 4
+  says so.
+- **B11** (`programs.py`; its parts are in that module's docstring) runs in quick mode with the `local` executor.
+  `time_allowed`, `example_is_case` and `example_program` are hard failures; `largest_example` and
+  `prediction_checks` are flags for the assistant; `planted_status`, `memory_limit` and `isolation` are the
+  executor's guarantees (`by_construction`, an `error` when they fail). The planted programs that crash, return a
+  wrong prediction and sleep go through `check_submission` on the first check world; the sleeper runs with the probe
+  run's wall-clock limit lowered to `PLANTED_WALL_SECONDS` (1 s, through `server._executor().policy`, which the
+  box server offers no option for), and its measured values say so. `memory_limit` (64 MiB blocks past
+  `executor.memory_gib`) and `isolation` (a program that looks for `/sandbox`, a route out, an extra mount, a file
+  outside the program, `lab/` and the call, and any file with the content of `private/`, `strategies/` or the
+  run's `host/`) run only with Docker; without it they are `unchecked`, and nothing allocates past the limit on
+  this computer. A sandbox without a program field skips B11. An executor failure (`server_fault` worded as the
+  executor's, `programs.executor_failed`) is an `error` on B1 and B11, never the sandbox's validator.
+- **E8's hard half**: under "Tests built in this version".

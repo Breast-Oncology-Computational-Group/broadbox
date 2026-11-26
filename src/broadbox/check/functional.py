@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 import json
 import time
+from pathlib import Path
 
 import numpy as np
 
@@ -18,14 +19,16 @@ from broadbox.config import canonical_json
 from broadbox.runtime import Call, Fault, Refusal, Report, RuntimeOpenError, WorldError, open_runtime
 from broadbox.runtime.worlds import hidden_digest
 from broadbox.server import RunOpenError, open_run, run_strategy
+from broadbox.server import formats
 from broadbox.server import submission as answers
+from broadbox.server.formats import Unwritable
 from broadbox.server.envelope import compact, plain
 from broadbox.server.reading import exact
 from broadbox.text import schema_problems
 
-from .context import CheckWorld, Examples, Run, VariantRun, fix_noise, world_label
-from .generate import count_values, generate_valid
-from .scoring import Scorer, evaluation_secret, fault_summary, value_of
+from .context import SUBMISSION_FILES, CheckWorld, Examples, Run, VariantRun, fix_noise, world_label
+from .generate import GIVE_UP_AFTER, count_values, generate_valid
+from .scoring import Scorer, evaluation_secret, fault_summary, frozen_predictions, value_of
 from .static import config_problems
 
 RATIONALE = "broadbox check: a scripted test request, with no reasoning behind it."
@@ -33,13 +36,25 @@ ENTRY = "broadbox check: a scripted test entry."
 
 
 def tool(server, name: str, arguments: dict | None = None) -> dict:
-    return getattr(server, name)(arguments or {}).content
+    """One tool call's result. An answer held in memory is handed in as an agent would hand it in: the fields
+    the declaration hands in as files are written to `submission/` first (8.5), and a program field's folder is
+    copied to `submission/<folder>/` (8.7); a program value that is no folder on this computer is left out.
+    Raises `formats.Unwritable` for a value the field's file format cannot express."""
+    arguments = arguments or {}
+    if name in ("check_submission", "submit") and isinstance(arguments.get("answer"), dict):
+        answer = dict(arguments["answer"])
+        for field_name in server.variant.final_submission.program_fields:
+            value = answer.get(field_name)
+            if value is not None and not (isinstance(value, (str, Path)) and Path(value).is_dir()):
+                answer[field_name] = None
+        arguments = {**arguments, "answer": server.stage_answer(answer)}
+    return getattr(server, name)(arguments).content
 
 
 def probe(run: Run, vr: VariantRun, cw: CheckWorld, *, purpose: str = "creator_local", notebook: bool = True):
     """A fresh run on a check world, for one test. The caller shuts it down."""
     server = open_run(vr.rt, run_dir=run.scratch("run"), world=cw.world, purpose=purpose,
-                      host_secret=evaluation_secret(vr.rt))
+                      host_secret=evaluation_secret(vr.rt), **run.open_options())
     if notebook:
         tool(server, "write_notebook", {"entry": ENTRY})
     return server
@@ -187,16 +202,36 @@ def build_worlds(run: Run, vr: VariantRun) -> None:
                      "UTF-8 text.", where="private/", **where)
     for cw in vr.worlds:
         cw.scorer = Scorer(rt, cw.world, result_set=vr.result_set, faults=run.faults,
-                           where=f"{vr.name}, {cw.label}")
+                           where=f"{vr.name}, {cw.label}", programs=_program_hook(run, vr, cw))
+
+
+def _program_hook(run: Run, vr: VariantRun, cw: CheckWorld):
+    """How `Scorer` gets the predictions of a program answer on this world: through the box server's phase 1."""
+    if not vr.variant.final_submission.program_fields:
+        return None
+    from .programs import predictions_for
+
+    return lambda answer: predictions_for(run, vr, cw, answer)
 
 
 # --- requests for the tests ---------------------------------------------------------------------------------
 
+def _on(run: Run, vr: VariantRun, cw: CheckWorld) -> str:
+    """" for `variant` on check world X", leaving out what the sandbox does not have."""
+    return ((f" for `{vr.name}`" if run.several_variants else "")
+            + (f" on check world {cw.label}" if len(vr.worlds) > 1 else ""))
+
+
 def valid_requests(run: Run, vr: VariantRun, cw: CheckWorld, count: int, seed: int = 0) -> list:
-    """Generated requests that pass the format, the public rules and the held-out rule on this world."""
+    """Generated requests that pass the format, the public rules and the held-out rule on this world. A world on
+    which a first attempt drew `GIVE_UP_AFTER` requests and none passed is not tried again in this run, and the
+    report says that only the example requests were used (2026-11-25)."""
     rt = vr.rt
     schema = rt.request_schema()
     if not schema:
+        return []
+    given_up = vr.facts.setdefault("generation_given_up", {})
+    if cw.label in given_up:
         return []
     public = rt.public(cw.world)
     matcher = rt.matcher(cw.world)
@@ -208,7 +243,18 @@ def valid_requests(run: Run, vr: VariantRun, cw: CheckWorld, count: int, seed: i
         return not matcher.match(exact(request))
 
     rng = np.random.default_rng([seed, cw.seed or 0, 20261118])
-    return generate_valid(schema, rng, count, accept=accept)
+    stats: dict = {}
+    found = generate_valid(schema, rng, count, accept=accept, stats=stats)
+    if not found and stats["drawn"] >= GIVE_UP_AFTER:
+        given_up[cw.label] = stats
+        why = (f"{stats['refused']} were refused by the sandbox's rules (`validate_request` or the held-out rule)"
+               if stats["refused"] else "none passed the request format")
+        line = (f"`check` could not generate a valid request{_on(run, vr, cw)}: of {stats['drawn']} drawn from the "
+                f"request format, {why}. The tests that use generated requests (A3, A4, A5, A10, E1, E2) used the "
+                "example requests only. More example requests in `examples/` widen them.")
+        if line not in vr.not_tested:
+            vr.not_tested.append(line)
+    return found
 
 
 def _mode(vr: VariantRun) -> str:
@@ -263,7 +309,7 @@ def oracle_tests(run: Run, vr: VariantRun) -> None:
         return
     ex = vr.examples
     report_schema = vr.variant.experiment.report_schema
-    n_generated = run.policy.sampling["generated_requests"]
+    n_generated = run.sample("generated_requests")
     crashes, mismatches, refusals, h2_bad = [], [], 0, []
     largest, slowest, calls = 0, 0.0, 0
     reports_by_request: dict = {}
@@ -277,6 +323,8 @@ def oracle_tests(run: Run, vr: VariantRun) -> None:
         for kind, request in requests:
             out, seconds = _oracle(vr, cw, request)
             calls += 1
+            run.call_seconds["experiment"][0] += seconds
+            run.call_seconds["experiment"][1] += 1
             slowest = max(slowest, seconds)
             if seconds > max_seconds:
                 slow.append((cw.label, request, seconds))
@@ -302,12 +350,15 @@ def oracle_tests(run: Run, vr: VariantRun) -> None:
             text = compact(plain(report))
             largest = max(largest, len(text))
             reports_by_request.setdefault(canonical_json(request), {})[cw.label] = text
+            vr.oracle_reports.setdefault((cw.label, canonical_json(request)),
+                                         (request, canonical_json(plain(report))))
             problems = schema_problems(report, report_schema, root="report") if report_schema else []
             if problems:
                 p = problems[0]
                 mismatches.append((cw.label, kind, request,
                                    f"{p.get('field')}: {p.get('rule')}" if isinstance(p, dict) else str(p)))
-            if kind == "example" and ex.report is not None:
+            # `examples/report.json` is the report of the first example request; a program sandbox lists more.
+            if kind == "example" and ex.report is not None and request is ex.requests[0]:
                 real, shown = _form(report, report_schema), _form(plain(ex.report), report_schema)
                 if real != shown:
                     h2_bad.append((cw.label, f"the report has the form {_form_words(real)}, and the example "
@@ -368,11 +419,22 @@ def oracle_tests(run: Run, vr: VariantRun) -> None:
     elif len(vr.worlds) == 1 and len(reports_by_request) < 2:
         rec.unchecked("A10", "only one request returned a report, so there is nothing to compare it with: no "
                       "other valid request could be generated from the request format", **where)
+    elif not differ and len(vr.worlds) > 1:
+        rec.fail("A10", f"No request returned a different report in another check world ({len(reports_by_request)} "
+                 f"requests, each tried in {len(vr.worlds)} worlds): what an experiment returns does not depend on "
+                 "the hidden system, so experiments cannot tell the agent which system it has.",
+                 "Usually `oracle` does not read its `hidden` argument, or `instances` returns the same hidden "
+                 "system for every seed. Make each report depend on the hidden system.",
+                 where="sandbox.py: oracle", question_words={"what": "which hidden system it was run on"},
+                 measured={"reports_differ": False, "requests": len(reports_by_request),
+                           "worlds": len(vr.worlds)}, **where)
     elif not differ:
-        what = "between the check worlds for any request" if len(vr.worlds) > 1 else "between any two requests"
-        rec.fail("A10", f"The reports did not differ {what} ({len(reports_by_request)} requests tried).",
-                 "Check that `oracle` reads the hidden state, so that a report depends on the hidden instance.",
-                 where="sandbox.py: oracle", measured={"reports_differ": False}, **where)
+        rec.fail("A10", f"Every request returned the same report ({len(reports_by_request)} different requests "
+                 "tried): what an experiment returns does not depend on what is asked, so experiments cannot "
+                 "teach the agent anything.",
+                 "Usually `oracle` does not read its `request` argument. Make each report depend on the request.",
+                 where="sandbox.py: oracle", question_words={"what": "what was asked"},
+                 measured={"reports_differ": False, "requests": len(reports_by_request)}, **where)
     else:
         rec.passed("A10", measured={"requests": len(reports_by_request), "distinct_reports": len(all_reports)},
                    **where)
@@ -406,7 +468,18 @@ def repeatability(run: Run, vr: VariantRun) -> None:
     if vr.sends_requests and "oracle" in rt.functions:
         for i, cw in enumerate(vr.worlds):
             other = vr.worlds[(i + 1) % len(vr.worlds)]
-            requests = list(vr.examples.requests[:1]) + valid_requests(run, vr, cw, 3, seed=4)
+            # A3 already sent its requests on this world, followed by many other calls: one fresh call of each of
+            # its first four, compared with A3's report, tests both that the same inputs give the same report and
+            # that nothing is kept between calls (2026-11-25; it used to make four or five calls per request).
+            earlier = [kept for key, kept in vr.oracle_reports.items()
+                       if key[0] == cw.label][:run.sample("repeat_requests")]
+            for request, text in earlier:
+                later, _ = _oracle(vr, cw, request)
+                tried += 1
+                if isinstance(later, Report) and canonical_json(plain(later.report)) != text:
+                    problems.append((cw.label, f"`oracle` gave two different reports for the same request "
+                                               f"{_json(request)} with the same inputs", "sandbox.py: oracle"))
+            requests = [] if earlier else list(vr.examples.requests[:1]) + valid_requests(run, vr, cw, 3, seed=4)
             for request in requests:
                 # The same call three times: twice in a row, then again after calls on another world (or, with
                 # one fixed world, after other requests).
@@ -426,7 +499,7 @@ def repeatability(run: Run, vr: VariantRun) -> None:
     answer = _an_answer(vr)
     if answer is not None:
         for cw in vr.worlds:
-            scores = [cw.scorer.score(answer) for _ in range(run.policy.sampling["repeat_scorings"])]
+            scores = [cw.scorer.score(answer) for _ in range(run.sample("repeat_scorings"))]
             for r in cw.scorer.computed:
                 values = {canonical_json(s.get(r.name, {}).get("per_seed") or s.get(r.name, {}).get("status"))
                           for s in scores}
@@ -520,7 +593,22 @@ def examples_pass(run: Run, vr: VariantRun) -> None:
                  "Add one example request (or a list of them, one per kind of experiment), written from the "
                  "specification's Example line.", where=ex.path("request.json"), **where)
         failed = True
-    if ex.submission is None and not any(f.endswith("submission.json") for f, _ in ex.problems):
+    # A program cannot be drafted (8.7): the example program is the creator's to write.
+    from .programs import example_program_fix, executor_failed
+
+    fields = vr.variant.final_submission.fields
+    missing_programs = [f for f in vr.variant.final_submission.program_fields.values()
+                        if not ex.program_path(f).is_dir()]
+    for f in missing_programs:
+        rel = ex.path(f"{SUBMISSION_FILES}/{f.folder_name}")
+        rec.fail("B1", f"There is no example program for `{f.name}`: `{rel}/` does not exist, so the example final "
+                 "submission cannot be handed in.", example_program_fix(vr, f), where=f"{rel}/",
+                 measured={"field": f.name}, **where)
+        failed = True
+    programs_only = bool(fields) and all(f.type == "program" for f in fields.values())
+    if missing_programs and programs_only:
+        pass    # the answer is its programs alone, and the missing ones are named above
+    elif ex.submission is None and not any(f.endswith("submission.json") for f, _ in ex.problems):
         why = vr.facts.get("no_example_draft")
         rec.fail("B1", f"`{ex.path('submission.json')}` is missing" + (f", and `check` could not draft it: {why}."
                                                                          if why else "."),
@@ -534,12 +622,28 @@ def examples_pass(run: Run, vr: VariantRun) -> None:
                  "Write the example final submission as one object with a key for each answer field.",
                  where=ex.path("submission.json"), **where)
         failed = True
+    # B1 asks only whether each example request is accepted: after the first real report, that report stands in
+    # for `oracle`'s reply, and A3 runs every example for real (2026-11-25).
+    injector = _Injector(rt.backend)
+    rt.backend = injector
+    try:
+        _examples_through_server(run, vr, ex, rt, injector, where, missing_programs, failed)
+    finally:
+        rt.backend = injector.inner
+
+
+def _examples_through_server(run, vr, ex, rt, injector, where, missing_programs, failed: bool) -> None:
+    from .programs import executor_failed
+
+    rec = run.rec
     for cw in vr.worlds:
         server = probe(run, vr, cw)
         try:
             for request in ex.requests:
                 if vr.interactive:
+                    injector.next = injector.stand_in()
                     out = tool(server, "run_experiment", {"request": plain(request), "rationale": RATIONALE})
+                    injector.next = None
                     if out.get("ok") or out.get("code") == "server_fault":
                         continue   # a fault is creator code failing, which A3 reports with its cause
                     code, text = out.get("code"), _problem_text(out)
@@ -565,7 +669,7 @@ def examples_pass(run: Run, vr: VariantRun) -> None:
                              "specification's own example is a valid request.",
                              where=f"{ex.path('request.json')}; sandbox.json: experiment.request_schema",
                              world=cw.label, measured={"code": code}, **where)
-            if isinstance(ex.submission, dict):
+            if isinstance(ex.submission, dict) and not missing_programs:
                 out = tool(server, "check_submission", {"answer": plain(ex.submission)})
                 if not out.get("ok") and out.get("code") != "server_fault":
                     failed = True
@@ -579,6 +683,10 @@ def examples_pass(run: Run, vr: VariantRun) -> None:
                              measured={"code": out.get("code"), "problems": total,
                                        "keys_not_in_list": [f"{field}: {name}" for field, name, _ in mismatched]},
                              **where)
+                elif executor_failed(out):
+                    failed = True
+                    rec.error("B1", f"BroadBox's executor could not run the example program ({cw.label}).",
+                              world=cw.label, **where)
                 elif out.get("code") == "server_fault":
                     failed = True
                     rec.fail("B1", f"A validator of the sandbox failed on the example final submission "
@@ -741,7 +849,8 @@ def charging(run: Run, vr: VariantRun) -> None:
             else:
                 if request_field is None or not isinstance(ex.submission, dict):
                     continue
-                result = server.check_submission({"answer": {**plain(ex.submission), request_field: request}})
+                answer = server.stage_answer({**plain(ex.submission), request_field: request})
+                result = server.check_submission({"answer": answer})
                 out = result.content
                 refused = (not out.get("ok")) and out.get("code") == "invalid_submission"
             if refused and (expected is None or out.get("code") == expected or not vr.interactive):
@@ -856,6 +965,26 @@ def near_misses(vr: VariantRun, public: dict) -> list[tuple[str, dict]]:
             out.append((f"with `{name}` not a list", with_value("not a list")))
             if d.get("count") is not None:
                 out.append((f"with one member of `{name}` missing", with_value(value[1:])))
+        elif f.type == "table" and isinstance(value, list) and value and isinstance(value[0], dict):
+            columns = d.get("columns") or {}
+            row, rest = value[0], value[1:]
+            if row:
+                first = next(iter(row))
+                out.append((f"with a row of `{name}` missing the column `{first}`",
+                            with_value([{k: v for k, v in row.items() if k != first}] + rest)))
+            out.append((f"with a row of `{name}` holding an unknown column",
+                        with_value([{**row, "__no_such_column__": "x"}] + rest)))
+            for column, spec in columns.items():
+                kind = (spec or {}).get("type")
+                if kind == "number":
+                    out.append((f"with text in the number column `{column}` of `{name}`",
+                                with_value([{**row, column: "not a number"}] + rest)))
+                elif kind == "choice":
+                    out.append((f"with an unknown value in the column `{column}` of `{name}`",
+                                with_value([{**row, column: "__no_such_item__"}] + rest)))
+            if d.get("max_rows") is not None and int(d["max_rows"]) <= 10_000:
+                out.append((f"with more rows of `{name}` than allowed",
+                            with_value(value + [row] * (int(d["max_rows"]) + 1 - len(value)))))
         elif f.type == "request" and isinstance(value, dict):
             out.append((f"with an unknown field inside `{name}`", with_value({**value, "__no_such_field__": 1})))
             if value:
@@ -880,8 +1009,11 @@ def near_miss_test(run: Run, vr: VariantRun) -> None:
             return
         misses = near_misses(vr, cw.world.public)
         for words, answer in misses:
+            try:
+                out = tool(server, "check_submission", {"answer": answer})
+            except Unwritable:
+                continue        # a near-miss its field's file format cannot express: no agent can send it
             tried += 1
-            out = tool(server, "check_submission", {"answer": answer})
             if out.get("ok"):
                 accepted.append(words)
         last = tool(server, "submit", {"answer": misses[0][1]})
@@ -932,7 +1064,8 @@ def pipeline(run: Run, vr: VariantRun) -> None:
                 (f"the scored field `{n}` absent", {k: v for k, v in base.items() if k != n})
                 for n in scored_names if n in base and len(scored_names) > 1]
             for words, partial in trials:
-                out = rt.evaluate(cw.world, partial, Call(mode="final", result_set=vr.result_set))
+                out = rt.evaluate(cw.world, formats.for_creator(vr.variant, partial),
+                                  Call(mode="final", result_set=vr.result_set))
                 if isinstance(out, Fault):
                     continue
                 numbers = {n: v.value for n, v in out.results.items() if v.status == "scored"}
@@ -959,10 +1092,14 @@ def pipeline(run: Run, vr: VariantRun) -> None:
             record = server.evaluate(sample=sample)
             results = record["results"]
             locked = plain(server.locked_submission())
+            # A program answer is scored here on the predictions this run froze, so the self-test below
+            # compares the two scorings of the same predictions (8.7 phase 2).
+            frozen = frozen_predictions(server) if vr.variant.final_submission.program_fields else None
             for r in computed:
                 entry = results.get(r.name, {})
                 if entry.get("status") == "evaluation_error":
-                    reason = cw.scorer.score(locked).get(r.name, {}).get("reason") or "the evaluation failed"
+                    reason = cw.scorer.score(locked, predictions=frozen).get(r.name, {}).get("reason") or \
+                        "the evaluation failed"
                     place = "sandbox.py: oracle" if vr.variant.report_is_evaluation else (
                         "sandbox.py: evaluate" if rt.supplied.get("evaluate") == "sandbox.py" else "results")
                     rec.fail("B4", f"The evaluation of the example final submission gave no usable value for "
@@ -990,7 +1127,7 @@ def pipeline(run: Run, vr: VariantRun) -> None:
                               + ", ".join(unlabelled) + ".", **where)
             # The self-test of `check`'s own scoring against the box server's, on the same locked answer.
             if not b4_failed:
-                direct = cw.scorer.score(locked)
+                direct = cw.scorer.score(locked, predictions=frozen)
                 for r in computed:
                     a, b = value_of(results, r.name), value_of(direct, r.name)
                     if (a is None) != (b is None) or (a is not None and abs(a - b) > 1e-9 * max(1, abs(a))):
@@ -1143,7 +1280,7 @@ def strategies(run: Run, vr: VariantRun) -> None:
         for cw in vr.worlds:
             try:
                 outcome = run_strategy(rt, s, world=cw.world, sample=vr.wet and vr.result_set is not None,
-                                       host_secret=evaluation_secret(rt))
+                                       host_secret=evaluation_secret(rt), **run.open_options())
             except (RunOpenError, Exception) as e:  # noqa: BLE001
                 rec.error("D1", f"The strategy `{s.name}` could not be played: {type(e).__name__}.", **where)
                 failed = True
@@ -1221,15 +1358,27 @@ class _Injector:
         self.inner = inner
         self.name = inner.name
         self.next = None
+        self.last = None        # the last reply that came from the sandbox's own `oracle`
+        self.real = 0           # how many replies came from it
 
     def hello(self, channel="sandbox"):
         return self.inner.hello(channel)
+
+    def stand_in(self):
+        """The last real report, to stand in for `oracle`'s next reply; None when there is none yet, or when the
+        last reply was not a report (a fault is never repeated)."""
+        last = self.last
+        return last if isinstance(last, dict) and last.get("kind") == "report" else None
 
     def call(self, channel, function, args, ctx, limit):
         if function == "oracle" and self.next is not None:
             reply, self.next = self.next, None
             return reply
-        return self.inner.call(channel, function, args, ctx, limit)
+        reply = self.inner.call(channel, function, args, ctx, limit)
+        if function == "oracle":
+            self.last = reply
+            self.real += 1
+        return reply
 
     def close(self):
         self.inner.close()
@@ -1406,6 +1555,167 @@ def _case_requests(example: dict, case: dict, schema: dict, decl) -> list[dict]:
             half = float(rule["ratio"]) ** 0.5
             out += [{**base, name: value * half}, {**base, name: value / half}]
     return out
+
+
+# --- E8, its hard half: a secret held-out case runs like any other request (9.4 item 3) ----------------------------
+
+E8_NOT_BUILT = ("Two parts of E8 are not run in this version of BroadBox: how many cases of a hidden held-out set "
+                "random valid requests hit by accident (the uninformed overlap rate), and `reveal_inputs`, which "
+                "waits for stages.")
+
+
+def _cases_source(decl) -> str:
+    cases = decl.cases
+    if isinstance(cases, str) and cases.startswith("private:"):
+        return "private/" + cases.removeprefix("private:")
+    return "sandbox.py: instances" if cases == "instances" else f"sandbox.json: held_out.{decl.name}"
+
+
+def _why_not_run(run: Run, vr: VariantRun, cw: CheckWorld, request, out: dict) -> str:
+    """Why a case input sent as a request did not run, in words that quote no value of it (the input is
+    hidden): the rule of the request format it breaks, or the function that refused or failed."""
+    from broadbox.runtime import Problems
+
+    rt = vr.rt
+    if not isinstance(request, dict):
+        return "its input is not an object of request fields"
+    schema = rt.request_schema()
+    found = schema_problems(exact(request), schema, root="request") if schema else []
+    if found:
+        return f"it breaks the request format ({found[0].get('field')}: {found[0].get('rule')})"
+    public = rt.public(cw.world)
+    verdict = rt.validate_request(exact(request), public, [])
+    if isinstance(verdict, Fault):
+        return fault_summary(verdict, run.folder) + " on it"
+    if verdict.problems:
+        return "`validate_request` in `public.py` refuses it"
+    if rt.matcher(cw.world).match(exact(request)):
+        return "the same-case rule of a held-out set told to the agent refuses it"
+    quote = rt.cost(exact(request), public)
+    if isinstance(quote, Fault):
+        return fault_summary(quote, run.folder) + " on it"
+    if isinstance(quote, Problems):
+        return "`cost` in `public.py` refuses to price it"
+    report, _ = _oracle(vr, cw, request)
+    if isinstance(report, Fault):
+        return fault_summary(report, run.folder) + " on it"
+    if isinstance(report, Refusal):
+        return "`oracle` refuses it"
+    schema = vr.variant.experiment.report_schema
+    found = schema_problems(report.report, schema, root="report") if isinstance(report, Report) and schema else []
+    if found:
+        return f"its report does not match the report format ({found[0].get('field')}: {found[0].get('rule')})"
+    return f"the box server ended it with `{out.get('code')}`"
+
+
+def _simulated_cases(run: Run, vr: VariantRun, cw: CheckWorld, cases: list) -> set:
+    """Which cases of one held-out set E8 simulates: every case in full mode; in quick mode the first, the last,
+    the one with the largest request and the most expensive one, chosen by position, size and price so that every
+    run on any computer simulates the same cases."""
+    if run.mode == "full" or len(cases) <= 4:
+        return set(range(len(cases)))
+    if run.depth == "light":
+        return {0, len(cases) - 1}
+    inputs = [plain(c.get("input")) if isinstance(c, dict) else None for c in cases]
+    sizes = [len(canonical_json(i)) if i is not None else 0 for i in inputs]
+    chosen = {0, len(cases) - 1, max(range(len(cases)), key=lambda i: (sizes[i], -i))}
+    public = vr.rt.public(cw.world)
+    prices = []
+    for i, request in enumerate(inputs):
+        quote = vr.rt.cost(request, public) if isinstance(request, dict) else None
+        price = getattr(quote, "price", None)
+        if price is not None:
+            prices.append((price, -i))
+    if prices:
+        chosen.add(-max(prices)[1])
+    return chosen
+
+
+def secret_cases(run: Run, vr: VariantRun) -> None:
+    """E8's hard half: every case input of a secret set, sent through the real box server as a request, is not
+    refused, is charged, and is reported. The request path never consults a secret set (9.4 item 1), so a case
+    that does not run is one that no agent could send."""
+    rec, where, v = run.rec, run.where(vr), vr.variant
+    secret = {n: d for n, d in v.held_out.items() if d.mode == "secret"}
+    if not secret:
+        rec.skipped("E8", "no held-out set is hidden from the agent (`mode: secret`)", **where)
+        return
+    if E8_NOT_BUILT not in vr.not_tested:
+        vr.not_tested.append(E8_NOT_BUILT)
+    if not vr.interactive:
+        rec.skipped("E8", "this variant has no experiments, so no case is ever sent as a request", **where)
+        return
+    units = sorted(n for n, d in secret.items() if d.unit)
+    if units:
+        line = (f"E8 sent no case of {', '.join(f'`{n}`' for n in units)} as a request: its cases are units of a "
+                "request (`unit`), which this version does not assemble into requests.")
+        if line not in vr.not_tested:
+            vr.not_tested.append(line)
+    sets = [n for n in secret if n not in units]
+    if not sets:
+        rec.skipped("E8", "every hidden held-out set holds units of a request (`unit`), not whole requests",
+                    **where)
+        return
+    # Every case goes through the real `run_experiment` (gates, format, `validate_request` with the run's history,
+    # the held-out rule, the price, the budget, and the checks on the report). In quick mode only a few cases per
+    # set are simulated: the first, the last, the largest request and the most expensive; for the others the last real
+    # report stands in for `oracle`'s reply. Full mode simulates every case (2026-11-25: physim's 49 hidden
+    # protocols took 417 of check's 776 seconds).
+    failed, sent, first = 0, 0, None
+    injector = _Injector(vr.rt.backend)
+    vr.rt.backend = injector
+    try:
+        for cw in vr.worlds:
+            held = vr.rt.held_out(cw.world)
+            server = probe(run, vr, cw)
+            try:
+                for name in sets:
+                    cases = list(held[name].cases)
+                    chosen = _simulated_cases(run, vr, cw, cases)
+                    for index, case in enumerate(cases):
+                        request = plain(case.get("input")) if isinstance(case, dict) else None
+                        arguments = {"request": request, "rationale": RATIONALE}
+                        stand_in = None if index in chosen else injector.stand_in()
+                        injector.next = stand_in
+                        out = tool(server, "run_experiment", arguments)
+                        if out.get("code") in ("over_budget", "limit_reached", "run_closed"):
+                            server.shutdown()
+                            server = probe(run, vr, cw)
+                            injector.next = stand_in
+                            out = tool(server, "run_experiment", arguments)
+                        injector.next = None
+                        sent += 1
+                        if out.get("ok"):
+                            continue
+                        failed += 1
+                        if first is None:
+                            first = (cw, name, case.get("id") if isinstance(case, dict) else None, request, out)
+            finally:
+                server.shutdown()
+    finally:
+        vr.rt.backend = injector.inner
+    simulated = injector.real
+    if simulated < sent:
+        line = (f"E8 sent all {sent} hidden cases through the box server{' for `' + vr.name + '`' if run.several_variants else ''}, "
+                f"and simulated {simulated} of them (in each set "
+                + ("the first and the last" if run.depth == "light"
+                   else "the first, the last, the largest and the most expensive") + "); "
+                "the others were checked up to the experiment itself. BroadBox's full run simulates every case.")
+        if line not in vr.not_tested:
+            vr.not_tested.append(line)
+    if first is None:
+        rec.passed("E8", part="runs_like_any_other", measured={"cases_sent": sent, "sets": sets}, **where)
+        return
+    cw, name, case_id, request, out = first
+    why = _why_not_run(run, vr, cw, request, out)
+    rec.fail("E8", f"The case `{case_id}` of the hidden held-out set `{name}`, sent as a request, did not run like "
+             f"any other request: {why} ({cw.label}). {failed} of the {sent} cases sent did not run.",
+             f"Draw the cases of `{name}` from the requests the agent can make: each case input must pass the "
+             "request format and `validate_request`, be priced by `cost`, and get a report from `oracle` that "
+             "matches the report format.", part="runs_like_any_other",
+             where=f"{_cases_source(v.held_out[name])}; sandbox.json: experiment.request_schema", world=cw.label,
+             measured={"set": name, "case": case_id, "ended_as": out.get("code"), "failed": failed, "sent": sent},
+             **where)
 
 
 # --- E7, the spelling half: another spelling of a listed held-out case ------------------------------------------

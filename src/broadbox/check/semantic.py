@@ -163,8 +163,9 @@ def first_answer(run: Run, vr: VariantRun) -> None:
 
 
 def _draws(run: Run, seconds_per_answer: float, families: int) -> int:
-    wanted = int(run.policy.sampling["uninformed_draws"])
-    allowance = float(run.policy.sampling["draw_seconds"].get(run.mode, 20))
+    wanted = int(run.sample("uninformed_draws"))
+    allowance = run.sample("draw_seconds")
+    allowance = float(allowance.get(run.mode, 20) if isinstance(allowance, dict) else allowance)
     if seconds_per_answer <= 0 or families <= 0:
         return wanted
     fit = int(allowance / (seconds_per_answer * families))
@@ -611,9 +612,14 @@ def few_worlds_sentence(pooled: dict | None, *, define: bool = False, full_world
     return sentence
 
 
-COARSE_FIX = ("Nothing is wrong with the sandbox. To let `check` measure this, use a finer primary result (one that "
-              "takes more different values), or more check worlds: `broadbox check --full` uses 5 where the "
-              "sandbox draws its hidden system from a seed.")
+# A flag about the science is worked through with the scientist (Kevin, 2026-11-24, after Arya Rao's PR #1): when
+# it shows a real problem, the assistant suggests changes and makes the one the scientist chooses; when it is
+# intended, their reason is the note. The assistant never changes the science on its own, or only to clear a flag.
+WITH_THE_SCIENTIST = ("Change the question, the hidden system, what is held out, the results or the budget only "
+                      "with the scientist's agreement, never just to clear this flag.")
+COARSE_FIX = ("Nothing is wrong with the sandbox, and nothing in it should change for this: the result takes too few "
+              "different values for `check` to compare answers over this few check worlds. `broadbox check --full` "
+              "uses 5 where the sandbox draws its hidden system from a seed.")
 
 
 def pooled_for(run: Run, result, tables: dict, rows: dict) -> Pooled | None:
@@ -804,8 +810,17 @@ def _reference_tests(run, vr, primary, tables, rows, kind, pooled=None) -> None:
             at = sum(1 for s in random_scores if at_least(s, row.reference, r.direction))
             fixed_at = [f for f in row.fixed if f["score"] is not None
                         and at_least(f["score"], row.reference, r.direction)]
-            if (at or fixed_at) and r.name not in pooled:
-                c4.append((r, t.label, row, at, len(random_scores), fixed_at))
+            # C4 uses 13.5's "above uninformed" (above every family's 95th percentile and every fixed answer), the
+            # one closeness test, as the pooled branch already did. A single lucky draw no longer flags it: with
+            # five items to rank, one random order in 120 is right, and 300 draws found one 92% of the time
+            # (Kevin, 2026-11-25).
+            if r.name not in pooled and row.above(row.reference) is False:
+                marks = row.p95()
+                families_at = [(fam, sum(1 for s in fam.scores if s is not None
+                                         and at_least(s, row.reference, r.direction)))
+                               for fam in row.families if marks.get(fam.name) is not None
+                               and not better(row.reference, marks[fam.name], r.direction)]
+                c4.append((r, t.label, row, at, len(random_scores), fixed_at, families_at))
             for o in t.other_reference:
                 c5_ran = True
                 s = value_of(o["scores"], r.name)
@@ -840,35 +855,45 @@ def _reference_tests(run, vr, primary, tables, rows, kind, pooled=None) -> None:
             "coarse": True, "distinct_values": p.distinct, "scored_answers": p.answers, "worlds": p.worlds,
             "reference": p.reference, "floor": p.floor, "p95": dict(p.marks)}, **where)
     elif c4:
-        r, w, row, at, n, fixed_at = c4[0]
-        bits = []
-        if at:
-            bits.append(f"{at} of {n} random uninformed answers")
+        r, w, row, at, n, fixed_at, families_at = c4[0]
+        bits = [f"{k} of {sum(1 for s in fam.scores if s is not None)} random uninformed answers ({fam.words})"
+                for fam, k in families_at]
         if fixed_at:
             bits.append("the fixed answer \"" + fixed_at[0]["words"] + f"\" ({_fmt(fixed_at[0]['score'], 3)})")
+        luck = (", more than the one in twenty that counts as luck" if families_at else "")
         rec.fail("C4", f"On `{r.name}`, {' and '.join(bits)} score as well as the reference answer "
-                 f"({_fmt(row.reference, 3)}) or better ({w}).",
-                 "State in the specification's Evaluation answer what an answer made with no knowledge scores "
-                 "and why, and record that sentence as this flag's note; or change the measure so that it "
-                 "separates them.", result=r.name, world=w, where="sandbox.json: results; SPECIFICATION.md "
+                 f"({_fmt(row.reference, 3)}) or better{luck} ({w}).",
+                 "Check `evaluate` for a bug first, such as a score computed on the wrong values. Otherwise tell "
+                 "the scientist that a guess scores this well. If the measure should tell knowledge from guessing, "
+                 "suggest one that does and make the change they choose; if this is intended, record as this "
+                 "flag's note what an answer made with no knowledge scores, and why. " + WITH_THE_SCIENTIST, result=r.name, world=w, where="sandbox.json: results; SPECIFICATION.md "
                  "(`Evaluation`)", reference_kind=kind,
                  measured={"reference": row.reference, "floor": row.floor, "uninformed_at_or_above": at,
-                           "uninformed_total": n, "fixed_answers_at_or_above": len(fixed_at)}, **where)
+                           "uninformed_total": n, "fixed_answers_at_or_above": len(fixed_at), "p95": row.p95()},
+                 **where)
     elif unsupported and not row0.families:
         rec.unchecked("C4", "no random uninformed answer can be drawn: " + "; ".join(unsupported.values()),
                       **where)
     else:
+        lucky0 = sum(1 for fam in row0.families for s in fam.scores
+                     if s is not None and row0.reference is not None
+                     and at_least(s, row0.reference, primary[0].direction))
         rec.passed("C4", result=primary[0].name,
-                   measured={"reference": row0.reference, "floor": row0.floor, "uninformed_at_or_above": 0,
-                             "uninformed_total": total, "fixed_answers_at_or_above": 0}, **where)
+                   measured={"reference": row0.reference, "floor": row0.floor, "uninformed_at_or_above": lucky0,
+                             "uninformed_total": total, "fixed_answers_at_or_above": 0, "p95": row0.p95()},
+                   **where)
     pairs = sum(len(t.other_reference) for t in tables.values())
     if len(c5) > (1 if pairs > 2 else 0):
         r, w, row, source, s = c5[0]
         rec.fail("C5", f"On `{r.name}`, the reference answer of another hidden instance scores above uninformed "
                  f"answers on {len(c5)} of {pairs} pairs of check worlds. The answer of {source} scores "
                  f"{_fmt(s, 3)} on {w} (floor {_fmt(row.floor, 3)}).",
-                 "Check what every hidden instance has in common. If learning that is not the intended skill, "
-                 "make `instances` vary it; otherwise say so in this flag's note.", result=r.name, world=w,
+                 "Check that `instances` uses its seed for every part of the hidden system that the specification "
+                 "says differs between runs: a part it leaves the same is a bug. If nothing is missing, tell the "
+                 "scientist what the hidden systems share. If an agent should not score well by knowing it, suggest "
+                 "making `instances` vary it; if learning it is part of the skill, record their reason as this "
+                 "flag's note. " + WITH_THE_SCIENTIST,
+                 result=r.name, world=w,
                  where="sandbox.py: instances", measured={"score": s, "floor": row.floor, "p95": row.p95()},
                  **where)
     elif c5_ran:
@@ -941,9 +966,12 @@ def _strategy_tests(run, vr, primary, tables, rows, kind, pooled=None) -> None:
                 misses = [x for x in played if not x[3]]
                 if len(misses) > (1 if many else 0):
                     (d2 if s in judged else aside).append((s, r, played, misses, None, None))
-        evidence = ("Improve the strategy, raise the budget, or record as this flag's note other evidence that "
-                    "the experiments are informative: a human-designed baseline, a known rule that the "
-                    "evaluation recovers, positive and negative controls, or an expert's assessment.")
+        evidence = ("Check the strategy for a bug, or improve it: it is your code, not the science. If a sensible "
+                    "strategy still does no better than a guess, tell the scientist: the experiments or the budget "
+                    "may not teach enough, and you can suggest changes. Otherwise record as this flag's note other "
+                    "evidence that the experiments are informative: a human-designed baseline, a known rule that "
+                    "the evaluation recovers, positive and negative controls, or an expert's assessment. "
+                    + WITH_THE_SCIENTIST)
         if stuck is not None:
             rec.unchecked("D2", _cannot_separate(stuck), fix=COARSE_FIX, result=stuck.result,
                           measured={"coarse": True, "distinct_values": stuck.distinct}, **where)
@@ -995,10 +1023,17 @@ def _strategy_tests(run, vr, primary, tables, rows, kind, pooled=None) -> None:
                      measured={"strategy": s.name, "above_uninformed": False}, **where)
         # D3: the answer for one world, scored on another, falls back among the uninformed answers.
         crossed = [(t, c) for t in tables.values() for c in t.crossed]
+        # A program answer's predictions exist only in the run that locked it, so it cannot be scored on another
+        # world here: without this, D3 would pass with nothing compared.
+        unscored = vr.variant.final_submission.program_fields and crossed and all(
+            (c["scores"].get(r.name) or {}).get("status") == "not_comparable" for _, c in crossed for r in primary)
         if n_worlds < 2:
             rec.skipped("D3", "the sandbox has one fixed world", **where)
         elif not crossed:
             rec.skipped("D3", "the answer's shape differs between worlds", **where)
+        elif unscored:
+            rec.unchecked("D3", "the strategies' answers are programs, and a program a strategy handed in on one "
+                          "check world cannot be run again on another here", **where)
         else:
             d3 = []
             for t, c in crossed:
@@ -1071,9 +1106,11 @@ def _comparison(what, score, guess, program, program_score, reference, ref_word,
             "program nor a reference answer to compare it with")
 
 
-MODEL_FIX = ("Record what the model already knows; this is useful scientific context, not a reason to reject "
-             "a sandbox. Investigate unintended answer leakage separately. A paired run of the same model with "
-             "experiments is needed to estimate their incremental value; a scripted strategy is not that control.")
+MODEL_FIX = ("A model may already know the science, which alone is not a defect. Show the scientist what it "
+             "scored. If they want the agent to have to find this out by experiment, suggest ways to make it so "
+             "(code the names, invent the system, or ask about cases nobody has published) and make the one they "
+             "choose; if an answer from what is already known is fair here, record their reason as this flag's "
+             "note. " + WITH_THE_SCIENTIST)
 NO_MODEL = ("A model's answer without experiments: there is no `baselines/no-experiments.json`, so D5 did not compare "
             "what a model knows before it experiments with what the experiments add (part `model_prior`).")
 
@@ -1153,8 +1190,9 @@ def _d5_shortcuts(run, vr, primary, tables, rows, pooled, reference, shortcuts, 
         rec.passed("D5", result=primary[0].name, measured=shown, **where)
         return
     s, r, bad, n, p = d5[0]
-    fix = ("If the shortcut should score low, change the measure or the task so that it does; if it is a fair way "
-           "to get part of the answer, say so in the scientist's words as this flag's note.")
+    fix = ("Tell the scientist what the shortcut scores. If it should score low, suggest a change to the measure "
+           "or the task that makes it so, and make the one they choose; if it is a fair way to get part of the "
+           "answer, record their reason as this flag's note. " + WITH_THE_SCIENTIST)
     if p is not None:
         _, guess, mean, program, top, reference = bad[0]
         rec.fail("D5", f"The shortcut `{s.name}` beats random guessing on `{r.name}` and gets more than half of what "
@@ -1278,8 +1316,11 @@ def _fixed_points(run, vr, primary, tables, rows) -> None:
                 rec.fail("C12", f"On `{r.name}`, {ref_word} scores {_fmt(row.reference, 3)} and the best answer "
                          f"made with no knowledge {_fmt(row.floor, 3)}: {apart}, so the result cannot tell a good "
                          f"answer from a guess ({t.label}).",
-                         "Choose a main result on which the reference answer scores clearly better than an "
-                         "answer made with no knowledge.", result=r.name, world=t.label, part="cannot_separate",
+                         "Check `evaluate` for a bug first. Otherwise tell the scientist that this result cannot "
+                         "tell a good answer from a guess, and suggest a main result that can; if this one should "
+                         "stay, record their reason as this flag's note. " + WITH_THE_SCIENTIST, result=r.name,
+                         world=t.label, part="cannot_separate",
+                         reference_kind=v.final_evaluation.reference_kind or "true_answer",
                          where="sandbox.json: results", measured={"floor": row.floor, "reference": row.reference,
                                                                   "tie_width": row.tie_width}, **where)
                 found = True

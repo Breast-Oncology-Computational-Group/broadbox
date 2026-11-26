@@ -35,6 +35,7 @@ unexercised (Docker Desktop, Windows, amd64, rootless Docker) is in `runtime/AGE
 | `broadbox.replay` | The replay kit: `oracle` and `evaluate` for a recorded table, derived formats, lists, reference answer, two strategies | 5.8 |
 | `broadbox.strategy` | The `@strategy` decorator and the runner that plays a strategy through the six tools | 6.9 |
 | `broadbox.server` | The box server for one run: the six tools, the request path, charging, the experiment log, the notebook, the submission pipeline, the lock, evaluation | 7, 8, 9, 10 |
+| `broadbox.executor` | Runs an agent's program on prediction requests: the driver, a fresh container (`docker`) or process (`local`) per request, the statuses | 8.7 |
 | `broadbox.text` | Text the agent reads, generated from the configuration: opening message, answer format, evaluation text, refusals | 7.10, 12.4 |
 | `broadbox.records` | Run record, world record, evaluation record | 11 |
 | `broadbox.mcp_server` | The box server as an MCP server named `lab`, over stdio and HTTP | 7.1, 12, 17.5 |
@@ -170,5 +171,25 @@ physim.
   result, the bar D2 already uses, and each result's possible range. Result `range` is built as `[low, high]`
   with `null` for an open end, where contract 5.7 writes `[worst, best]`. Details: `check/AGENTS.md`,
   `spec/AGENTS.md` item 27 and `config/AGENTS.md` difference 17.
+
+- **File answers are read from the agent's folder under `serve` (2026-11-24).** Contract 8.5 has the runner copy
+  files out of the agent's container and gives a plain-MCP agent a `files` argument. Under `serve`, `check` and
+  scripted strategies the box server reads `submission/` beside `lab/` itself, with the runner's rules, and no
+  `files` argument is offered (it would pass the file through the model). File names are one plain name each,
+  and a `table`'s rows default to at most 100,000. Details: `server/AGENTS.md` difference 2,
+  `config/AGENTS.md` (field rows), `check/AGENTS.md` ("File answers in `check`"). A `file` field reaches creator
+  code as `{"name", "path", "sha256", "bytes"}` with `path` a read-only copy inside the worker
+  (`runtime/wire.py`, `Upload`), in `validate_submission` and `evaluate` alike: contract 6.6 gives `evaluate`
+  "a read-only frozen copy with its digest" and 8.4 gives `validate_submission` "the path of its frozen copy",
+  and the starter reads both as that one mapping.
+- **Program answers and the executor (2026-11-24).** Built after contract 8.7 with the starter's own choices:
+  the executor's reply comes back on the container's standard output (a tmpfs cannot be read through the
+  archive interface), a supervising parent inside the executor decides the status, `executor.output_mib` is
+  added, the image is BroadBox's recipe with the PR #30 agent image's packages, an unisolated `local` executor
+  exists for `check` and creators' own runs only, secret sets must say `strict: report_only` until the overlap
+  audit is built, and a program field needs `final_evaluation.seeds: 1`. Reviewed before it was built by a
+  separate design review and a survey of Codabench, Judge0/isolate, DMOJ, SWE-bench, inspect_ai and
+  human-eval. Details: `executor/AGENTS.md`, `server/AGENTS.md` ("Program answers" and difference 7),
+  `config/AGENTS.md` (difference 18 and the availability rows).
 
 Record each further one here with its reason.

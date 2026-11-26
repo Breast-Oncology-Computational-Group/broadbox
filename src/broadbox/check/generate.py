@@ -120,11 +120,23 @@ def generate(schema, rng, depth: int = 0):
     return None
 
 
-def generate_valid(schema, rng, count: int, *, accept=None) -> list:
-    """Up to `count` different values that pass `schema` (and `accept`, when given), in the order drawn."""
+# After this many values with none accepted, a format whose rules refuse what `check` draws is given up on
+# (2026-11-25: physim refused all 1,560 values drawn per variant, which took most of `check`'s own time).
+GIVE_UP_AFTER = 200
+
+
+def generate_valid(schema, rng, count: int, *, accept=None, stats: dict | None = None) -> list:
+    """Up to `count` different values that pass `schema` (and `accept`, when given), in the order drawn. Stops
+    early when `GIVE_UP_AFTER` values were drawn and none was accepted. `stats`, when given, counts the values
+    `drawn`, those that failed the schema (`schema_failed`) and those `accept` refused (`refused`)."""
     out, seen = [], set()
+    stats = stats if stats is not None else {}
+    for key in ("drawn", "schema_failed", "refused"):
+        stats.setdefault(key, 0)
     for _ in range(count * MAX_TRIES):
         if len(out) >= count:
+            break
+        if not out and stats["drawn"] >= GIVE_UP_AFTER:
             break
         try:
             value = generate(schema, rng)
@@ -134,9 +146,12 @@ def generate_valid(schema, rng, count: int, *, accept=None) -> list:
         if form in seen:
             continue
         seen.add(form)
+        stats["drawn"] += 1
         if schema_problems(exact(value), schema, root="request"):
+            stats["schema_failed"] += 1
             continue
         if accept is not None and not accept(value):
+            stats["refused"] += 1
             continue
         out.append(value)
     return out

@@ -421,3 +421,28 @@ def test_a_plain_call_never_reads_the_helper_file(serve, home):
     done = subprocess.run([str(BROADBOX), "call", "status"], env=env, capture_output=True, text=True, timeout=60)
     assert done.returncode == 2 and "--url" in done.stderr and "--for-helper" not in done.stderr
     assert served.stop() == 0
+
+
+def test_a_served_agent_hands_in_a_file_from_its_folder(serve, tmp_path):
+    # File answers (8.5): under `serve` the box server reads `submission/` in the agent's folder itself.
+    sandbox = tmp_path / "file-answer"
+    shutil.copytree(RECORDED, sandbox, ignore=shutil.ignore_patterns(".broadbox", "runs", "__pycache__"))
+    data = json.loads((sandbox / "sandbox.json").read_text())
+    data["final_submission"]["fields"]["predictions"].update({"as": "file", "file": "predictions.csv"})
+    (sandbox / "sandbox.json").write_text(json.dumps(data, indent=2))
+    served = serve(sandbox=sandbox)
+    agent_dir = served.agent_dir
+    assert sorted(p.name for p in agent_dir.iterdir()) == ["lab", "submission"]
+    assert "and submission/, where the agent writes the files of its answer." in "\n".join(served.lines)
+    predictions = answer()["answer"]["predictions"]
+    rows = "".join(f"{c},{d},{v}\n" for c, curve in predictions.items() for d, v in curve.items())
+    (agent_dir / "submission" / "predictions.csv").write_text("held_out_compounds,dose,predictions\n" + rows)
+    served.call("write_notebook", THEORY)
+    code, result, _ = served.call("submit", {"answer": {"claims": "Viability falls with dose."}})
+    assert code == 0 and result["locked"] is True, result
+    assert result["receipt"]["fields"]["predictions"].startswith("submission/predictions.csv, ")
+    assert served.finish() == 0
+    record = json.loads((served.run_dir / "run.json").read_text())
+    files = record["outcome"]["submission"]["final"]["files"]
+    assert [f["name"] for f in files] == ["predictions.csv"]
+    assert (served.run_dir / "files" / files[0]["sha256"]).is_file()

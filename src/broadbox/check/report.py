@@ -141,18 +141,17 @@ def build_report(run: Run, sheets: dict, *, commit, dirty, unused_notes, seconds
     counts = {s: 0 for s in COUNTED}
     for status in overall.values():
         counts[status] += 1
-    unanswered = sorted({f.test for f in rec.findings if f.status == FLAG and not answered(f)
-                         and overall[f.test] == FLAG})
+    # Every flag count without "advisory" in its name counts only the flags that need a note; the scientific
+    # advisories (policy `advisory_flags`) are counted apart, so the counts line, the status and the JSON agree.
+    # The unit is a test: a test with a finding of each kind counts once on each side.
+    needs = [f for f in rec.findings if f.status == FLAG and not f.advisory and overall[f.test] == FLAG]
+    advisory = [f for f in rec.findings if f.status == FLAG and f.advisory and overall[f.test] == FLAG]
+    unanswered = sorted({f.test for f in needs if not answered(f)})
     counts["flags_without_note"] = len(unanswered)
-    counts.update(_routed_counts(rec, overall))
-    advisory = [f for f in rec.findings if f.status == FLAG and f.advisory]
-    blocking = [f for f in rec.findings if f.status == FLAG and not f.advisory and overall[f.test] == FLAG]
+    routed = _routed_counts(rec, overall)
+    counts.update(routed)
     counts["advisory_flags"] = len({f.test for f in advisory})
     counts["advisory_flags_without_note"] = len({f.test for f in advisory if not answered(f)})
-    counts["blocking_flags"] = len({f.test for f in blocking})
-    counts["blocking_flags_without_note"] = len({f.test for f in blocking if not answered(f)})
-    blocking_routed = _routed_counts(rec, overall, blocking_only=True)
-    counts.update({f"blocking_{key}": value for key, value in blocking_routed.items()})
     # A test whose status is a hard failure has an exception request when every one of its hard failures, and
     # every flag it also raised, has a note that still holds.
     unrequested = sorted({f.test for f in rec.findings if f.status in (HARD_FAILURE, FLAG) and not f.advisory and not answered(f)
@@ -165,14 +164,14 @@ def build_report(run: Run, sheets: dict, *, commit, dirty, unused_notes, seconds
     full = run.mode == "full" and run.backend == "docker"
     readiness = {"full_mode": full, "hard_failures": counts[HARD_FAILURE],
                  "hard_failures_with_request": counts["hard_failures_with_request"],
-                 "hard_failures_without_request": len(unrequested), "flags": counts[FLAG],
-                 "flags_without_note": len(unanswered), **_routed_counts(rec, overall),
+                 "hard_failures_without_request": len(unrequested), "flags": len({f.test for f in needs}),
+                 "flags_without_note": len(unanswered), **routed,
                  "defaults_without_decision": not_sure, "errors": counts[ERROR],
-                 **{key: value for key, value in counts.items()
-                    if key.startswith(("advisory_", "blocking_"))}}
+                 "advisory_flags": counts["advisory_flags"],
+                 "advisory_flags_without_note": counts["advisory_flags_without_note"]}
     readiness["status"] = ready_status(hard_failures=counts[HARD_FAILURE],
-                                       hard_failures_without_request=len(unrequested), flags=counts["blocking_flags"],
-                                       flags_without_note=counts["blocking_flags_without_note"], defaults_without_decision=not_sure,
+                                       hard_failures_without_request=len(unrequested), flags=readiness["flags"],
+                                       flags_without_note=len(unanswered), defaults_without_decision=not_sure,
                                        full_mode=full)
     broken = [t for t, status in overall.items() if status == ERROR]
     if broken:
@@ -183,12 +182,12 @@ def build_report(run: Run, sheets: dict, *, commit, dirty, unused_notes, seconds
                                f"BroadBox itself ({', '.join(broken)}). That is BroadBox's to fix, and nothing in "
                                "the sandbox causes it. Send `.broadbox/check-report.json` to BroadBox.")
     readiness["plain"] = plain_status(hard_failures=counts[HARD_FAILURE],
-                                      hard_failures_without_request=len(unrequested), flags=counts["blocking_flags"],
-                                      flags_without_note=counts["blocking_flags_without_note"], full_mode=full, errors=len(broken),
-                                      flags_for_assistant=blocking_routed["flags_for_assistant"],
-                                      flags_for_scientist=blocking_routed["flags_for_scientist"],
-                                      flags_without_note_for_assistant=blocking_routed["flags_without_note_for_assistant"],
-                                      flags_without_note_for_scientist=blocking_routed["flags_without_note_for_scientist"])
+                                      hard_failures_without_request=len(unrequested), flags=readiness["flags"],
+                                      flags_without_note=len(unanswered), full_mode=full, errors=len(broken),
+                                      flags_for_assistant=routed["flags_for_assistant"],
+                                      flags_for_scientist=routed["flags_for_scientist"],
+                                      flags_without_note_for_assistant=routed["flags_without_note_for_assistant"],
+                                      flags_without_note_for_scientist=routed["flags_without_note_for_scientist"])
     if advisory:
         readiness["plain"] = readiness["plain"].replace("raised no question for you",
                                                        "raised no question that requires an answer before submission")
@@ -234,21 +233,24 @@ def build_report(run: Run, sheets: dict, *, commit, dirty, unused_notes, seconds
         "unused_notes": list(unused_notes),
         "readiness": readiness,
         "seconds": round(seconds, 2),
+        "timings": [{"variant": v, "tests": t, "stage": s, "seconds": x} for v, t, s, x in run.timings],
+        "depth": run.depth,
+        "call_seconds": _call_seconds(run),
     }
     if report["tests"] is None:
         del report["tests"]
     return clean_report(report)
 
 
-def _routed_counts(rec, overall: dict, *, blocking_only: bool = False) -> dict:
+def _routed_counts(rec, overall: dict) -> dict:
     """The flags by who answers them (2026-11-21). The unit is a test, once for each person who answers part of
     it: C12 with a flag of each kind counts once among the questions for the scientist and once among the
     assistant's technical flags. A test counts as answered for a person when every flag finding routed to them has
     an answering note. `flags_answered_by_assistant` counts the assistant's answered tests whose answer is a note
-    by the assistant, which the scientist never saw."""
+    by the assistant, which the scientist never saw. Scientific advisories are left out: they need no note."""
     groups: dict = {SCIENTIST: {}, ASSISTANT: {}}
     for f in rec.findings:
-        if f.status == FLAG and overall.get(f.test) == FLAG and (not blocking_only or not f.advisory):
+        if f.status == FLAG and overall.get(f.test) == FLAG and not f.advisory:
             groups[ASSISTANT if f.answered_by == ASSISTANT else SCIENTIST].setdefault(f.test, []).append(f)
     out = {}
     for who, tests in groups.items():
@@ -294,6 +296,43 @@ def _facts(vr) -> dict:
         "best_reference_strategy": f.get("best_reference_strategy"),
         "builtin_not_played": dict(f.get("builtin_not_played") or {}),
     }
+
+
+SLOW_RUN_SECONDS = 60
+
+
+def _slowest(run: Run, report: dict) -> str | None:
+    """One line on where a slow run spent its time (2026-11-25), so that the assistant can rerun only what it is
+    fixing (`--only`); None for a run under a minute."""
+    if report["seconds"] < SLOW_RUN_SECONDS or not run.timings:
+        return None
+    rows = sorted(((x, v, t, s) for v, t, s, x in run.timings), key=lambda row: -row[0])[:5]
+    parts = []
+    for seconds, variant, tests, stage in rows:
+        name = ", ".join(tests) if tests else stage.replace("_", " ")
+        where = f" ({variant})" if variant and run.several_variants else ""
+        parts.append(f"{name}{where} {seconds:.0f} s")
+    calls = report.get("call_seconds") or {}
+    each = [f"one {what} about {_fmt_seconds(s)}" for what, s in (("experiment", calls.get("experiment")),
+                                                                    ("scoring", calls.get("scoring"))) if s]
+    light = ("" if run.depth == "light" else " While you fix findings, `--only` reruns some tests and `--depth light` "
+             "runs every test with fewer requests and random answers.")
+    return (f"This run took {report['seconds']:.0f} seconds" + (f" ({', '.join(each)})" if each else "")
+            + ". The slowest tests: " + "; ".join(parts)
+            + ". Every stage's time is in the JSON report, under `timings`." + light)
+
+
+def _fmt_seconds(s: float) -> str:
+    return f"{s:.0f} s" if s >= 10 else f"{s:.1f} s" if s >= 0.1 else f"{s * 1000:.0f} ms"
+
+
+def _call_seconds(run: Run) -> dict:
+    """The mean time of one experiment (A3's calls) and of one scoring (every scorer), for the assistant to judge
+    how long a run will take (2026-11-25)."""
+    total, n = run.call_seconds["experiment"]
+    scored = [cw.scorer for vr in run.variants for cw in vr.worlds if getattr(cw, "scorer", None) is not None]
+    s_total, s_n = sum(x.seconds for x in scored), sum(x.calls for x in scored)
+    return {"experiment": round(total / n, 4) if n else None, "scoring": round(s_total / s_n, 4) if s_n else None}
 
 
 def _not_tested(run: Run, vr) -> list[str]:
@@ -996,6 +1035,9 @@ def render_text(run: Run, report: dict, sheets: dict) -> str:
     if counts[SKIPPED]:
         out.append(_wrap(f"{counts[SKIPPED]} tests did not apply to this sandbox or to this mode; their ids and "
                          "reasons are in `.broadbox/check-report.json`.", 4, first="  "))
+    slow = _slowest(run, report)
+    if slow:
+        out.append(_wrap(slow, 4, first="  "))
 
     # Tests this version does not run.
     missing = report["not_run_in_this_version"]

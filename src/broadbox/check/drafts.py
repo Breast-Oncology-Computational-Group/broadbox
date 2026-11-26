@@ -106,7 +106,19 @@ RECORD = "drafts.json"   # in `.broadbox/`: the digest of each instruction file 
 
 
 def _digest(text: str) -> str:
-    return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
+    return _digest_bytes(text.encode("utf-8"))
+
+
+def _digest_bytes(data: bytes) -> str:
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def _write_record(run: Run, record: dict) -> None:
+    try:
+        (run.folder / ".broadbox").mkdir(exist_ok=True)
+        (run.folder / ".broadbox" / RECORD).write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
+    except OSError:
+        pass
 
 
 def _record(run: Run) -> dict:
@@ -216,6 +228,7 @@ def draft_instructions(run: Run, write: bool = True) -> None:
 # --- the example final submission ---------------------------------------------------------------------------
 
 SUBMISSION = "submission.json"
+SUBMISSION_FILES = "submission"       # the example's files, as the agent writes them under submission/ (8.5)
 REPLACE = ("Its values are placeholders. If the scientist has a realistic example answer, replace them with it; "
            "a file you change is never rewritten.")
 
@@ -225,7 +238,24 @@ def _as_text(answer: dict) -> str:
 
 
 def _fresh_submission(run: Run, vr) -> tuple[str | None, str | None]:
-    """(the draft as text, None), or (None, why none can be written): placeholder values in the answer format,
+    """(the inline part of the draft as text, None), or (None, why none can be written). A variant whose fields
+    are all handed in as files has no inline part: (None, None)."""
+    fields = vr.variant.final_submission.fields if vr.variant is not None else {}
+    if vr.variant is not None and vr.variant.final_submission.program_fields \
+            and all(f.delivered_as_file for f in fields.values()):
+        return None, None       # nothing typed, and a program is never drafted (B1 names a missing one)
+    answer, reason = _fresh_answer(run, vr)
+    if answer is None:
+        return None, reason
+    files = vr.variant.final_submission.file_fields
+    inline = {k: v for k, v in answer.items() if k not in files}
+    if files and not inline:
+        return None, None
+    return _as_text(inline), None
+
+
+def _fresh_answer(run: Run, vr) -> tuple[dict | None, str | None]:
+    """(the draft answer, None), or (None, why none can be written): placeholder values in the answer format,
     accepted by the box server's submission checks on every check world."""
     from .functional import _problem_text, probe, tool
     from .semantic import make_sampler
@@ -247,18 +277,72 @@ def _fresh_submission(run: Run, vr) -> tuple[str | None, str | None]:
         if not out.get("ok"):
             return None, (f"placeholder values do not pass the submission checks ({cw.label}): "
                           f"{_problem_text(out)}")
-    return _as_text(answer), None
+    return answer, None
 
 
 def is_submission_draft(run: Run, vr) -> bool:
-    """The variant's example final submission is `check`'s own draft, unchanged."""
-    path = example_path(run.folder, vr.name, SUBMISSION)
-    try:
-        text = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
+    """The variant's example final submission is `check`'s own draft, unchanged: its inline part and each of
+    its files."""
+    record = _record(run)
+    files = vr.variant.final_submission.file_fields if vr.variant is not None else {}
+    parts = [example_path(run.folder, vr.name, SUBMISSION)]
+    parts += [example_path(run.folder, vr.name, f"{SUBMISSION_FILES}/{f.file_name}") for f in files.values()]
+    present = [p for p in parts if p.is_file()]
+    if not present:
         return False
-    rel = path.relative_to(run.folder).as_posix()
-    return _record(run).get(rel) == _digest(text)
+    for path in present:
+        try:
+            data = path.read_bytes()
+        except OSError:
+            return False
+        rel = path.relative_to(run.folder).as_posix()
+        if record.get(rel) != _digest_bytes(data):
+            return False
+    return True
+
+
+def draft_submission_files(run: Run) -> None:
+    """Draft the files of an example final submission whose fields are handed in as files (8.5), where they are
+    absent: `examples/submission/<file>`, written as an agent would write them. A file that exists is never
+    touched; a variant with its own `examples/<variant>/submission/` keeps it."""
+    from broadbox.server import formats
+
+    if run.sandbox is None:
+        return
+    record = _record(run)
+    changed = False
+    for vr in run.variants:
+        files = vr.variant.final_submission.file_fields if vr.variant is not None else {}
+        if not files or vr.rt is None or vr.blocked or not vr.worlds:
+            continue
+        targets = {name: example_path(run.folder, vr.name, f"{SUBMISSION_FILES}/{f.file_name}")
+                   for name, f in files.items()}
+        if all(p.exists() for p in targets.values()):
+            continue
+        answer, reason = _fresh_answer(run, vr)
+        if answer is None:
+            if reason:
+                run.notices.append(f"There is no example file for {', '.join(f'`{f.file_name}`' for f in files.values())}"
+                                   f", and `check` could not draft it: {reason}. Write it yourself under "
+                                   f"`{EXAMPLES}/{SUBMISSION_FILES}/`.")
+            continue
+        for name, path in targets.items():
+            if path.exists() or answer.get(name) is None:
+                continue
+            try:
+                data = formats.write(files[name], answer[name], vr.worlds[0].world.public)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with path.open("xb") as f:
+                    f.write(data)
+            except (OSError, formats.Unwritable):
+                continue
+            rel = path.relative_to(run.folder).as_posix()
+            record[rel] = _digest_bytes(data)
+            changed = True
+            run.drafts.append(f"Drafted `{rel}`, the example final submission's file for `{name}`, from the "
+                              f"answer format. {REPLACE}")
+    if changed:
+        _write_record(run, record)
 
 
 def draft_submissions(run: Run) -> None:

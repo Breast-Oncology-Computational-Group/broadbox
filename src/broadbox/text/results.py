@@ -216,6 +216,8 @@ TOLERATED = {
                             "were read as the request.",
     "number_as_text": "A number was sent as text where only a number is allowed; it was read as that number.",
     "answer_as_text": "`answer` was sent as text holding the JSON object; it was read as that object.",
+    "header_case": "A CSV header named its columns in another case; they were read as the declared columns.",
+    "windows_line_endings": "A file had Windows line endings; they were read as plain line breaks.",
 }
 
 
@@ -375,6 +377,134 @@ def field_summary(field, value) -> str:
     return "one JSON value"
 
 
+def file_summary(field, value, size: int | None) -> str:
+    """The receipt line of a field handed in as a file: its name and size, then what it held."""
+    if field.type == "program":
+        files = value.get("files") if isinstance(value, dict) else None
+        count = f"{files:,} file{'' if files == 1 else 's'}" if files is not None else None
+        return ", ".join(x for x in (f"submission/{field.folder_name}/", count,
+                                     _size_text(size) if size is not None else None) if x)
+    shown = f"submission/{field.file_name}, {_size_text(size)}" if size is not None else f"submission/{field.file_name}"
+    if field.type == "file" or value is None:
+        return shown
+    if field.type == "table":
+        return f"{shown}, {len(value):,} row{'' if len(value) == 1 else 's'}"
+    return f"{shown}, {field_summary(field, value)}"
+
+
+def _size_text(size: int) -> str:
+    if size < 1024:
+        return f"{size:,} byte{'' if size == 1 else 's'}"
+    if size < 1024 * 1024:
+        return f"{size / 1024:.1f} KiB"
+    return f"{size / (1024 * 1024):.1f} MiB"
+
+
+# --- file answers (8.5): one rule per way a file can be wrong ------------------------------------------------
+
+def file_problem(field, rule: str, got: str = "") -> dict:
+    """A problem with the file of a field handed in as a file. `got` is BroadBox's description, never file
+    content beyond a short quote."""
+    return problem(field.name, rule, got, field.description or "")
+
+
+def file_missing_rule(field) -> str:
+    if field.type == "program":
+        entry = (field.declaration.get("entry") or "").split(":")[0]
+        return (f"required, and missing: write your program in the folder submission/{field.folder_name}/"
+                + (f", with {entry} at its top" if entry else ""))
+    return f"required, and missing: write the file submission/{field.file_name}"
+
+
+def file_inline_rule(field) -> str:
+    if field.type == "program":
+        return f"handed in as the folder submission/{field.folder_name}/, not inside `answer`"
+    return f"handed in as the file submission/{field.file_name}, not inside `answer`"
+
+
+def program_rule(rule: str) -> str:
+    """The rule a program folder broke (8.7), such as "a program folder holds regular files and folders"."""
+    return f"a program folder of {rule}" if not rule.startswith("a ") else rule
+
+
+FILE_LINK_RULE = "a regular file, not a symbolic link"
+FILE_HARD_LINK_RULE = "a file with one name, not a hard link"
+FILE_REGULAR_RULE = "a regular file"
+FOLDER_LINK_RULE = "submission/ must be a folder in your working folder, not a link"
+FILE_GZIP_RULE = "gzip-compressed data, since the file name ends in .gz"
+FILE_UTF8_RULE = "text in UTF-8"
+
+
+def file_size_rule(cap_mib) -> str:
+    return f"a file of at most {format_number(cap_mib)} MiB"
+
+
+def file_expanded_rule(cap_mib) -> str:
+    return f"at most {format_number(cap_mib)} MiB after decompression"
+
+
+def files_total_rule(cap_mib) -> str:
+    return f"all files of the answer together at most {format_number(cap_mib)} MiB"
+
+
+def size_got(size: int) -> str:
+    return f"{size:,} bytes"
+
+
+def csv_header_rule(columns) -> str:
+    return "a CSV file whose first line is the header " + ",".join(columns)
+
+
+def csv_row_rule(width: int) -> str:
+    return f"every row has {width} cells, one per column of the header"
+
+
+def csv_row_got(line: int, width: int) -> str:
+    return f"line {line:,} has {width} cell{'' if width == 1 else 's'}"
+
+
+def repeated_row_rule(columns) -> str:
+    return "one row for each combination of " + join_and(columns)
+
+
+def repeated_row_got(line: int, keys) -> str:
+    return f"line {line:,} repeats " + ", ".join(str(k) for k in keys)
+
+
+def json_file_rule(what: str) -> str:
+    return f"a JSON file holding {what}"
+
+
+JSONL_RULE = "one JSON value on each line"
+
+
+def jsonl_got(line: int) -> str:
+    return f"line {line:,} is not JSON"
+
+
+def npy_rule(shape=None) -> str:
+    if shape:
+        return "a NumPy .npy array of numbers with the shape (" + ", ".join(f"{n:,}" for n in shape) + ")"
+    return "a NumPy .npy array of numbers, saved without pickled objects"
+
+
+def table_rule(field) -> str:
+    return field_rule(field)
+
+
+def table_rows_rule(max_rows: int) -> str:
+    return f"at most {max_rows:,} rows"
+
+
+def table_columns_rule(columns) -> str:
+    return "every row has exactly the columns " + join_and(columns)
+
+
+def table_cell_rule(column: str, spec: dict) -> str:
+    from .answer_format import column_form
+    return f"the column {column} holds {column_form(spec)}"
+
+
 def placeholder_note(tag: str, fields=()) -> str | None:
     """The note `check_submission` adds when the candidate would be tagged a placeholder (8.10)."""
     if tag == "full":
@@ -389,6 +519,18 @@ def placeholder_note(tag: str, fields=()) -> str | None:
 
 def submission_refusal_message(count: int) -> str:
     return refusal_message(count, "answer")
+
+
+def run_check_failed_message(count: int) -> str:
+    """`run_check_failed` (8.7): the program did not answer every example request within the limits."""
+    return (f"Refused. Your program failed the run check on {count} example request{'s' if count != 1 else ''}, so "
+            "nothing was locked. Each problem gives the status and the end of your program's error output. Fix "
+            "the program in submission/ and send the call again; checks are free.")
+
+
+def executor_fault_message(fault_id: str) -> str:
+    return (f"{FAULT} BroadBox could not run your program; the fault is BroadBox's, not your program's. Nothing "
+            f"was locked. You may send the call again. Fault id: {fault_id}.")
 
 
 # --- the scripted-strategy box (change 3 of 2026-11-18) -------------------------------------------------------

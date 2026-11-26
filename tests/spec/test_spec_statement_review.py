@@ -113,7 +113,7 @@ def test_review_sheet_without_measured_facts_says_not_measured_yet():
     assert "Web access: off." not in text
     assert "Options you changed from BroadBox's standard settings (your answers above are not counted here): none." in text
     assert ("Options BroadBox has that your sandbox does not use: versions, judged parts, an experiment limit, new "
-            "measurements on a repeat, give-away words, repeated scoring.") in text
+            "measurements on a repeat, give-away words, repeated scoring, a program as the answer.") in text
     assert 'You did not answer "not sure" anywhere.' in text
     assert ("Still at BroadBox's standard setting (its line in your specification says \"(default)\", or there is "
             "no line for it): web access off; a repeated request returns the earlier result free;") in text
@@ -249,7 +249,7 @@ def test_review_sheet_is_short_lines_under_the_six_headings():
 # Options the configuration reader refuses as "not available in this version" (REFERENCE.md, the list after the
 # settings table): the review sheet must never offer them to a scientist.
 NOT_BUILT_OPTIONS = ("stages", "prices", "notes on experiments", "a minimum",
-                     "estimates for combinations never measured", "undetermined answers", "a program as the answer")
+                     "estimates for combinations never measured", "undetermined answers")
 NOT_USED = "Options BroadBox has that your sandbox does not use: "
 
 
@@ -266,7 +266,9 @@ def test_options_not_used_lists_only_what_this_version_builds():
             assert not set(listed) & set(NOT_BUILT_OPTIONS), (name, variant.name, listed)
 
 
-def test_options_not_used_line_is_left_out_when_every_built_option_is_used():
+def test_options_not_used_line_lists_only_the_options_left_unused():
+    # Repeated scoring and a program answer cannot go together (a program runs once per case), so a sandbox
+    # using every other built option is offered only the program.
     raw = raw_config(GENE_NETWORK)       # two variants, and a repeat is a new measurement
     raw["experiment"]["limit"] = 5
     raw["giveaway_words"] = ["feedback loop"]
@@ -275,10 +277,9 @@ def test_options_not_used_line_is_left_out_when_every_built_option_is_used():
                            "rubric": "rubrics/panel.json", "meaning": "Whether the account is sound."})
     sandbox = sandbox_of(GENE_NETWORK, raw)
     sheet = review_sheet(None, sandbox, sandbox.variants[0])
-    assert not any(ln.startswith(NOT_USED) for ln in sheet.lines)
-    assert NOT_USED not in sheet.paragraph
+    assert [ln for ln in sheet.lines if ln.startswith(NOT_USED)] == [NOT_USED + "a program as the answer."]
     assert sheet.closing[0].startswith("Options you changed from BroadBox's standard settings")
-    assert sheet.closing[1] == 'You did not answer "not sure" anywhere.'
+    assert 'You did not answer "not sure" anywhere.' in sheet.closing
 
 
 def test_line_1_says_which_answer_is_collected_as_the_box_server_does():

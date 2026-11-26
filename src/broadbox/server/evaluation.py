@@ -96,13 +96,18 @@ def _from_report(server, request, call, names) -> dict | Fault:
     return values
 
 
-def _compute(server, canonical: dict, *, result_set, held_back: set) -> tuple[dict, dict]:
+def _compute(server, canonical: dict, *, result_set, held_back: set, decided: dict | None = None,
+             programs: dict | None = None, files_dir=None) -> tuple[dict, dict]:
     """Steps 3 to 7 of 10.5 for the computed results: one call of creator code per evaluation seed, the check of
-    what came back, and the mean over seeds. Returns (results by name, host-only detail)."""
+    what came back, and the mean over seeds. Returns (results by name, host-only detail). `decided` holds results
+    BroadBox set itself (a program that failed requests, 8.7), which creator code is not asked for; `programs`
+    holds each program field's frozen predictions, read from `files_dir`."""
     variant = server.variant
+    decided = decided or {}
     computed = [r for r in variant.results if r.method == "computed"]
-    names = [r.name for r in computed if r.name not in held_back]
+    names = [r.name for r in computed if r.name not in held_back and r.name not in decided]
     results = {name: {"status": "pending", "reason": "the lab's results are not loaded yet"} for name in held_back}
+    results.update(decided)
     detail: dict = {"per_case": [], "problems": []}
     if not names:
         return results, detail
@@ -110,11 +115,13 @@ def _compute(server, canonical: dict, *, result_set, held_back: set) -> tuple[di
     # The secret is the host's, or one drawn for this run and kept under `host/`: never a value an agent knows.
     seeds = evaluation_seeds(server._host_secret, server.world.record["world_set"],
                              settings["scoring_version"], int(variant.final_evaluation.seeds))
-    scored = {n: v for n, v in canonical.items() if variant.final_submission.fields[n].scored}
+    scored = server._for_creator({n: v for n, v in canonical.items() if variant.final_submission.fields[n].scored})
+    scored.update({n: v for n, v in (programs or {}).items() if n in scored})
     per_seed = {name: [] for name in names}
     failed = None
     for seed in seeds:
-        call = Call(mode="final", log=list(server._charged), evaluation_seed=seed, result_set=result_set)
+        call = Call(mode="final", log=list(server._charged), evaluation_seed=seed, result_set=result_set,
+                    **({"files_dir": str(files_dir)} if files_dir is not None else {}))
         if variant.report_is_evaluation:
             request = next(v for n, v in scored.items() if variant.final_submission.fields[n].type == "request")
             values = _from_report(server, request, call, names)
@@ -136,6 +143,48 @@ def _compute(server, canonical: dict, *, result_set, held_back: set) -> tuple[di
     for name in names:
         results[name] = records.evaluation_error(_fault_reason(failed)) if failed else records.combine(per_seed[name])
     return results, detail
+
+
+def _programs(server, canonical: dict, entry: dict, *, retry: bool):
+    """8.7, phase 1 for each program field that a computed result reads: run the frozen program on every case of
+    the set it predicts and freeze the predictions, before any truth is read. Returns (results BroadBox decides
+    itself, {field: what `evaluate` receives}, the folder of frozen arrays, {field: freeze record}).
+
+    `failed_request: invalid` (the only one built): a request without a prediction makes every result reading
+    the field `invalid`, with how many requests were answered, and creator code is not asked for it. A request
+    still `executor_error` after its retries makes those results `evaluation_error`: the platform's fault, never
+    scored, run again with `retry=True`."""
+    from . import programs
+
+    decided: dict = {}
+    values: dict = {}
+    frozen: dict = {}
+    computed = [r for r in server.variant.results if r.method == "computed"]
+    locked = (entry.get("run_checks") or {})
+    for name, f in server._program_fields.items():
+        readers = [r for r in computed if name in r.reads]
+        if name not in canonical or not readers:
+            continue
+        record = programs.phase_one(server, f, canonical[name], (locked.get(name) or {}).get("executor"),
+                                    retry=retry)
+        frozen[name] = record
+        statuses = record["statuses"]
+        answered = statuses.get("ok", 0)
+        if statuses.get("executor_error"):
+            reason = (f"the executor could not run the program on {statuses['executor_error']} of "
+                      f"{record['requests']} requests")
+            server._operator({"tool": "evaluation", "function": "executor", "reason": "executor_error",
+                              "detail": reason})
+            for r in readers:
+                decided[r.name] = records.evaluation_error(reason)
+        elif answered < record["requests"]:
+            for r in readers:
+                decided.setdefault(r.name, {"status": "invalid",
+                                            "reason": f"{answered} of {record['requests']} requests answered"})
+        else:
+            values[name] = programs.submission_value(server, record)
+    files_dir = programs.predictions_folder(server) if frozen else None
+    return decided, values, files_dir, frozen
 
 
 def evaluate(server, *, result_set=None, sample: bool = False, retry: bool = False) -> dict:
@@ -180,6 +229,7 @@ def evaluate(server, *, result_set=None, sample: bool = False, retry: bool = Fal
 
     declared = {r.name: r for r in variant.results}
     detail: dict = {}
+    program_records: dict = {}
     canonical = server.locked_submission()
     if entry["source"] == "none":
         # No submission: every result is `missing`, and creator code is not called (10.5 step 1, 10.6).
@@ -192,7 +242,9 @@ def evaluate(server, *, result_set=None, sample: bool = False, retry: bool = Fal
         wet = variant.oracle.kind == "wet"
         held_back = {r.name for r in variant.results
                      if r.method == "computed" and wet and r.truth == "measured" and result_set is None}
-        results, detail = _compute(server, canonical, result_set=result_set, held_back=held_back)
+        decided, program_values, files_dir, program_records = _programs(server, canonical, entry, retry=retry)
+        results, detail = _compute(server, canonical, result_set=result_set, held_back=held_back, decided=decided,
+                                   programs=program_values, files_dir=files_dir)
         rubrics = server._rubrics()
         for r in variant.results:
             if r.method == "judged":
@@ -226,6 +278,10 @@ def evaluate(server, *, result_set=None, sample: bool = False, retry: bool = Fal
         result_set=None if set_digest is None else {"kind": "sample" if sample else "lab", "digest": set_digest},
         supersedes=supersedes)
     record["seed_secret"] = settings.get("evaluation_secret", "host")
+    if program_records:
+        from . import programs
+
+        record["programs"] = {name: programs.evaluation_summary(server, r) for name, r in program_records.items()}
     host_detail = {k: v for k, v in detail.items() if v and any(x is not None for x in v)}
     with store.tx() as db:
         db.execute("INSERT INTO evaluations (id, key, official, at, record, detail) VALUES (?,?,?,?,?,?)",

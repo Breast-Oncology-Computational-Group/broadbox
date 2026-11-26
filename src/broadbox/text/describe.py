@@ -6,7 +6,6 @@ import json
 
 from ..config import canonical_json, substitute_public
 from ..spec.words import format_number, join_and
-from . import answer_format as _answer_format
 from .answer_format import answer_format_text, evaluation_text
 from .creator import fill_creator_text, fill_schema
 from .instructions import ANSWER_FORMAT, EVALUATION, Instructions, read_instructions
@@ -126,7 +125,8 @@ def limits_section(variant) -> str:
     lines.append("Files: lab/ is written by BroadBox and read-only for you. It holds lab/description.json (what "
                  "describe returns), lab/public/ (the public lists), lab/experiments/NNNN/ (the request and report "
                  "of experiment NNNN), lab/experiments.jsonl (every charged experiment) and lab/notebook.md (your "
-                 "notebook)." + (" Answers declared as files go in submission/." if _answer_format.FILE_ANSWERS_BUILT else ""))
+                 "notebook)." + (" Answers declared as files go in submission/, beside lab/: you write them there."
+                                if variant.final_submission.file_fields else ""))
     return "\n".join(lines)
 
 
@@ -134,7 +134,7 @@ def describe_sections(variant, *, instructions: Instructions | str | None = None
                       public_lists: dict | None = None, request_schema: dict | None = None,
                       report_schema: dict | None = None, example_request=None, example_report=None,
                       limits: RunLimits | None = None, rubrics: dict | None = None,
-                      section: str | None = None) -> dict:
+                      section: str | None = None, example_requests=None) -> dict:
     """The four sections of `describe` as text: `task`, `experiments`, `final_submission`, `limits`.
 
     With `section`, only that one. The runner's values in `limits` fill `{{run_minutes}}`; a value not
@@ -148,7 +148,7 @@ def describe_sections(variant, *, instructions: Instructions | str | None = None
     if instructions is not None and instructions.answer_format:
         answer, _ = fill_variables(instructions.answer_format, variant)
     else:
-        answer = answer_format_text(variant, public_lists)
+        answer = answer_format_text(variant, public_lists, example_requests)
     if instructions is not None and instructions.evaluation:
         evaluation, _ = fill_variables(instructions.evaluation, variant)
     else:

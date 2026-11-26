@@ -13,7 +13,7 @@ Implements contract section 5 (contract v3), as changed by "Changes after Arya R
 | `Problem` | `kind`, `severity` (`hard_failure`), `test` (H5, H4, B6), `path` (JSON path as written: `variants[0].experiment.limit`; `$` for the whole file), `message`, `suggestion`; `.to_dict()` |
 | `Sandbox` | `name`, `authors`, `folder`, `tasks`, `task(name="default")`, `variants` (all), `release_public_review`, `check_notes`, `raw`, `with_variant(v)` |
 | `Task` | `name`, `variants`, `variant(name)` |
-| `Variant` | `name`, `task`, `settings`, `budget`, `oracle` (`kind`, `replay`, `gap_rule`, `model`), `experiment` (`price`, `request_schema`, `report_schema`, `limit`, `minimum`, `max_seconds`), `final_submission.fields` / `.scored_fields`, `results`, `result(name)`, `held_out`, `repeats`, `framing`, `instructions`, `web_access`, `giveaway_words`, `told_hints`, `elsewhere`, `headline`, `final_evaluation`, `results_to_agent`, `one_shot`, `report_is_evaluation`, `effective` (a fresh copy each access), `config_digest`, `written` (entry path -> JSON path where the file wrote it), `public_lists` |
+| `Variant` | `executor` (an `Executor`: the policy with defaults, Decimals), `failed_request`, `name`, `task`, `settings`, `budget`, `oracle` (`kind`, `replay`, `gap_rule`, `model`), `experiment` (`price`, `request_schema`, `report_schema`, `limit`, `minimum`, `max_seconds`), `final_submission.fields` / `.scored_fields`, `results`, `result(name)`, `held_out`, `repeats`, `framing`, `instructions`, `web_access`, `giveaway_words`, `told_hints`, `elsewhere`, `headline`, `final_evaluation`, `results_to_agent`, `one_shot`, `report_is_evaluation`, `effective` (a fresh copy each access), `config_digest`, `written` (entry path -> JSON path where the file wrote it), `public_lists` |
 | `derive(variant, request_schema=, report_schema=, public_lists=)` | The replay kit's (or `check`'s) way to supply derived entries; see below |
 | `required_functions(sandbox) -> {"oracle": reason, ...}` | Functions the configuration calls for (`oracle`, `evaluate`, `instances`) |
 | `function_problems(sandbox, defined)` | Missing called-for functions; `cost` with `experiment.price`; functions with `oracle.kind: none` |
@@ -128,6 +128,11 @@ rubric (`RubricPath`) naming `local/...`, in any case, are invalid values (H5). 
     needs `range`. A result scored by a replay kit `measure` needs none: the kit knows its measure's range, and a
     declared one wins over it.
 
+18. **`executor.output_mib`** (2026-11-24): the most one prediction may send back, default 128, ceiling 512. 8.7
+    has the host read the output "with a size cap" and gives the cap no entry; 128 MiB holds physim's largest
+    prediction (about 114 MiB of float64). The ceilings 8.7 does not name (CPU seconds, the folder and file caps)
+    are this version's.
+
 ## Built or not available: decisions beyond the assignment's list
 
 Rule used: an entry marked Dec 1 is built only if a starter example of contract 15.2 / 18.3 needs it.
@@ -144,9 +149,10 @@ Rule used: an entry marked Dec 1 is built only if a starter example of contract 
 | `report.granularity` | not available | No example needs it |
 | `repeatability` | not available | 18.3 names seeds and tie width for small-model, not this entry |
 | `withholds`, `after`, `carries` | not available | 18.6 places `after`/`carries` in step 6; the gene-network variants use `told.hints` (5.9 example) |
-| `held_out` `mode: secret`, `strict`, `reveal_inputs`, `audit` | not available | Gene-network's held-out cases are refused, so listed; secret sets are step 6 |
+| `held_out` `mode: secret`, `strict: report_only` (2026-11-24) | built | A program answer predicts a secret set (8.7). The request path never consults one (the matcher and the public lists hold listed sets only) and its files are closed in experiment mode. A secret set must write `strict: report_only`: `zero_overlap`, the contract's default, needs the overlap audit, which is not built, so leaving `strict` out is reported as not available. `reveal_inputs` and `audit` stay not available |
+| Field type `program`; `executor` (2026-11-24) | built | 8.7. `entry` (`<file>.py:<function>`, the file at the top of the folder) and `predicts` (a declared set with `mode: secret`) are required; `folder` defaults to the field's name (one plain name, no dots); `arguments` (default `{}`) keys and `seed_argument` are Python names, never a request field's name, and the seed is not also an argument; `prediction_schema` is a report-kind schema. One program field per variant. `executor` takes the contract's entries plus `output_mib` (difference 18), each above 0 and at most its ceiling (`model.EXECUTOR_CEILINGS`: 4 CPUs, 8 GiB, 2,400 CPU seconds, 600 seconds, 256 MiB folder and file, 512 MiB output, 7,200 scoring seconds); `file_mib` not above `artifact_mib`; `isolation: per_batch` not available. With a program field the effective configuration holds every `executor` entry with its default (in the digest) and `final_evaluation.failed_request: invalid`; `uninformed` is not available. `final_evaluation.seeds` must be 1 |
 | `held_out.cases: "instances"` and `private:{variant}/...` | built | `instances`-related; per-variant files (5.9) |
-| Field `as: file` | built for `values` and `set` only | "`values` delivered as files"; a set is always a file |
+| Field `as: file`, `file`; types `table` and `file` (2026-11-24) | built | `set`, `table` and `file` are always files; `values`, `text` and `request` with `as: file`; `number`, `choice`, `json`, `ranking` and `selection` are inline only (8.1's table). A file name is one plain name (`[A-Za-z0-9][A-Za-z0-9._-]*`, at most 100 characters), with a suffix of `model.FILE_FORMATS` for its type, optionally `.gz`; two fields may not share one (compared without case). This narrows 8.5, which only forbids a path that leaves the folder. `table.columns` maps a column name to `{type: text \| number \| choice, ...}`; `max_rows` defaults to 100,000 (8.13 says "a generic `max_rows`" and names no default). `file.max_mib` is capped at 256; raising it above 20 is not flagged yet (8.5: "raise it with a reason, which is flagged") |
 | Field `abstain`, `incomplete: accept`, `placeholders` | not available | Step 6 and step 2 (placeholder tags); defaults filled |
 | Result `method: judged`, `rubric`, `role: reasoning`; the rubric file | built (2026-11-18) | A judged result has `truth: none` (default; any other value contradicts), a `rubric`, and no `measure` or `from_report`. `rubric` on a computed result, and `role: reasoning` on a computed result, contradict |
 | Rubric `truth_shown_to_judges: true` | not available | Knowledge questions stay an extension |

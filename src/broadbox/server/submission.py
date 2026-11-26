@@ -20,9 +20,12 @@ from broadbox.text import results as words
 from broadbox.text import schema_problems
 from broadbox.text.schema_words import got_text
 
+from broadbox.text.platform import TABLE_MAX_ROWS
+
 from .reading import bounded_decimal, number_in_text
 
-BUILT_TYPES = ("text", "values", "number", "choice", "json", "request", "selection", "ranking", "set")
+BUILT_TYPES = ("text", "values", "number", "choice", "json", "request", "selection", "ranking", "set", "table",
+               "file", "program")
 
 
 class ConfigurationError(Exception):
@@ -73,6 +76,16 @@ def declared_lists(variant) -> list[str]:
 
 
 @dataclass
+class FileAnswer:
+    """What step 1 of the pipeline (8.2) made of one field's file: the collected copy and the value its reader
+    produced, or the problems that stopped it. A `file` field has no value: creator code reads the copy."""
+
+    collected: object = None          # broadbox.server.collect.Collected
+    value: object = None
+    problems: list = field(default_factory=list)
+
+
+@dataclass
 class Checked:
     """What the built-in checks made of one answer."""
 
@@ -117,26 +130,55 @@ def _in_range(d: Decimal, decl) -> bool:
     return True
 
 
-def check_answer(answer, variant, public: dict, *, check_request=None) -> Checked:
+def check_answer(answer, variant, public: dict, *, check_request=None, files: dict | None = None) -> Checked:
     """Step 2 of the pipeline (8.2): every field against its type and settings, every problem collected.
 
-    `answer` is the `answer` object as read. `check_request(name, value) -> (problems, canonical)` checks a
-    `request` field like an experiment request (steps 5 and 6 of 7.5); the box server supplies it.
+    `answer` is the `answer` object as read: the fields handed in inline. `files` maps the name of each field
+    handed in as a file whose file was found to its `FileAnswer` (step 1); its value is checked exactly like an
+    inline one. `check_request(name, value) -> (problems, canonical)` checks a `request` field like an experiment
+    request (steps 5 and 6 of 7.5); the box server supplies it.
     """
     out = Checked()
+    files = files or {}
     fields = variant.final_submission.fields
     for name, value in answer.items():
         if name not in fields:
             out.problems.append(words.unknown_field_problem(name, value, list(fields)))
+        elif fields[name].delivered_as_file and value is not None:
+            out.problems.append(words.problem(name, words.file_inline_rule(fields[name]), value,
+                                              fields[name].description or ""))
     required_cells = present_cells = 0
     for name, f in fields.items():
-        if name not in answer or answer[name] is None:
+        if f.delivered_as_file:
+            got = files.get(name)
+            if got is None:
+                if f.required:
+                    out.problems.append(words.file_problem(f, words.file_missing_rule(f),
+                                                           "no such folder" if f.type == "program" else "no such file"))
+                    if f.type == "values" and f.scored:
+                        required_cells += _cells(f, public)
+                continue
+            if got.problems:
+                out.problems.extend(got.problems)
+                if f.type == "values" and f.scored:
+                    required_cells += _cells(f, public)
+                continue
+            if f.type == "file":
+                c = got.collected
+                out.canonical[name] = {"file": c.name, "sha256": c.sha256, "bytes": c.size}
+                continue
+            if f.type == "program":
+                out.canonical[name] = got.collected.canonical()
+                continue
+            value = got.value
+        elif name not in answer or answer[name] is None:
             if f.required:
                 out.problems.append(words.missing_field_problem(f, public))
                 if f.type == "values" and f.scored:
                     required_cells += _cells(f, public)
             continue
-        value = answer[name]
+        else:
+            value = answer[name]
         before = len(out.problems)
         if f.type not in BUILT_TYPES:
             raise ConfigurationError(f"a `{f.type}` field is not built in this version")
@@ -375,8 +417,69 @@ def _check_json(f, value, public, out):
     return value
 
 
+def _check_table(f, value, public, out):
+    """A `table`: a list of rows, each an object with exactly the declared columns, each cell of its column's
+    kind; at most `max_rows` rows, a number the agent decides (8.13, rule 2). Stored in the order sent."""
+    d = f.declaration
+    about = f.description or ""
+    columns = d.get("columns") if isinstance(d.get("columns"), dict) else {}
+    names = list(columns)
+    if not isinstance(value, list) or not all(isinstance(r, dict) for r in value):
+        out.problems.append(words.problem(f.name, words.field_rule(f), value, about))
+        return None
+    max_rows = int(d.get("max_rows") or TABLE_MAX_ROWS)
+    if len(value) > max_rows:
+        out.problems.append(words.problem(f.name, words.table_rows_rule(max_rows), words.count_of(len(value), "row"),
+                                          about))
+        return None
+    choices = {c: _by_key(_column_choices(spec, public)) for c, spec in columns.items()
+               if (spec or {}).get("type") == "choice"}
+    bad: list = []
+    rows = []
+    for i, row in enumerate(value, start=1):
+        if set(row) != set(names):
+            bad.append(words.problem(f"{f.name}[row {i}]", words.table_columns_rule(names), sorted(row), about))
+            continue
+        cells = {}
+        for c in names:
+            spec, cell = columns[c] or {}, row[c]
+            kept = _table_cell(spec, cell, choices.get(c), out.tolerated)
+            if kept is _BAD:
+                bad.append(words.problem(f"{f.name}[row {i}].{c}", words.table_cell_rule(c, spec), cell, about))
+            else:
+                cells[c] = kept
+        rows.append(cells)
+    out.problems.extend(bad[:10])
+    if len(bad) > 10:
+        out.problems.append(words.problem(f.name, words.field_rule(f), f"{len(bad) - 10} more rows break a rule",
+                                          about))
+    return rows
+
+
+_BAD = object()
+
+
+def _column_choices(spec: dict, public: dict) -> list:
+    choices = spec.get("from")
+    return public_list(public, choices) if isinstance(choices, str) else list(choices or ())
+
+
+def _table_cell(spec: dict, cell, choices, tolerated):
+    kind = spec.get("type")
+    if kind == "number":
+        n = _number(cell, tolerated) if not isinstance(cell, Decimal) else (cell if bounded_decimal(cell) else None)
+        return _BAD if n is None or not _in_range(n, spec) else _stored_number(n)
+    if kind == "choice":
+        item = _match(cell, choices)
+        return _BAD if item is None else item_value(item)
+    if not isinstance(cell, str):
+        return _BAD
+    hi = spec.get("max_chars")
+    return _BAD if hi is not None and len(cell) > hi else cell
+
+
 _CHECKS = {"text": _check_text, "number": _check_number, "choice": _check_choice, "ranking": _check_ranking,
-           "selection": _check_selection, "set": _check_set, "json": _check_json}
+           "selection": _check_selection, "set": _check_set, "json": _check_json, "table": _check_table}
 
 
 # --- placeholders (8.10) ---------------------------------------------------------------------------------------
@@ -419,19 +522,27 @@ def _is_placeholder(f, value, public, example_request=None) -> bool:
     return False
 
 
-def placeholder_tag(canonical: dict, variant, public: dict, example_request=None) -> tuple[str, list]:
+def placeholder_tag(canonical: dict, variant, public: dict, example_request=None,
+                    example_programs: dict | None = None) -> tuple[str, list]:
     """`full` when every scored field matches a placeholder shape, `partial` with the fields when some do,
-    `none` otherwise. Computed on the canonical form, from public information only."""
+    `none` otherwise. Computed on the canonical form, from public information only. A `program` matches when its
+    folder's digest equals the sandbox's example program's (`example_programs`: field name -> manifest digest)."""
     scored = [f for f in variant.final_submission.fields.values() if f.scored and f.name in canonical]
-    tagged = [f.name for f in scored if _is_placeholder(f, canonical[f.name], public, example_request)]
+    tagged = [f.name for f in scored
+              if (f.type == "program" and (example_programs or {}).get(f.name) is not None
+                  and canonical[f.name].get("manifest") == example_programs[f.name])
+              or _is_placeholder(f, canonical[f.name], public, example_request)]
     if scored and len(tagged) == len(scored):
         return "full", tagged
     return ("partial", tagged) if tagged else ("none", [])
 
 
-def summary(variant, canonical: dict) -> dict:
-    """The receipt's one line per field (8.3)."""
-    return {name: words.field_summary(f, canonical.get(name)) for name, f in variant.final_submission.fields.items()}
+def summary(variant, canonical: dict, sizes: dict | None = None) -> dict:
+    """The receipt's one line per field (8.3). `sizes` gives the size of each collected file by field name."""
+    sizes = sizes or {}
+    return {name: (words.file_summary(f, canonical.get(name), sizes.get(name)) if f.delivered_as_file and
+                   name in canonical else words.field_summary(f, canonical.get(name)))
+            for name, f in variant.final_submission.fields.items()}
 
 
 def got(value) -> str:

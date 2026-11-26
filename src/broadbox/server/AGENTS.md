@@ -20,7 +20,10 @@ Python object; `broadbox.mcp_server` wraps it.
 | `server.py` | `BoxServer`: the six tools, the queue, budget and time, `describe`, `status`, the notebook, how a run ends |
 | `experiments.py` | `ExperimentPath` (mixin): the thirteen steps of 7.5 and both database writes |
 | `handin.py` | `HandIn` (mixin): `check_submission` and `submit` as one pipeline, the lock, run-end collection |
-| `submission.py` | The built-in checks per field type, the canonical form, the placeholder tag. Pure functions |
+| `submission.py` | The built-in checks per field type (a file field's value is what `formats.read` made of it), the canonical form, the placeholder tag. Pure functions |
+| `collect.py` | File answers (8.5): `FolderCollector` reads the declared files of `submission/` safely; `FileStore` keeps frozen copies under the run folder's `files/` |
+| `formats.py` | The file formats of 8.5 per type (`.csv`, `.json`, `.jsonl`, `.txt`, `.md`, `.npy`, each optionally `.gz`): readers that turn a file into the inline shape, and writers for in-memory answers |
+| `programs.py` | Program answers (8.7): the run check, phase 1 (predict and freeze), the seeds, the prediction checks, the executor's identity, what `evaluate` receives |
 | `evaluation.py` | The final evaluation (10.5) and what the agent may see after the lock (9.7) |
 | `recording.py` | Builds and writes the run record, the reasoning record and the locked submission |
 | `lab.py` | The lab folder, and the generic summary of a large report |
@@ -43,7 +46,7 @@ words, `text/tools.py` for tool definitions and argument checks). Add sentences 
 open_run(sandbox, *, run_dir, task="default", variant="default", world=None, seed=None, lab_dir=None,
          limits=None, clock=None, backend="worker", store=None, host_secret=None, purpose="creator_local",
          opening_message=None, identity=None, fault_limit=5, scoring_version=1, run_id=None, world_set=None,
-         source="local") -> BoxServer
+         source="local", executor=None, executor_image=None, allow_local_executor=False) -> BoxServer
 reopen_run(run_dir, sandbox=None, *, clock=None, backend=None, store=None, host_secret=None) -> BoxServer
 run_strategy(sandbox, strategy, *, task="default", variant="default", world=None, seed=None, run_dir=None,
              rng_seed=0, backend="inline", sample=False, **open_options) -> StrategyOutcome
@@ -208,15 +211,63 @@ Each result holds `status`, and when scored `value`, `per_seed`, `sd`, `n`, `of`
 `role`, `method`, `truth`, `release_class`, `cases`, `held`; a judged result `rubric_digest`, `judges`,
 `judges_answered`. A result without a number has no `value` key.
 
+## Program answers (8.7)
+
+A `program` field is a folder, `submission/<folder>/`, collected like a file answer (`collect.collect_folder`):
+regular files and folders only (a link, a hard link or a special file is a problem naming its path), Python's
+caches left out, the caps of `executor.artifact_mib`, `executor.file_mib`, 10,000 files and 20 levels enforced
+while reading, every file kept by SHA-256 in `files/` and a manifest kept the same way. The field's canonical
+value is `{"folder", "manifest": "sha256:...", "files", "bytes"}`: the manifest's digest stands for the code. The
+entry file must sit at the top of the folder (a free problem before anything runs).
+
+- **The run check** (`programs.run_check`), step 4 of the pipeline for `check_submission`, `submit` and run-end
+  collection: the program on every example request (`examples/request.json`) and the first one again with the
+  same seed, under the scoring limits, in the run's executor. Any request not `ok` refuses the call with
+  `run_check_failed` (free), each problem holding the status and the program's error tail. An `executor_error`
+  is a `server_fault` with a fault id instead. The verdict is kept under `host/executor/run_checks/` by the
+  manifest, the log's digest, the examples and the executor's identity; the lock records that key and identity
+  in the submission entry (`run_checks`). An answer equal to the sandbox's example program is a placeholder.
+- **Phase 1** (`programs.phase_one`, from `evaluation._programs`): only when a computed result reads the field.
+  The sandbox's example program runs on the first example request before and after (a failure is the platform's
+  for every request); then the frozen program once per case input of the set it `predicts`, with the case's seed
+  (HMAC of the run's evaluation secret, the world set, the scoring version and the case id, cut to 31 bits). Each
+  `ok` prediction goes through `programs.prediction_problems`: `prediction_schema` (default: the report schema)
+  with array parts skipped, then `validate_prediction` with each array as `{"shape", "dtype"}`; a problem makes
+  it `invalid_output`. The freeze record (`host/predictions/freeze-<manifest>.json`) and the frozen predictions
+  (`<sha256>.json`, `<sha256>.npy`) stay on the host with the statuses, the error tails and the executor's
+  identity. It is written once: a later evaluation reads it, and `retry=True` runs again only the requests that
+  ended `executor_error`. Phase 1 under an executor other than the run check's makes every request
+  `executor_error`.
+- **Phase 2**: `evaluate` receives the field as a list in set order of `{"id", "status", "prediction"?}`, each
+  array a read-only numpy array opened from `host/predictions/` (`wire.ArrayFile`, `Call.files_dir`).
+  `failed_request: invalid` (the only one built): a request not `ok` makes every result reading the field
+  `invalid` ("4 of 5 requests answered") and creator code is not asked for it; a request still
+  `executor_error` makes them `evaluation_error`. The evaluation record's `programs` holds only counts by status,
+  the set, `frozen_at`, a fingerprint (HMAC of the predictions' digest with the run's secret) and where it ran.
+- **Which executor**: `open_run(..., executor=None, executor_image=None)`: `docker` with the `docker` backend,
+  else `local`. `local` is refused (`RunOpenError`) for any purpose other than `creator_local`: it runs the
+  program without isolation (`programs.check_allowed`). `allow_local_executor=True` skips that rule, for
+  `broadbox check`'s probe runs only (some open with `purpose: standard`); never for a run an agent plays.
+
 ## Deliberate differences from the contract
 
 1. **The evaluation is started by the host.** 10.5: "The evaluation starts when the last stage locks or when the
    run ends, whichever comes first. It runs as a separate job". The box server has no job runner: the runner (or
    `run_strategy`) calls `evaluate()`. `submit` never waits for it either way.
-2. **File-delivered fields are read from `answer`.** 8.1 delivers a `set` as "File", and a `values` field may be
-   `as: file`. File answers need the runner's collection (8.5), which this version does not have, so every
-   field is read inline: a `set` is a JSON list. `broadbox.text.answer_format_text` still tells the agent to
-   write `submission/<file>` for a field declared `as: file`; change both together when files are built.
+2. **File answers are collected from the folder beside `lab/` (built 2026-11-24).** 8.5 has the runner copy the
+   declared files out of the agent's container, and gives a plain-MCP agent a `files` argument because "an
+   agent connected over plain MCP has no folder the runner can read". Under `broadbox serve`, in `check` and in
+   scripted strategies that premise does not hold: the agent's folder is on the same computer, and `serve`
+   created it. So the box server reads `<lab_dir>/../submission/` itself (`collect.FolderCollector`, recorded as
+   `collected_by: "folder_snapshot"`, a value 8.12 does not list), with the runner's rules: declared names only,
+   regular files only (no symbolic or hard links, devices, sockets or folders), caps while reading, a SHA-256 per
+   file. The `files` argument is not offered: an agent program's tool call is written by the model, so it would
+   carry the file through the model, which is what file answers avoid. The runner's archive collector plugs in
+   beside `FolderCollector` when the runner exists. Collection runs at every `check_submission` and `submit`
+   (step 1 of 8.2) and at run end (8.12, step 1: the files as they stand, plus the last inline candidate).
+   Frozen copies live in the run folder's `files/`, named by SHA-256; checks, the lock and `evaluate` read
+   them. `stage_answer(answer)` is the in-process way to hand in a whole in-memory answer (it writes each file
+   field with `formats.write`); `check` and `StrategyBox` use it. It is not a tool.
 3. **`describe` leaves the task name out.** 7.1: "The agent never sees or sends a sandbox, variant, world or task
    name." 6.6 puts `task` in `public` for public-only functions, and `rt.public(world)` carries it. Validators
    receive `rt.public(world)`; `describe` and the lab folder show it without `task`.
@@ -226,7 +277,17 @@ Each result holds `status`, and when scored `value`, `per_seed`, `sd`, `n`, `of`
    `RunLimits` carries them as text for the run-limits block.
 6. **A `File` or `Pending` from `oracle` is a `server_fault`.** Both are extensions of 6.3 that this version
    does not build. The operator log says which.
-7. **Not recorded:** `overlap`, `derived`, `scorer_image_digest` of the evaluation record; `key`'s
+7. **Program answers (8.7), built 2026-11-24.** The run check also runs the first example a second time (the
+   determinism note); a different output is a note, not a refusal (8.7 says the check "reports" it). Phase 1 runs
+   once per case even with several evaluation seeds, so the reader refuses `final_evaluation.seeds` above 1
+   with a program field. The sentinel run of the example program is skipped when the sandbox has none. The
+   prediction checks skip array parts in the schema and give `validate_prediction` descriptors. A `submit` that
+   arrives before the run's time limit locks even when its run check ends after it: 8.7 makes the run check a
+   call the agent waits on, and the agent cannot shorten it. The `docker` executor's image must exist on the
+   host (`check --full` builds it; `broadbox.executor.docker.build_command`); a missing image is an
+   `executor_error`, which the agent sees as a `server_fault`. The executor's own differences are in
+   `executor/AGENTS.md`.
+8. **Not recorded:** `overlap`, `derived`, `scorer_image_digest` of the evaluation record; `key`'s
    `repeat_on_key`, `after_run`; `channels`; the flag for refused calls above ten times the charged ones (7.9).
 
 ## Where the contract is silent or contradicts itself
@@ -350,11 +411,12 @@ hashed or echoed.
 
 ## Not built in this version
 
-Stages; `program` answers and the executor; file answers and their collection; `table` and `file` fields;
-prices from `cost` and `experiment.minimum` (the code path calls `rt.cost` and handles its three outcomes, but
+Stages; `per_batch` isolation and `failed_request: uninformed` for program answers; the runner's collection of
+files from a container (`serve`,
+`check` and strategies read the folder, difference 2); prices from `cost` and `experiment.minimum` (the code path calls `rt.cost` and handles its three outcomes, but
 the reader reports both entries as not available); structured `notes` and `notes_feedback`; the pending and lab
-path; `File` values in reports; `bulk_fields`; `request_file`; secret held-out sets, the overlap audit and the
-second evaluation call; `abstain`, `incomplete: accept`, `missing_cases`, `needs_experiments`; `at_release` and
+path; `File` values in reports; `bulk_fields`; `request_file`; the overlap audit of secret held-out sets and the
+second evaluation call (a secret set must say `strict: report_only`); `abstain`, `incomplete: accept`, `missing_cases`, `needs_experiments`; `at_release` and
 `never` (the code shows nothing for them; the reader reports them as not available); judgments loaded into a
 `pending` result, redaction of packets, the grading record; dispositions; the model-request ledger; channel
 labels. (The run credential and MCP are `broadbox.mcp_server`'s.)

@@ -25,6 +25,7 @@ from broadbox.text.creator import filled_variant
 
 from . import wire
 from .backends import make_backend
+from .core import PUBLIC_FUNCTIONS
 from .examples import example_path
 from .heldout import (
     HeldOutError,
@@ -89,6 +90,9 @@ class Call:
     - `exclude`: `{set name: [case ids]}` removed from `hidden["held_out"]` (the second call for a secret set).
     - `result_set`: a wet task's loaded results file, handed to `evaluate` as `hidden["result_set"]` (10.3,
       14.1). None when no results are loaded; `evaluate` is then not asked for the measured results.
+    - `files_dir`: the host path of a read-only folder of frozen `.npy` files, for a final-mode call (`evaluate`,
+      final-mode `oracle`): each `wire.ArrayFile` in the call's arguments reaches creator code as the array in
+      that folder, read-only and memory-mapped (8.7). Ignored in experiment mode.
     """
 
     mode: str = "experiment"
@@ -100,11 +104,13 @@ class Call:
     settings: object = None
     exclude: dict = field(default_factory=dict)
     result_set: object = None
+    files_dir: str | None = None
 
     def to_dict(self) -> dict:
         return {"mode": self.mode, "log": list(self.log), "counts": dict(self.counts), "stage": self.stage,
                 "overlap": self.overlap, "evaluation_seed": self.evaluation_seed, "settings": self.settings,
-                "exclude": dict(self.exclude), "result_set": self.result_set}
+                "exclude": dict(self.exclude), "result_set": self.result_set,
+                "files_dir": None if self.files_dir is None else str(self.files_dir)}
 
     @classmethod
     def from_dict(cls, d: dict) -> Call:
@@ -140,6 +146,8 @@ def canonical_request(request, schema=None) -> str:
 
 
 def _sort_unordered(value, schema):
+    if isinstance(value, wire.ArrayFile):
+        return wire.to_plain(value)
     if isinstance(value, dict):
         props = schema.get("properties", {}) if isinstance(schema, dict) else {}
         return {k: _sort_unordered(v, props.get(k, {})) for k, v in value.items()}
@@ -194,7 +202,7 @@ class Runtime:
         sandbox_hello = self.backend.hello("sandbox")
         public_hello = self.backend.hello("public") if backend != "inline" else {}
         self.functions = frozenset(sandbox_hello.get("functions", ())) | frozenset(
-            f for f in public_hello.get("functions", ()) if f in ("cost", "validate_request", "validate_submission"))
+            f for f in public_hello.get("functions", ()) if f in PUBLIC_FUNCTIONS)
         self.supplied = {**public_hello.get("supplied", {}), **sandbox_hello.get("supplied", {})}
         for where, detail in {**public_hello.get("load_faults", {}), **sandbox_hello.get("load_faults", {})}.items():
             last = detail.strip().splitlines()[-1] if detail.strip() else ""
@@ -636,6 +644,8 @@ class Runtime:
         }
         if request is not None:
             ctx["request_key"] = self.canonical_request(request)
+        if call.mode == "final" and call.files_dir is not None:
+            ctx["files_dir"] = str(Path(call.files_dir).resolve())
         return wire.to_plain(ctx)
 
     def oracle(self, world: World, request, call: Call | None = None, *, state=None):
@@ -760,6 +770,18 @@ class Runtime:
             return Problems([])
         out = self._public_call("validate_submission", {"submission": submission, "public": public,
                                                         "history": list(history)})
+        if isinstance(out, Fault):
+            return out
+        return out if isinstance(out, Problems) else Problems(list(out))
+
+    def validate_prediction(self, request, prediction, public: dict):
+        """`validate_prediction(request, prediction, public)` on one prediction of a program answer (8.7), when a
+        prediction's shape depends on its request. `prediction` is plain JSON: the caller replaces each numpy
+        array with `{"shape": [...], "dtype": "float64"}` first. `Problems` (empty when not defined) or `Fault`."""
+        if "validate_prediction" not in self.functions:
+            return Problems([])
+        out = self._public_call("validate_prediction", {"request": request, "prediction": prediction,
+                                                        "public": public})
         if isinstance(out, Fault):
             return out
         return out if isinstance(out, Problems) else Problems(list(out))

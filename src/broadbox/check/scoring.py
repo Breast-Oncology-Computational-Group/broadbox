@@ -22,6 +22,7 @@ import numpy as np
 
 from broadbox import records
 from broadbox.runtime import Call, Fault, Report, evaluation_seeds
+from broadbox.server import formats
 from broadbox.server.platform import LOCAL_EVALUATION_SECRET
 from broadbox.text import schema_problems
 
@@ -106,6 +107,48 @@ class FaultLog:
         return "\n".join(out)
 
 
+@dataclass
+class Predictions:
+    """A program answer's frozen predictions (8.7 phase 1), as `evaluate` receives them in phase 2: `values` by
+    field, with numpy arrays as `wire.ArrayFile` names in `files_dir`; `decided`, the results BroadBox sets itself
+    when a request has no prediction; and each field's count of requests by status."""
+
+    values: dict = field(default_factory=dict)
+    files_dir: str | None = None
+    decided: dict = field(default_factory=dict)
+    statuses: dict = field(default_factory=dict)
+
+
+def frozen_predictions(server) -> Predictions:
+    """The frozen predictions of a locked run whose evaluation has run. The same rule as the box server's
+    (`server.evaluation._programs`): a request still `executor_error` makes the results that read the field
+    `evaluation_error`, any other request without a prediction makes them `invalid`."""
+    from broadbox.server import programs
+
+    out = Predictions()
+    canonical = server.locked_submission() or {}
+    computed = [r for r in server.variant.results if r.method == "computed"]
+    for name, f in server.variant.final_submission.program_fields.items():
+        readers = [r for r in computed if name in r.reads]
+        if not isinstance(canonical.get(name), dict) or not readers:
+            continue
+        record = programs.phase_one(server, f, canonical[name], None)    # written by `evaluate`; read back here
+        statuses, requests = record["statuses"], record["requests"]
+        out.statuses[name] = dict(statuses)
+        out.files_dir = str(programs.predictions_folder(server))
+        answered = statuses.get("ok", 0)
+        if statuses.get("executor_error"):
+            reason = f"the executor could not run the program on {statuses['executor_error']} of {requests} requests"
+            out.decided.update({r.name: records.evaluation_error(reason) for r in readers})
+        elif answered < requests:
+            for r in readers:
+                out.decided.setdefault(r.name, {"status": "invalid",
+                                                "reason": f"{answered} of {requests} requests answered"})
+        else:
+            out.values[name] = programs.submission_value(server, record)
+    return out
+
+
 def evaluation_secret(rt) -> bytes:
     """The secret `check` derives evaluation seeds from: the runtime's, else the public check secret. `check`
     gives it to every run it opens, so a strategy played through the box server is scored with the same seeds
@@ -114,15 +157,21 @@ def evaluation_secret(rt) -> bytes:
 
 
 class Scorer:
-    """Scores answers on one world, with an empty experiment log unless one is given."""
+    """Scores answers on one world, with an empty experiment log unless one is given.
 
-    def __init__(self, rt, world, *, result_set=None, faults: FaultLog | None = None, where: str = ""):
+    A program answer has no predictions until the box server's executor has run it (8.7 phase 1). `programs`,
+    given an answer, returns its `Predictions` (see `check.programs.predictions_for`) or a sentence saying why
+    it cannot be run; the answer is then scored here on those predictions (phase 2)."""
+
+    def __init__(self, rt, world, *, result_set=None, faults: FaultLog | None = None, where: str = "",
+                 programs=None):
         self.rt = rt
         self.world = world
         self.variant = rt.variant
         self.result_set = result_set
         self.faults = faults if faults is not None else FaultLog()
         self.where = where
+        self.programs = programs
         self.computed = [r for r in self.variant.results if r.method == "computed"]
         self.seeds = evaluation_seeds(evaluation_secret(rt), world.record["world_set"],
                                       SCORING_VERSION, int(self.variant.final_evaluation.seeds))
@@ -136,8 +185,9 @@ class Scorer:
     def seconds_per_evaluation(self) -> float:
         return self.seconds / self.calls if self.calls else 0.0
 
-    def _once(self, scored: dict, seed, log) -> dict | Fault:
-        call = Call(mode="final", log=list(log), evaluation_seed=seed, result_set=self.result_set)
+    def _once(self, scored: dict, seed, log, files_dir=None) -> dict | Fault:
+        call = Call(mode="final", log=list(log), evaluation_seed=seed, result_set=self.result_set,
+                    **({"files_dir": files_dir} if files_dir is not None else {}))
         if self.variant.report_is_evaluation:
             out = self.rt.oracle(self.world, scored.get(self._request_field), call)
             if isinstance(out, Fault):
@@ -164,31 +214,53 @@ class Scorer:
             return out
         return {n: v.to_dict() for n, v in out.results.items()}
 
-    def score(self, answer: dict, *, log=(), seeds=None) -> dict:
+    def score(self, answer: dict, *, log=(), seeds=None, predictions: Predictions | None = None) -> dict:
         """`{result name: {"status", "value", "per_seed", "sd", "reason"}}` for the computed results.
 
         `answer` may hold every field; only the scored ones are passed on. A fault of creator code gives every
-        result the status `evaluation_error` and is kept in `last_fault`.
+        result the status `evaluation_error` and is kept in `last_fault`. A program field is scored on
+        `predictions` when given (a locked run's own), else on what `programs` returns for the answer.
         """
         fields = self.variant.final_submission.fields
         scored = {n: v for n, v in answer.items() if n in fields and fields[n].scored}
-        per_seed = {r.name: [] for r in self.computed}
+        programs = [n for n, v in scored.items() if fields[n].type == "program" and v is not None]
+        if programs and predictions is None:
+            predictions = self.programs(answer) if self.programs is not None else \
+                "a program answer is scored only after the box server has run it"
+            if isinstance(predictions, str):
+                return {r.name: {"status": "not_comparable", "reason": predictions} for r in self.computed}
+        decided, files_dir = {}, None
+        if predictions is not None:
+            scored = {n: v for n, v in scored.items() if fields[n].type != "program"}
+            scored.update(predictions.values)
+            decided, files_dir = predictions.decided, predictions.files_dir
+        try:
+            scored = formats.for_creator(self.variant, scored)
+        except formats.Unwritable as e:
+            # A locked answer from another run whose `file` field's copy is not at hand: it cannot be scored here.
+            return {r.name: {"status": "not_comparable", "reason": str(e)} for r in self.computed}
+        asked = [r for r in self.computed if r.name not in decided]
+        if not asked:
+            return {r.name: dict(decided[r.name]) for r in self.computed}
+        per_seed = {r.name: [] for r in asked}
         self.last_fault = None
         started = time.perf_counter()
         for seed in (self.seeds if seeds is None else seeds):
-            values = self._once(scored, seed, log)
+            values = self._once(scored, seed, log, files_dir)
             if isinstance(values, Fault):
                 self.last_fault = values
                 self.faults.add(self.where, values)
                 break
-            for r in self.computed:
+            for r in asked:
                 per_seed[r.name].append(values.get(r.name) or records.evaluation_error("creator code left it out"))
         self.seconds += time.perf_counter() - started
         self.calls += 1
         if self.last_fault is not None:
             reason = fault_summary(self.last_fault, self.rt.folder)
-            return {r.name: {"status": "evaluation_error", "reason": reason} for r in self.computed}
-        return {r.name: records.combine(per_seed[r.name]) for r in self.computed}
+            return {r.name: dict(decided[r.name]) if r.name in decided else
+                    {"status": "evaluation_error", "reason": reason} for r in self.computed}
+        return {r.name: dict(decided[r.name]) if r.name in decided else records.combine(per_seed[r.name])
+                for r in self.computed}
 
 
 def value_of(scores: dict, result: str) -> float | None:

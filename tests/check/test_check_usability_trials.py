@@ -226,7 +226,7 @@ def test_a_run_of_numbers_counts_only_when_it_holds_two_hidden_values():
     assert plain.find([1, 0.223, 0.219, 0.231, 0.207, 5])[2] == "a column"
 
 
-TIMINGS = ("seconds", "slowest_experiment_s")       # what may differ between two runs (13.1 rule 1)
+TIMINGS = ("seconds", "slowest_experiment_s", "timings", "call_seconds")   # what may differ between two runs (13.1 rule 1)
 
 
 def without_timings(value):
@@ -379,13 +379,14 @@ def test_too_few_check_worlds_for_a_coarse_result_are_unchecked_with_a_suggestio
             assert entry["reason"].endswith("so 1 check world is too few to tell a good answer from a lucky one")
             assert "Even the reference answer's average (1.00) is not above what an uninformed answer's average " \
                    "reaches (1.00)" in entry["reason"]
-            assert "Nothing is wrong with the sandbox." in entry["fix"]
-            assert "a finer primary result" in entry["fix"] and "`broadbox check --full` uses 5" in entry["fix"]
+            assert entry["fix"].startswith("Nothing is wrong with the sandbox,")
+            assert "nothing in it should change for this" in entry["fix"]
+            assert "`broadbox check --full` uses 5" in entry["fix"]
     assert result.counts["flag"] == 0 and statuses(result)["C4"] == "unchecked"
     text = flat(result.text)
     assert re.search(r"C4, D2, D5: not checked \(every variant\): `mechanism_correct` is a coarse result", text)
-    assert "What to do: Nothing is wrong with the sandbox. To let `check` measure this, use a finer primary " \
-           "result (one that takes more different values), or more check worlds" in text
+    assert "What to do: Nothing is wrong with the sandbox, and nothing in it should change for this: the result " \
+           "takes too few different values for `check` to compare answers over this few check worlds" in text
     assert "Gate 1, a sensible approach gets somewhere: not checked: `mechanism_correct` is a coarse result" in text
     assert pointers(result.text) == [] or all(printed(result.text, t) for t in pointers(result.text))
 

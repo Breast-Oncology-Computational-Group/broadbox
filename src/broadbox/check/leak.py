@@ -27,6 +27,7 @@ from broadbox.runtime.examples import example_path
 from broadbox.runtime.worlds import ARCHIVE_SUFFIXES, GENERATED_FOLDERS, hidden_digest
 from broadbox.server import open_run
 from broadbox.server.envelope import plain
+from broadbox.server.formats import Unwritable
 from broadbox.spec import join_and
 from broadbox.text import compose_opening_message, read_instructions_file
 
@@ -104,7 +105,7 @@ def build_surface(run: Run, vr: VariantRun, cw: CheckWorld, token: str) -> list:
     world = _token_world(vr, cw, token)
     rt.private_settings[TOKEN_KEY] = token
     server = open_run(rt, run_dir=run.scratch("surface"), world=world, purpose="standard",
-                      host_secret=evaluation_secret(rt))
+                      host_secret=evaluation_secret(rt), **run.open_options())
     seen: set = set()
     try:
         for t in server.tool_definitions():
@@ -123,7 +124,7 @@ def build_surface(run: Run, vr: VariantRun, cw: CheckWorld, token: str) -> list:
                 {"request": plain(ex.requests[0]) if ex.requests else {}, "rationale": RATIONALE}).text)
         add("the result of `write_notebook`", server.write_notebook({"entry": ENTRY}).text)
         if vr.interactive:
-            requests = [plain(r) for r in ex.requests] + [plain(r) for r in valid_requests(run, vr, cw, 5, seed=9)]
+            requests = [plain(r) for r in ex.requests] + [plain(r) for r in valid_requests(run, vr, cw, run.sample("surface_requests"), seed=9)]
             for request in requests:
                 result = server.run_experiment({"request": request, "rationale": RATIONALE})
                 add("the result of an experiment", result.text, report=not result.is_error)
@@ -150,9 +151,14 @@ def build_surface(run: Run, vr: VariantRun, cw: CheckWorld, token: str) -> list:
             add("the result of `write_notebook`", server.write_notebook({"entry": ENTRY + " Final."}).text)
         if isinstance(ex.submission, dict):
             for _, answer in near_misses(vr, cw.world.public)[:12]:
-                add("a refusal of an invalid final submission", server.check_submission({"answer": answer}).text)
-            add("the result of `check_submission`", server.check_submission({"answer": plain(ex.submission)}).text)
-            receipt = server.submit({"answer": plain(ex.submission)})
+                try:
+                    staged = server.stage_answer(answer)
+                except Unwritable:
+                    continue
+                add("a refusal of an invalid final submission", server.check_submission({"answer": staged}).text)
+            add("the result of `check_submission`",
+                server.check_submission({"answer": server.stage_answer(plain(ex.submission))}).text)
+            receipt = server.submit({"answer": server.stage_answer(plain(ex.submission))})
             add("the result of `submit`", receipt.text)
             if receipt.content.get("ok"):
                 add("a refusal after the lock", server.write_notebook({"entry": ENTRY}).text)
@@ -192,6 +198,48 @@ def _surface(vr: VariantRun) -> list:
         else:
             out.append({"where": item[0], "text": item[1], "report": False})
     return out
+
+
+# --- What the sandbox itself supplies to what the agent reads -------------------------------------------------
+
+def _without_keys(value, keys):
+    if isinstance(value, dict):
+        return {k: _without_keys(v, keys) for k, v in value.items() if k not in keys}
+    if isinstance(value, list):
+        return [_without_keys(v, keys) for v in value]
+    return value
+
+
+def sandbox_material(run: Run, vr: VariantRun) -> str:
+    """Every piece of text the sandbox itself puts into what the agent reads, as one string: what its creator wrote
+    (the instructions, the descriptions and meanings of `sandbox.json`, every other string there but the
+    give-away words and the notes), the public description, the example files, its reports and what its public
+    validators say. A word that reaches the agent and occurs nowhere in this came from BroadBox's own sentences,
+    which cannot carry a sandbox's secret (E3 and E10 leave it out)."""
+    from .static import creator_texts
+
+    parts = [text for _, text in creator_texts(run, vr)]
+    parts += sorted(strings_in(plain(_without_keys(run.sandbox.raw, ("giveaway_words", "check_notes"))), set()))
+    parts += sorted(strings_in(plain(vr.variant.settings or {}), set()))
+    for cw in vr.worlds:
+        parts += sorted(strings_in(plain(cw.world.public), set()))
+    ex = vr.examples
+    for value in [*ex.requests, ex.report, ex.submission, *(r for _, r in ex.refused)]:
+        if value is not None:
+            parts += sorted(strings_in(plain(value), set()))
+    # The oracle's reports, as the lab folder holds them (a tool result or `status` wraps them in BroadBox's words).
+    parts += [item["text"] for item in _surface(vr)
+              if str(item.get("where", "")).startswith("lab/experiments/") and item["where"].endswith("report.json")]
+    rt = vr.rt
+    if rt is not None and vr.worlds and "validate_request" in rt.functions:
+        public = rt.public(vr.worlds[0].world)
+        for _, request in ex.refused:
+            try:
+                verdict = rt.validate_request(plain(request), public)
+            except Exception:  # noqa: BLE001 - a validator that cannot run says nothing here
+                continue
+            parts += sorted(strings_in(plain(getattr(verdict, "problems", []) or []), set()))
+    return "\n".join(parts)
 
 
 # --- E3: never-shown and bought values ------------------------------------------------------------------------
@@ -766,6 +814,12 @@ def never_shown(run: Run, vr: VariantRun) -> None:
     loose_strings = {t: src for t, src in loose_strings.items()
                      if len(t) >= min_chars and t not in interface_strings and t not in public_strings
                      and not re.fullmatch(r"[-\d.eE+ ]+", t)}
+    # In what BroadBox generates, a text counts only where the sandbox's own material holds it too: a word found
+    # only in BroadBox's own sentences ("evaluation") cannot carry the sandbox's secret. Public files are the
+    # creator's own and are searched in full.
+    material = sandbox_material(run, vr)
+    surface_strict = {t: src for t, src in strict_strings.items() if t in material}
+    surface_loose = {t: src for t, src in loose_strings.items() if t in material}
 
     def number_hit(item, readings, runs):
         """(place, how many numbers, source) for the first run of `runs` in one item, or None."""
@@ -789,15 +843,17 @@ def never_shown(run: Run, vr: VariantRun) -> None:
 
     found = []      # (place, what was found there and where it comes from)
     in_code = []    # the same, in a Python file: a flag (part `in_code`), never a hard failure
+    shared = []     # (place, text, where it comes from): a word or phrase of a private file in the sandbox's text
     for item, readings, flat in corpus:
         hit = None
+        generated = not item.get("file")
         for runs in (strict, raw_held, loose):
             if hit is None and runs is not None:
                 got = number_hit(item, readings, runs)
                 if got is not None:
                     hit = (got[0], f"{got[1]} numbers in a row are those of {got[2]}")
         if hit is None:
-            got = text_hit(item, strict_strings)
+            got = text_hit(item, surface_strict if generated else strict_strings)
             if got is not None:
                 hit = (got[0], f"a text value of {got[1]}")
         # A public prose file may use the same word, or the same sentence, as a private one without giving
@@ -808,9 +864,12 @@ def never_shown(run: Run, vr: VariantRun) -> None:
         # values of the reference answer and the held-out truths are looked for in it.
         prose = item.get("file") and item["where"].lower().endswith((".md", ".txt", ".rst"))
         if hit is None and not prose and not item.get("code"):
-            got = text_hit(item, loose_strings)
-            if got is not None:
-                hit = (got[0], f"a text value of {got[1]}")
+            # A word or phrase of the wider hidden state may belong in both places, as the name of an instrument
+            # does: a flag the scientist answers, never a hard failure (Kevin, 2026-11-24).
+            texts = surface_loose if generated else loose_strings
+            text = next((t for t in sorted(texts) if t in item["text"]), None)
+            if text is not None:
+                shared.append((_place(item, _line_of(text, item["text"])), text, texts[text]))
         if hit is None and not prose:
             sentence = next((s for s in sorted(sentences) if s in flat), None)
             if sentence is not None:
@@ -838,6 +897,21 @@ def never_shown(run: Run, vr: VariantRun) -> None:
                  "stays in `private/`, and `oracle` returns only what the experiment paid for.",
                  part="never_shown", where=(found[0][0] if found else "the public files"),
                  measured={"places": [place for place, _ in found], "private_copies": len(copies)}, **where)
+        failed = True
+
+    if shared:
+        # The text is printed: it already stands where the agent, or anyone with the public files, can read it.
+        shared = sorted(set(shared))
+        named += [place for place, _, _ in shared]
+        shown = [f"`{text}` (from {source}) in {place}" for place, text, source in shared[:6]]
+        more = f" The same holds in {len(shared) - 6} more place(s)." if len(shared) > 6 else ""
+        rec.fail("E3", "Text from the hidden data also appears in what the agent reads: " + "; ".join(shown) + "."
+                 + more,
+                 "If the agent may read it (a common word, the name of an instrument, a word used in another "
+                 "sense), say so in this flag's note. If it tells the agent something hidden, remove it from that "
+                 "text.", part="shared_text", where=shared[0][0],
+                 measured={"texts": sorted({t for _, t, _ in shared}), "places": [place for place, _, _ in shared]},
+                 **where)
         failed = True
 
     # Bought values of a recorded table appear outside a report.
@@ -910,6 +984,12 @@ def example_values(run: Run, vr: VariantRun, named: list, digits: int) -> bool:
         request = plain(request)
         public.update(flatten_numbers(request, [], digits))
         for mode in modes:
+            # A3 sent the same request on the same world with the same inputs; its report is this one
+            # (2026-11-25). Without it (`--only E3`) the oracle is called.
+            kept = vr.oracle_reports.get((cw.label, canonical_json(request))) if mode == _mode(vr) else None
+            if kept is not None:
+                real.update(flatten_numbers(json.loads(kept[1]), [], digits))
+                continue
             out = rt.oracle(cw.world, request, Call(mode=mode))
             if isinstance(out, Report):
                 real.update(flatten_numbers(plain(out.report), [], digits))
@@ -1030,22 +1110,26 @@ def giveaway_words(run: Run, vr: VariantRun) -> None:
             rec.passed("E10", measured={"giveaway_words": 0}, **where)
         return
     hints = [" ".join(h.split()) for h in v.told_hints]
+    # A word found only in BroadBox's own sentences ("field", for a part of an answer) cannot give the sandbox's
+    # answer away: only the words the sandbox's own material holds are looked for.
+    material = _split_names(sandbox_material(run, vr))
+    words = [w for w in v.giveaway_words if _split_names(w).strip() and _split_names(w) in material]
     found = []
     for item in _surface(vr):
         text = " ".join(item["text"].split())
         for hint in hints:
             text = text.replace(hint, " ")
         split = _split_names(text)
-        for word in v.giveaway_words:
-            needle = _split_names(word)
-            if needle.strip() and needle in split:
+        for word in words:
+            if _split_names(word) in split:
                 found.append((word, item["where"]))
     if found:
         places = sorted({f"`{w}` in {place}" for w, place in found})
         rec.fail("E10", "A give-away word reaches the agent: " + "; ".join(places[:6])
                  + (f" and {len(places) - 6} more" if len(places) > 6 else "") + ".",
                  "Remove the word from that text or name, or, if the agent is meant to be told, write the whole "
-                 "sentence in `told.hints` and in the instructions.", part="giveaway_word",
+                 "sentence in `told.hints` and in the instructions. If the word is used in another sense there and "
+                 "gives nothing away, say so in this flag's note.", part="giveaway_word",
                  where="sandbox.json: giveaway_words; " + found[0][1],
                  measured={"words": sorted({w for w, _ in found}), "places": sorted({p for _, p in found})},
                  **where)

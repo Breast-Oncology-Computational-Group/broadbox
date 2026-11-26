@@ -96,7 +96,8 @@ def function_problems(sandbox: Sandbox, defined: Iterable[str]) -> list[Problem]
                                         "`experiment.price` must be left out everywhere. Remove it."))
     if sandbox.variants and all(v.oracle.kind == "none" for v in sandbox.variants):
         written = sorted(defined & set(SANDBOX_FUNCTIONS + ("cost", "validate_request", "validate_submission",
-                                                             "notes_feedback", "case_key", "uninformed")))
+                                                             "validate_prediction", "notes_feedback", "case_key",
+                                                             "uninformed")))
         if written:
             problems.append(Problem(CONTRADICTION, sandbox.variants[0].written.get("oracle.kind", "oracle.kind"),
                                     "`oracle.kind: none` means the sandbox has no oracle and every result is "

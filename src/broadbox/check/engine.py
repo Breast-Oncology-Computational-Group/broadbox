@@ -24,7 +24,7 @@ from broadbox.config import digest, read_sandbox
 from broadbox.runtime import Fault
 from broadbox.text import tool_definitions
 
-from . import drafts, functional, leak, notes, semantic, static
+from . import drafts, functional, leak, notes, programs, semantic, static
 from .context import Run, VariantRun
 from .outcome import ERROR, HARD_FAILURE, NOT_RUN, Recorder
 from .policy import Policy, load_policy
@@ -66,7 +66,8 @@ def docker_available() -> bool:
 
 def _guard(run: Run, vr: VariantRun | None, tests, fn, *args) -> None:
     """Run one group of tests. A failure of `check` itself is an `error` for each test of the group that has
-    no finding yet, never an exception and never a creator's failure."""
+    no finding yet, never an exception and never a creator's failure. Its time goes into `run.timings`."""
+    started = time.perf_counter()
     try:
         fn(*args)
     except Exception as e:  # noqa: BLE001
@@ -77,6 +78,9 @@ def _guard(run: Run, vr: VariantRun | None, tests, fn, *args) -> None:
             if not run.rec.for_test(test, vr.name if vr is not None else None):
                 run.rec.error(test, f"`check` itself failed while running this test ({type(e).__name__} in "
                               f"`{fn.__name__}`).", **where)
+    finally:
+        run.timings.append([vr.name if vr is not None else None, list(tests), fn.__name__,
+                            round(time.perf_counter() - started, 3)])
 
 
 def _git(folder: Path) -> tuple[str | None, bool | None]:
@@ -147,6 +151,25 @@ def build_image(run: Run) -> bool:
     return True
 
 
+def build_executor_image(run: Run) -> bool:
+    """Build BroadBox's executor image (8.7), in which full mode runs every program answer with the `docker`
+    executor. It holds none of the sandbox's code, so a build that fails is BroadBox's problem: an `error` on
+    B11."""
+    from broadbox.executor import docker as executor_docker
+    from broadbox.runtime import docker
+
+    context = executor_docker.prepare_context(run.scratch("executor-context"))
+    tag = executor_docker.image_tag()
+    out = subprocess.run(executor_docker.build_command(context, tag), capture_output=True, text=True)
+    if out.returncode != 0:
+        tail = docker.build_failure((out.stdout or "") + "\n" + (out.stderr or ""))
+        run.rec.error("B11", f"BroadBox's executor image, in which a program answer runs, did not build. Docker "
+                      f"said: {tail}")
+        return False
+    run.executor_image = tag
+    return True
+
+
 # --- one variant ------------------------------------------------------------------------------------------------
 
 def _public_of(vr: VariantRun) -> dict:
@@ -200,37 +223,68 @@ def check_variant(run: Run, vr: VariantRun, human: list) -> None:
     _guard(run, vr, ("F4",), _digests, run, vr)
     if vr.rt is None or vr.blocked or not vr.worlds:
         return
-    _guard(run, vr, ("B1",), functional.examples_pass, run, vr)
-    _guard(run, vr, ("A3", "A7", "A8", "A10", "H2"), functional.oracle_tests, run, vr)
-    if vr.facts.get("timed_out"):
-        vr.blocked = "an experiment ran past its time limit, and every later test would wait for it again (see A3)"
-        return
-    _guard(run, vr, ("A4",), functional.repeatability, run, vr)
-    _guard(run, vr, ("A5",), functional.repeats, run, vr)
-    _guard(run, vr, ("A6",), functional.charging, run, vr)
-    _guard(run, vr, ("B2",), functional.near_miss_test, run, vr)
-    _guard(run, vr, ("B4", "C7", "E12", "G3"), functional.pipeline, run, vr)
-    _guard(run, vr, (), semantic.first_answer, run, vr)
-    _guard(run, vr, ("D1",), functional.strategies, run, vr)
-    _guard(run, vr, ("C1", "C2", "C3", "C4", "C5", "C8", "C9", "C10", "C11", "C12", "D2", "D3", "D5", "D6", "D7"),
-           semantic.run_semantic, run, vr, human)
-    _guard(run, vr, ("E5", "E6"), functional.held_out, run, vr)
-    _guard(run, vr, ("E7",), functional.spelling_variants, run, vr)
     token = leak.new_token()
-    _guard(run, vr, ("E2",), functional.crash_paths, run, vr, token)
 
     def surface():
         for cw in vr.worlds:
             vr.surface.extend(leak.build_surface(run, vr, cw, token))
 
-    _guard(run, vr, ("E1",), surface)
-    if not run.rec.for_test("E1", vr.name):
-        _guard(run, vr, ("E1",), leak.planted_token, run, vr, token)
-    _guard(run, vr, ("E3",), leak.never_shown, run, vr)
-    _guard(run, vr, ("E10",), leak.giveaway_words, run, vr)
+    def planted():
+        if not run.rec.for_test("E1", vr.name):
+            leak.planted_token(run, vr, token)
+
+    semantic_tests = ("C1", "C2", "C3", "C4", "C5", "C8", "C9", "C10", "C11", "C12", "D2", "D3", "D5", "D6", "D7")
+    # The stages that call the sandbox's code, in order: (name, tests it records, function, arguments, stages
+    # whose results it reads). `--only` runs the stages of the named tests and what they read (2026-11-25).
+    stages = [
+        ("examples", ("B1",), functional.examples_pass, (run, vr), ()),
+        ("oracle", ("A3", "A7", "A8", "A10", "H2"), functional.oracle_tests, (run, vr), ()),
+        ("repeatability", ("A4",), functional.repeatability, (run, vr), ("oracle",)),
+        ("repeats", ("A5",), functional.repeats, (run, vr), ()),
+        ("charging", ("A6",), functional.charging, (run, vr), ()),
+        ("near_miss", ("B2",), functional.near_miss_test, (run, vr), ()),
+        ("pipeline", ("B4", "C7", "E12", "G3"), functional.pipeline, (run, vr), ()),
+        ("programs", ("B11",), programs.program_tests, (run, vr), ()),
+        ("first_answer", (), semantic.first_answer, (run, vr), ()),
+        ("strategies", ("D1",), functional.strategies, (run, vr), ("first_answer",)),
+        ("semantic", semantic_tests, semantic.run_semantic, (run, vr, human),
+         ("first_answer", "strategies", "repeatability")),
+        ("held_out", ("E5", "E6"), functional.held_out, (run, vr), ()),
+        ("spelling", ("E7",), functional.spelling_variants, (run, vr), ()),
+        ("secret_cases", ("E8",), functional.secret_cases, (run, vr), ()),
+        ("crash_paths", ("E2",), functional.crash_paths, (run, vr, token), ()),
+        ("surface", ("E1",), surface, (), ("crash_paths", "held_out", "spelling")),
+        ("planted_token", ("E1",), planted, (), ("surface",)),
+        ("never_shown", ("E3",), leak.never_shown, (run, vr), ("surface",)),
+        ("giveaway_words", ("E10",), leak.giveaway_words, (run, vr), ("surface",)),
+    ]
     if run.mode == FULL:
-        _guard(run, vr, ("E15",), leak.container_contents, run, vr)
+        stages.append(("container", ("E15",), leak.container_contents, (run, vr), ()))
+    wanted = _wanted_stages(stages, run.only)
+    for name, tests, fn, args, _ in stages:
+        if name not in wanted:
+            continue
+        _guard(run, vr, tests, fn, *args)
+        if name == "oracle" and vr.facts.get("timed_out"):
+            vr.blocked = ("an experiment ran past its time limit, and every later test would wait for it again "
+                          "(see A3)")
+            return
     del where
+
+
+def _wanted_stages(stages: list, only) -> set:
+    """Every stage when `only` is None; otherwise the stages that record a named test, and the stages they read."""
+    if only is None:
+        return {name for name, *_ in stages}
+    needs = {name: deps for name, _, _, _, deps in stages}
+    wanted = {name for name, tests, *_ in stages if set(tests) & set(only)}
+    todo = list(wanted)
+    while todo:
+        for dep in needs.get(todo.pop(), ()):
+            if dep not in wanted:
+                wanted.add(dep)
+                todo.append(dep)
+    return wanted
 
 
 # --- every test gets one status ----------------------------------------------------------------------------------
@@ -267,8 +321,38 @@ def _fill(run: Run) -> None:
                 rec.skipped(test_id, "an earlier test failed, so this one did not run", **where)
 
 
+PARTIAL_STATUS = ("Partial run: no ready status. Run `broadbox check` without `--only` before `pack`; `pack` runs "
+                  "every test itself.")
+LIGHT_STATUS = ("Light run: no ready status. Run `broadbox check` at the standard depth before you show the scientist "
+                "the review sheet; `pack` runs every test at the standard depth itself.")
+LIGHT_NOTICE = ("Light run (`--depth light`): every test ran, with fewer generated requests, fewer random answers "
+                "and fewer repeats, and E8 simulated the first and the last hidden case of each set. ")
+DEPTHS = ("standard", "light")
+
+
+def resolve_only(policy: Policy, names) -> tuple[frozenset, list]:
+    """Test ids for `--only`: ids (any case) and levels (`static`, `functional`, `semantic`, `leak`, 13.4 rule 4).
+    Returns the ids and the names that are neither."""
+    levels: dict = {}
+    for test_id, entry in policy.tests.items():
+        levels.setdefault(entry.level, set()).add(test_id)
+    by_upper = {t.upper(): t for t in policy.tests}
+    ids, unknown = set(), []
+    for name in names:
+        key = name.strip()
+        if not key:
+            continue
+        if key.upper() in by_upper:
+            ids.add(by_upper[key.upper()])
+        elif key.lower() in levels:
+            ids |= levels[key.lower()]
+        else:
+            unknown.append(key)
+    return frozenset(ids), unknown
+
+
 def run_check(folder=".", *, mode: str = QUICK, backend: str | None = None, policy: Policy | None = None,
-              write: bool = True) -> CheckResult:
+              write: bool = True, only=None, depth: str = "standard") -> CheckResult:
     """Check the sandbox in `folder` and return the report.
 
     - `mode`: `quick` or `full`.
@@ -276,12 +360,25 @@ def run_check(folder=".", *, mode: str = QUICK, backend: str | None = None, poli
       mode's test set through a local worker process with no container; for BroadBox's maintainers).
     - `write`: write the report into `.broadbox/`, the drafts and the `measured` values of notes. With `False`
       nothing in the folder is written.
+    - `only`: test ids for a partial run (`--only`): the stages of those tests and what they read run, the report
+      holds those tests alone and has no ready status, and it is written to `.broadbox/check-partial.txt` and
+      `.json`, never over the complete report; no draft and no note is written.
+    - `depth`: `standard`, or `light` (policy `sampling.depth.light`): every test with fewer requests, random
+      answers and repeats, for the assistant's runs while it fixes things. Like a partial run it has no ready
+      status and writes `.broadbox/check-light.txt` and `.json`, no draft and no note, so that notes'
+      `measured` values always come from the standard depth.
     """
+    if depth not in DEPTHS:
+        raise ValueError(f"unknown depth {depth!r}: one of {', '.join(DEPTHS)}")
     folder = Path(folder).resolve()
     policy = policy or load_policy()
     backend = backend or ("inline" if mode == QUICK else "docker")
     started = time.time()
-    run = Run(folder=folder, policy=policy, mode=mode, backend=backend, rec=Recorder(policy))
+    run = Run(folder=folder, policy=policy, mode=mode, backend=backend, rec=Recorder(policy),
+              only=frozenset(only) if only is not None else None, depth=depth)
+    partial = run.only is not None
+    side = partial or depth != "standard"   # a partial or light run writes only its own report
+    files = write and not side
     unused_notes: list = []
     read = None
     try:
@@ -290,7 +387,7 @@ def run_check(folder=".", *, mode: str = QUICK, backend: str | None = None, poli
                          "Run `broadbox check` from the sandbox's own folder, or name the folder: "
                          "`broadbox check sandboxes/<your-sandbox-name>`.", where="sandbox.json")
         else:
-            if write:
+            if files:
                 run.drafts += drafts.draft_report_schema(folder)
             read = read_sandbox(folder)
             problems = list(read.problems)
@@ -323,12 +420,18 @@ def run_check(folder=".", *, mode: str = QUICK, backend: str | None = None, poli
             if backend == "docker":
                 _guard(run, None, ("A1",), build_image, run)
             image_ok = backend != "docker" or run.image_tag is not None
+            with_programs = any(v.final_submission.program_fields for t in sandbox.tasks for v in t.variants)
+            if backend == "docker" and image_ok and with_programs:
+                _guard(run, None, ("B11",), build_executor_image, run)
+            executor_ok = backend != "docker" or run.executor_image is not None
             for task in sandbox.tasks:
                 for variant in task.variants:
-                    if not image_ok:
+                    if not image_ok or (variant.final_submission.program_fields and not executor_ok):
                         vr = VariantRun(task=task.name, name=variant.name, variant=variant)
                         vr.examples = functional.Examples.read(folder, variant.name)
-                        vr.blocked = "the sandbox's image did not build (see A1)"
+                        vr.blocked = ("the sandbox's image did not build (see A1)" if not image_ok else
+                                      "BroadBox's executor image did not build, so no program answer can run (see "
+                                      "B11)")
                     else:
                         vr = functional.open_variant(run, task.name, variant, read.problems)
                     run.variants.append(vr)
@@ -337,16 +440,19 @@ def run_check(folder=".", *, mode: str = QUICK, backend: str | None = None, poli
                         _guard(run, vr, (), _possible_requests, vr)
             _guard(run, None, ("G4",), static.external_problems, run)
             _guard(run, None, ("H1", "H3"), static.specification, run)
-            _guard(run, None, (), drafts.draft_instructions, run, write)
-            if write:
+            _guard(run, None, (), drafts.draft_instructions, run, files)
+            if files:
                 _guard(run, None, (), drafts.draft_submissions, run)
+                _guard(run, None, (), drafts.draft_submission_files, run)
             for vr in run.variants:
-                vr.examples = functional.Examples.read(folder, vr.name)
+                vr.examples = functional.Examples.read(
+                    folder, vr.name, fields=vr.variant.final_submission.fields if vr.variant is not None else None,
+                    public=vr.worlds[0].world.public if vr.worlds else None)
                 vr.facts["example_is_draft"] = drafts.is_submission_draft(run, vr)
             human = semantic.read_baselines(run)
             for vr in run.variants:
                 check_variant(run, vr, human)
-            if write:
+            if files:
                 _guard(run, None, (), drafts.write_agent_view, run)
             if not any(f.test == "H5" for f in run.rec.findings):
                 run.rec.passed("H5")
@@ -355,18 +461,44 @@ def run_check(folder=".", *, mode: str = QUICK, backend: str | None = None, poli
                     run.rec.passed("H4")
                 else:
                     run.rec.skipped("H4", "the sandbox has no variants")
-            unused_notes = notes.attach(run, write=write)
+            unused_notes = notes.attach(run, write=files)
+            if side:
+                unused_notes = []      # a side run checks no note; none is unused
+        if partial:
+            from dataclasses import replace
+
+            run.rec.findings = [f for f in run.rec.findings if f.test in run.only]
+            run.policy = replace(policy, tests={t: e for t, e in policy.tests.items() if t in run.only})
+            run.notices.insert(0, "Partial run (`--only`): " + ", ".join(sorted(run.only)) + ". " + PARTIAL_STATUS)
+        if depth == "light":
+            run.notices.insert(0, LIGHT_NOTICE + LIGHT_STATUS)
         _fill(run)
         sheets = review_sheets(run) if run.variants else {}
         commit, dirty = _git(folder)
         report = build_report(run, sheets, commit=commit, dirty=dirty, unused_notes=unused_notes,
                               seconds=time.time() - started, version=__version__)
+        if partial:
+            report["partial"] = sorted(run.only)
+        if side:
+            status = PARTIAL_STATUS if partial else LIGHT_STATUS
+            report["readiness"]["status"] = status
+            report["readiness"]["plain"] = status
         text = render_text(run, report, sheets)
         statuses = {f.status for f in run.rec.findings}
         # A hard failure with an exception request still exits with 1: only the core team can accept the request.
         exit_code = 1 if HARD_FAILURE in statuses else 2 if ERROR in statuses else 0
         result = CheckResult(report=report, text=text, exit_code=exit_code, folder=folder)
-        if write:
+        if write and side:
+            out = folder / ".broadbox"
+            stem = "check-partial" if partial else "check-light"
+            try:
+                out.mkdir(exist_ok=True)
+                result.report_path = out / f"{stem}.json"
+                result.report_path.write_text(canonical_json_pretty(report), encoding="utf-8")
+                (out / f"{stem}.txt").write_text(text + "\n", encoding="utf-8")
+            except OSError:
+                result.report_path = None
+        elif write:
             out = folder / ".broadbox"
             try:
                 out.mkdir(exist_ok=True)

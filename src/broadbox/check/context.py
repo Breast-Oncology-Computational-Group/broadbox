@@ -42,7 +42,9 @@ class Examples:
         return relative_example(self.folder, self.variant, name)
 
     @classmethod
-    def read(cls, folder, variant: str) -> "Examples":
+    def read(cls, folder, variant: str, *, fields: dict | None = None, public: dict | None = None) -> "Examples":
+        """`fields` (the variant's final-submission fields) and `public` (a world's public description) let the
+        files of fields handed in as files be read from `examples/submission/` into `submission`."""
         ex = cls(Path(folder), variant)
 
         def load(name):
@@ -60,6 +62,7 @@ class Examples:
             ex.requests = [r for r in (requests if isinstance(requests, list) else [requests])]
         ex.report = load("report.json")
         ex.submission = load("submission.json")
+        ex._read_submission_files(fields or {}, public or {})
         refused = example_path(folder, variant, REFUSED)
         if refused.is_dir():
             for path in sorted(refused.glob("*.json")):
@@ -70,6 +73,48 @@ class Examples:
                     ex.problems.append((rel, f"`{rel}` is not valid JSON."))
         return ex
 
+    def program_path(self, f) -> Path:
+        """The example program of a `program` field (8.7): `examples/<variant>/submission/<folder>/` when it
+        exists, else `examples/submission/<folder>/`, which may not exist either."""
+        return example_path(self.folder, self.variant, f"{SUBMISSION_FILES}/{f.folder_name}")
+
+    def _read_submission_files(self, fields: dict, public: dict) -> None:
+        """The example's files (8.5), one per field handed in as a file, read as the box server reads an agent's:
+        `examples/submission/<file>`, or a variant's own `examples/<variant>/submission/<file>`. A `file` field
+        keeps the path, as a `formats.FileRef`; creator code receives that file's frozen copy. A `program` field
+        holds the example program's folder as a `Path`, which `server.stage_answer` copies to `submission/`."""
+        from broadbox.server import formats
+
+        files = {n: f for n, f in fields.items() if f.delivered_as_file}
+        if not files:
+            return
+        found = {}
+        for name, f in files.items():
+            if f.type == "program":
+                if self.program_path(f).is_dir():
+                    found[name] = self.program_path(f)
+                continue
+            path = example_path(self.folder, self.variant, f"{SUBMISSION_FILES}/{f.file_name}")
+            if not path.is_file():
+                continue
+            rel = path.relative_to(self.folder).as_posix()
+            if f.type == "file":
+                found[name] = formats.FileRef(path)
+                continue
+            value, problems, _ = formats.read(f, path.read_bytes(), public)
+            if problems:
+                first = problems[0]
+                self.problems.append((rel, f"`{rel}` cannot be read as the agent's file would be: {first['rule']} "
+                                           f"(got {first['got']})."))
+                continue
+            found[name] = value
+        if found:
+            self.submission = {**(self.submission if isinstance(self.submission, dict) else {}), **found}
+
+
+
+SUBMISSION_FILES = "submission"
+
 
 @dataclass
 class CheckWorld:
@@ -77,6 +122,7 @@ class CheckWorld:
     seed: int | None
     world: object          # broadbox.runtime.World
     scorer: object = None  # check.scoring.Scorer
+    program_runs: dict = field(default_factory=dict)   # check.programs.ProgramRun by the answer's key
 
 
 @dataclass
@@ -103,6 +149,9 @@ class VariantRun:
     sheet: object = None
     not_tested: list = field(default_factory=list)
     human_baselines: list = field(default_factory=list)
+    # A3's reports, kept for A4: (world label, canonical request) -> (the request as sent, the report's canonical
+    # JSON), in the order sent
+    oracle_reports: dict = field(default_factory=dict)
 
     @property
     def key(self) -> tuple:
@@ -139,11 +188,23 @@ class Run:
     image_tag: str | None = None
     image_context: str | None = None
     image_files: list | None = None   # [path, sha256] under the image's /sandbox (E15)
+    executor_image: str | None = None  # the executor image's tag, built in full mode for a program answer (B11)
     config_broken: bool = False
     pending_budget: object = None    # static.PendingBudget: no `budget` written yet, Budget line not sure or blank
     tmp: tempfile.TemporaryDirectory | None = None
     several_tasks: bool = False
     several_variants: bool = False
+    timings: list = field(default_factory=list)      # [variant or None, test ids, stage, seconds] per stage run
+    only: frozenset | None = None    # `--only`: the tests of a partial run; None for a complete run
+    depth: str = "standard"          # `--depth`: `standard`, or `light` for fewer requests and guesses
+    call_seconds: dict = field(default_factory=lambda: {"experiment": [0.0, 0]})  # [total seconds, calls]
+
+    def sample(self, key: str):
+        """A count from the policy's `sampling`, or its value for this run's depth (`sampling.depth`)."""
+        value = self.policy.sampling[key]
+        if self.depth != "standard":
+            value = self.policy.sampling.get("depth", {}).get(self.depth, {}).get(key, value)
+        return value
 
     def scratch(self, name: str) -> Path:
         if self.tmp is None:
@@ -154,6 +215,15 @@ class Run:
             n += 1
             path = Path(self.tmp.name) / f"{name}-{n}"
         return path
+
+    def open_options(self) -> dict:
+        """What every run `check` opens passes to `open_run` about program answers (8.7): with Docker, the
+        `docker` executor in the executor image built for this run; otherwise the `local` executor, which the box
+        server refuses on any run but a creator's own unless the caller is `check`."""
+        out = {"allow_local_executor": True}
+        if self.backend == "docker":
+            out.update(executor="docker", executor_image=self.executor_image)
+        return out
 
     def where(self, vr: VariantRun) -> dict:
         """The `task` and `variant` of a finding: a sandbox with one task never shows the word (13.8)."""

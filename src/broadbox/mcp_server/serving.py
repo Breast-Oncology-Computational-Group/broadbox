@@ -59,6 +59,7 @@ CODE_WORDS = {
     "experiments_closed": "this sandbox has no experiments",
     "notebook_required": "the notebook entry that must come first was missing",
     "invalid_submission": "the answer did not fit the answer format",
+    "run_check_failed": "the program answer failed its run on the example requests",
     "run_closed": "the run had already ended",
     "server_fault": "something failed while answering it",
 }
@@ -120,7 +121,9 @@ def opening_message(rt, world, limits: RunLimits):
     folder = Path(rt.folder)
     spec = read_specification(folder) if (folder / "SPECIFICATION.md").is_file() else None
     return compose_opening_message(rt.variant, instructions=read_instructions_file(folder, rt.variant), spec=spec,
-                                   public_lists=world.public, limits=limits, rubrics=_rubrics(rt))
+                                   public_lists=world.public, limits=limits, rubrics=_rubrics(rt),
+                                   example_requests=rt.example_requests()
+                                   if rt.variant.final_submission.program_fields else None)
 
 
 def _problem_lines(problems) -> list[str]:
@@ -234,7 +237,8 @@ def start_run(folder, *, task=None, variant=None, seed=None, run_minutes=DEFAULT
               runs_dir=None, agent_dir=None, cpus=None, memory=None, disk=None, gpu=None,
               backend="worker") -> Served:
     """Open a new run of the sandbox in `folder` on the `worker` backend, compose the opening message and
-    write it into the run folder. The agent's folder, which holds only `lab/`, is `agent_dir` (default
+    write it into the run folder. The agent's folder, which holds only `lab/` (and `submission/` when the answer
+    has files), is `agent_dir` (default
     `~/broadbox-trials/<run_id>`), apart from the run folder (default `<folder>/runs/<run_id>`)."""
     folder = Path(folder).resolve()
     if not (folder / "sandbox.json").is_file():
@@ -378,7 +382,9 @@ def connection_text(served: Served, url: str, credential: str, *, repo: Path, we
         "The credential is a one-time password for this run; it stops working when the run ends. Do not share it.",
         "",
         f"Agent's folder: {served.agent_dir}",
-        "It holds only lab/, where every report and the notebook are saved as files.",
+        "It holds only lab/, where every report and the notebook are saved as files"
+        + (", and submission/, where the agent writes the files of its answer." if box.variant
+           .final_submission.file_fields else "."),
         "It is apart from your sandbox so the agent does not start among your sandbox's files.",
     ]
     warning = placement_warning(served.agent_dir, served.sandbox_dir)

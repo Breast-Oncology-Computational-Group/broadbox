@@ -43,17 +43,35 @@ def file_declared_variant():
     return recorded_variant(raw)
 
 
-def test_file_answers_are_inline_in_version_0_1():
-    assert af.FILE_ANSWERS_BUILT is False
+def test_a_field_declared_as_a_file_is_written_under_submission():
+    assert af.FILE_ANSWERS_BUILT is True
     v = file_declared_variant()
     text = answer_format_text(v)
-    assert "submission/" not in text and "CSV" not in text
-    limits = describe_sections(v, section="limits")["limits"]
-    assert "submission/" not in limits
+    assert "Write this field as the file `submission/predictions.csv`, not inside `answer`." in text
+    assert "the header held_out_compounds,dose,predictions" in text
+    assert "the call carries no file content" in text
+    assert '"predictions"' not in text.split("The form of an answer, with empty values:")[-1]
+    assert "Answers declared as files go in submission/, beside lab/" in describe_sections(v, section="limits")["limits"]
+    assert "submission/" not in describe_sections(recorded_variant(recorded_raw()), section="limits")["limits"]
 
 
-def test_the_switch_restores_file_text(monkeypatch):
-    monkeypatch.setattr(af, "FILE_ANSWERS_BUILT", True)
-    v = file_declared_variant()
-    assert "Write this field as the file `submission/predictions.csv`" in answer_format_text(v)
-    assert "Answers declared as files go in submission/." in describe_sections(v, section="limits")["limits"]
+def test_tables_files_arrays_and_gzip_are_described_from_the_declaration():
+    raw = recorded_raw()
+    fields = raw["final_submission"]["fields"]
+    fields["predictions"].update({"as": "file", "file": "predictions.npy.gz"})
+    fields["rows"] = {"type": "table", "max_rows": 50, "role": "recorded", "description": "Rows.",
+                      "columns": {"compound": {"type": "choice", "from": "public:held_out_compounds"},
+                                  "level": {"type": "number", "min": 0, "max": 1},
+                                  "kind": {"type": "choice", "from": ["up", "down"]},
+                                  "why": {"type": "text", "max_chars": 80}}}
+    fields["structure"] = {"type": "file", "suffix": ".pdb", "max_mib": 5, "role": "recorded",
+                           "description": "A structure."}
+    text = answer_format_text(recorded_variant(raw), {"held_out_compounds": ["Compound 03"] * 10,
+                                                     "dose": [0.01] * 8})
+    assert "`submission/predictions.npy.gz`" in text and "of shape (10, 8)" in text and "Compress it with gzip." in text
+    assert "At most 20 MiB, and 64 MiB once decompressed." in text
+    assert ("a table of rows with the columns `compound` (one item of the list `held_out_compounds`), `level` "
+            "(a number from 0 to 1), `kind` (one of up and down) and `why` (text of at most 80 characters)") in text
+    assert "as many rows as you decide, at most 50" in text
+    assert "A CSV file whose first line is the header compound,level,kind,why" in text
+    assert "`submission/structure.pdb`" in text and "a file ending in .pdb." in text and "At most 5 MiB." in text

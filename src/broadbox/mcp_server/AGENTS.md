@@ -153,7 +153,8 @@ the run-limits block states; default this machine's CPUs, memory, free disk, "no
      database), the evaluation, the reasoning record, and `opening-message.txt` (the agent's first prompt; 12.4:
      never a file the agent finds on disk).
    - **The agent's folder** (default `~/broadbox-trials/<run_id>/`, `--agent-dir` to choose): where the agent
-     program is started. It holds only `lab/` (the run's lab folder), so nothing of the sandbox is in it or
+     program is started. It holds only `lab/` (the run's lab folder), and `submission/` when the answer has
+     files (the box server reads that folder itself: `server/AGENTS.md`, difference 2), so nothing of the sandbox is in it or
      above it. Inside the sandbox folder or the starter repository an agent program would walk up and load the
      repository's `AGENTS.md` (written for a creator's coding assistant), and `host/` and `private/` would be a
      parent-directory listing away. A folder that exists and is not empty, or that is, contains or sits in the
@@ -258,7 +259,7 @@ with a numeric `timeout`; V2 `mcp.servers.<name>` with a `timeout` object). `ENA
 10. **The stdio bridge is `broadbox call --bridge`**, built on the SDK, not the pull request #30
     `mcp_stdio_bridge.py` that 7.1 names for the runner. It serves `serve` only.
 11. **The `files` argument** of `check_submission` and `submit` over plain MCP (8.5, 17.5) is not offered:
-    file answers are not built in this version (`server/AGENTS.md`, difference 2).
+    under `serve` the box server reads the agent's `submission/` itself (`server/AGENTS.md`, difference 2).
 12. **Older protocol revisions.** 7.1 names 2025-11-25 and 2026-07-28; the SDK also accepts the older
     handshake revisions, and they are not refused.
 13. **Hints.** Only true hints are sent (`readOnlyHint` on `describe`, `status`, `check_submission`;

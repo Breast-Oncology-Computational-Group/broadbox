@@ -16,7 +16,8 @@ ALL_TESTS = (
 FIRST_WORKFLOW = ("A1 A2 A3 A4 A5 A6 A7 A8 A11 B1 B2 B4 B5 B6 C1 C2 C3 C4 C7 D1 D2 D5 D7 E1 E2 E3 E6 E15 F4 H1 H2 "
                   "H5").split()
 # D4 since 2026-11-21: its `reach` part was removed (raw scores are the record) and `unreached_part` is not built.
-NOT_BUILT = "A9 A14 B3 B7 B9 B11 D4 E4 E8 E9 E11 E13 E14 E19 F5 G1 G2 G5 G6".split()
+# B11 and E8 (its part `runs_like_any_other`) since 2026-11-24, with program answers.
+NOT_BUILT = "A9 A14 B3 B7 B9 D4 E4 E9 E11 E13 E14 E19 F5 G1 G2 G5 G6".split()
 
 
 def test_the_policy_file_has_one_entry_for_every_test_of_13_7():
@@ -207,8 +208,8 @@ def test_d5_has_a_part_for_a_models_answer_without_experiments_with_its_own_ques
     assert rec.question("D5", "model_prior", model_score="0.70", compare_score="0.83",
                         compare="a short program that runs the experiments") == (
         "A model that answered from what it already knows, with no experiments, scores 0.70, against 0.83 for a "
-        "short program that runs the experiments. Can this question be answered without experiments, and if so, "
-        "what would make the experiments matter?")
+        "short program that runs the experiments. What does the model already know, and what would additional "
+        "experiments establish?")
     assert rec.question("D5") == rec.question("D5", "shortcut")      # the shortcut part's findings have no part
     assert "gains over a guess" in rec.question("D5")
 
@@ -228,13 +229,35 @@ def test_scientific_advisories_do_not_change_technical_or_leakage_severity():
 
     policy = load_policy()
     rec = Recorder(policy)
-    for test, part, kind in (("A10", None, None), ("C3", None, "best_known"), ("C4", None, None),
-                             ("C12", "cannot_separate", None), ("D5", "model_prior", None),
+    for test, part, kind in (("C3", None, "best_known"), ("C4", None, None),
+                             ("C12", "cannot_separate", "best_known"), ("D5", "model_prior", None),
                              ("D5", None, None), ("D6", None, "true_answer"), ("H3", "shortcut", None)):
         f = rec.fail(test, "finding", "consider", part=part, reference_kind=kind)
         assert f.status == "flag" and f.to_dict()["advisory"] is True
-    for test, part, kind in (("A3", None, None), ("C3", None, "true_answer"), ("E3", "never_shown", None),
-                             ("E3", "in_code", None), ("E10", "empty_list", None), ("H3", "not_sure", None),
-                             ("C12", "slow", None)):
+    # Kevin, 2026-11-24: A10 catches an oracle that ignores its input, and C12 `cannot_separate` against the true
+    # answer catches broken scoring; both stay required. Against a best-known answer C12 is an advisory.
+    for test, part, kind in (("A3", None, None), ("A10", None, None), ("C3", None, "true_answer"),
+                             ("C12", "cannot_separate", "true_answer"), ("C12", "cannot_separate", None),
+                             ("E3", "never_shown", None), ("E3", "in_code", None), ("E10", "empty_list", None),
+                             ("H3", "not_sure", None), ("C12", "slow", None)):
         f = rec.fail(test, "finding", "fix", part=part, reference_kind=kind)
-        assert f.status in ("flag", "hard_failure") and not f.advisory
+        assert f.status in ("flag", "hard_failure") and not f.advisory, (test, part, kind)
+
+
+def test_a_flag_about_the_science_is_worked_through_with_the_scientist():
+    # Kevin, 2026-11-24: when a flag shows a real problem the assistant suggests changes and makes the one the
+    # scientist chooses; it never changes the science on its own, or only to clear the flag. The old fixes of C4,
+    # C5, C12, D2 and D5 told it to change the science outright.
+    from pathlib import Path
+
+    import broadbox.check as package
+    from broadbox.check.semantic import COARSE_FIX, MODEL_FIX, WITH_THE_SCIENTIST
+
+    source = "\n".join(p.read_text(encoding="utf-8") for p in Path(package.__file__).parent.glob("*.py"))
+    for old in ("or change the measure so that it separates them", "make `instances` vary it; otherwise",
+                "Improve the strategy, raise the budget", "If the shortcut should score low, change the measure",
+                "take away what lets a model answer", "Choose a main result on which", "use a finer primary result"):
+        assert old not in source, old
+    assert source.count("+ WITH_THE_SCIENTIST") == 6
+    assert "make the one they choose" in MODEL_FIX and WITH_THE_SCIENTIST in MODEL_FIX
+    assert "nothing in it should change" in COARSE_FIX

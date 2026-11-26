@@ -68,6 +68,16 @@ def oracle_answers_invalid_request(folder):
          "        return {\"error\": \"unknown nutrient\"}\n")
 
 
+def oracle_ignores_hidden_system(folder):
+    edit(folder / "sandbox.py", 'return {"growth": 3 + sum(hidden["effects"][n] for n in request["nutrients"])}',
+         'return {"growth": 3 + len(request["nutrients"])}')
+
+
+def oracle_ignores_request(folder):
+    edit(folder / "sandbox.py", 'return {"growth": 3 + sum(effects[n] for n in request["nutrients"])}',
+         'return {"growth": 3 + sum(effects.values())}')
+
+
 def evaluate_returns_zero_for_missing(folder):
     edit(folder / "sandbox.py", "stated, truth = submission[\"effects\"], hidden[\"effects\"]",
          "stated, truth = submission.get(\"effects\") or dict.fromkeys(NAMES, 0), hidden[\"effects\"]")
@@ -242,6 +252,12 @@ CASES = [
     Case("oracle answers an invalid request with an error-shaped report", "nutrient-effects",
          "an unknown nutrient reaches `oracle`, which returns {\"error\": ...}", oracle_answers_invalid_request,
          "A6", "hard_failure", ("examples/refused/unknown_nutrient.json", "must be refused", "request format")),
+    Case("the oracle ignores the hidden system", "nutrient-effects",
+         "every check world returns the same report for each request", oracle_ignores_hidden_system,
+         "A10", "flag", ("another check world", "`hidden` argument", "sandbox.py: oracle")),
+    Case("the oracle ignores the request", "nutrient-effects-fixed",
+         "every request returns the same report", oracle_ignores_request,
+         "A10", "flag", ("the same report", "`request` argument", "sandbox.py: oracle")),
     Case("evaluate returns 0 for a missing answer", "nutrient-effects",
          "`evaluate` scores an absent answer as 0", evaluate_returns_zero_for_missing,
          "C7", "hard_failure", ("effect_error", "missing", "sandbox.py: evaluate")),
@@ -305,7 +321,7 @@ CASES = [
          "E1", "hard_failure", ("token", "lab/experiments")),
     Case("a give-away word in agent-visible text (case 4)", "nutrient-effects",
          "a field description uses a listed give-away word", giveaway_word_in_field_description,
-         "E10", "hard_failure", ("additive", "giveaway_words")),
+         "E10", "flag", ("additive", "giveaway_words")),
     Case("the instructions name a file that is not in the run (case 19)", "nutrient-effects",
          "the instructions point at `data/plates.csv`", instructions_name_a_missing_file,
          "F1", "flag", ("data/plates.csv", "instructions.md")),
@@ -356,6 +372,19 @@ def test_a_sound_sandbox_has_no_hard_failure_and_only_its_known_flags(base, tmp_
     assert "hard_failure" not in found.values() and "error" not in found.values()
     assert {t for t, s in found.items() if s == "flag"} == SOUND_FLAGS[base]
     assert result.exit_code == 0
+
+
+def test_a10_asks_about_the_hidden_system_or_the_request(tmp_path):
+    # A10's question names what the reports never depended on: the hidden system, or with one fixed world, the
+    # request (2026-11-24, after "what is A10?").
+    for base, plant, what in (("nutrient-effects", oracle_ignores_hidden_system, "which hidden system it was run on"),
+                              ("nutrient-effects-fixed", oracle_ignores_request, "what was asked")):
+        folder = copy_sandbox(base, tmp_path / base)
+        plant(folder)
+        a10 = next(f for f in findings(check(folder), "A10") if f["status"] == "flag")
+        assert a10["question"] == (f"In BroadBox's test, what an experiment returned never depended on {what}. Can "
+                                   "an experiment then tell the agent anything about the hidden system?")
+        assert a10["answered_by"] == "assistant"
 
 
 def test_a_crash_message_never_reaches_the_report(tmp_path):

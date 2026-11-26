@@ -131,9 +131,11 @@ def test_one_test_can_carry_a_note_of_each_kind_for_parts_that_go_to_different_p
     assert h3["shortcut"]["note_by"] == "assistant" and h3["not_sure"]["note_by"] == "scientist"
     assert {f["note_state"] for f in h3.values()} == {"answered"} and result.report["unused_notes"] == []
     assert result.readiness["flags_without_note"] == 0
-    assert (result.readiness["flags_for_scientist"], result.readiness["flags_for_assistant"]) == (2, 1)
-    assert "Questions for you (flags): 2, both answered. Technical flags your assistant answers: 1, answered." \
-        in flat(result.text)
+    # H3's shortcut part is a scientific advisory (2026-11-24): counted apart, never among the assistant's flags.
+    assert (result.readiness["flags_for_scientist"], result.readiness["flags_for_assistant"]) == (2, 0)
+    assert result.readiness["advisory_flags"] == 1 and result.readiness["advisory_flags_without_note"] == 0
+    assert "Questions for you (flags): 2, both answered. Scientific advisories (optional notes): 1, 0 without a " \
+        "note." in flat(result.text)
 
 
 def test_a_note_by_the_assistant_on_a_hard_failure_is_no_exception_request(sandbox):
@@ -307,8 +309,8 @@ def test_a_model_that_knows_the_answer_without_experiments_is_a_question_for_the
     assert result.readiness["advisory_flags_without_note"] >= 1
     assert result.report["variants"][0]["gates"]["gate_1"]["status"] == "pass"
     assert re.fullmatch(r"A model that answered from what it already knows, with no experiments, scores 1\.00, "
-                        r"against 0\.\d\d for a short program that runs the experiments\. What does the model already "
-                        r"know, and what would additional experiments establish\?",
+                        r"against 0\.\d\d for a short program that runs the experiments\. What does the model "
+                        r"already know, and what would additional experiments establish\?",
                         model["question"])
     assert re.search(r"A model's answer without experiments \(`baselines/no-experiments\.json`, from test-model-1\) "
                      r"beats random guessing on `potency_rank_correlation` and gets more than half of what "

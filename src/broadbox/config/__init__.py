@@ -13,6 +13,7 @@ from .external import (
     required_functions,
 )
 from .model import (
+    Executor,
     Experiment,
     Field,
     FinalEvaluation,
@@ -43,7 +44,7 @@ from .reader import FILE_NAME, read_sandbox, read_sandbox_data, read_sandbox_tex
 from .rubric import Rubric, RubricQuestion, read_rubric, rubric_problems
 
 __all__ = [
-    "FILE_NAME", "HARD_FAILURE", "KINDS", "NOT_AVAILABLE", "VARIANT_ENTRIES", "Experiment", "Field",
+    "FILE_NAME", "HARD_FAILURE", "KINDS", "NOT_AVAILABLE", "VARIANT_ENTRIES", "Executor", "Experiment", "Field",
     "FinalEvaluation", "FinalSubmission", "Framing", "HeldOutSet", "Oracle", "OracleModel", "PointerError",
     "PrivatePointer", "Problem", "PublicPointer", "ReadResult", "Replay", "Result", "Rubric", "RubricQuestion",
     "Sandbox", "Task", "Variant", "availability", "canonical_json", "derive", "digest", "entry_paths",

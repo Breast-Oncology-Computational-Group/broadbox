@@ -22,10 +22,12 @@ from broadbox.runtime.examples import example_path
 from broadbox.spec import read_specification
 from broadbox.text import RunLimits, describe_sections, read_instructions_file, refusal_message
 from broadbox.text import results as words
+from broadbox.text.platform import SUBMISSION_FOLDER
 from broadbox.text.tools import argument_problems, tool_definitions
 
 from . import lab as labfiles
 from .clock import parse_stamp, stamp
+from .collect import FileStore, FolderCollector
 from .envelope import ToolResult, compact, failure, plain, success
 from .experiments import ExperimentPath
 from .handin import STAGE, STAGES, HandIn
@@ -70,6 +72,17 @@ class BoxServer(ExperimentPath, HandIn):
         examples = runtime.example_requests()
         self._example_request = examples[0] if examples else None
         self._lab = labfiles.LabFolder(lab_dir)
+        # File answers (8.5): the agent's `submission/` sits beside `lab/` in its working folder, and frozen copies
+        # of what was collected sit in the run folder's `files/`.
+        self.submission_dir = Path(lab_dir).parent / SUBMISSION_FOLDER
+        self._file_fields = self.variant.final_submission.file_fields
+        self._files = FileStore(self.run_dir / "files")
+        self._collector = FolderCollector(self.submission_dir)
+        self._program_fields = self.variant.final_submission.program_fields
+        self._executor_obj = None
+        self._example_program_digests = None
+        if self._file_fields or self._program_fields:
+            self.submission_dir.mkdir(parents=True, exist_ok=True)
         self._description = self._describe_sections()
         self._charged: list = []
         self._counts: dict = {}
@@ -322,7 +335,8 @@ class BoxServer(ExperimentPath, HandIn):
             public_lists=self.world.public, request_schema=self._request_schema, report_schema=self._report_schema,
             example_request=self._example_request if example_report is not None else None,
             example_report=example_report, limits=RunLimits(**limits),
-            rubrics={name: dict(r.raw) for name, r in self._rubrics().items()})
+            rubrics={name: dict(r.raw) for name, r in self._rubrics().items()},
+            example_requests=self.rt.example_requests() if self._program_fields else None)
 
     def description(self) -> dict:
         """What `describe` returns with no argument, without the budget and time: the four sections and the
@@ -586,17 +600,34 @@ class BoxServer(ExperimentPath, HandIn):
     def _sync_lab(self) -> None:
         """Make the lab folder equal the database: the description, the public lists, every charged
         experiment's files, the log and the notebook."""
-        self._lab.write_description(self.description())
-        self._lab.write_public(plain(self._agent_public))
+        self._write_lab(self._lab)
+
+    def _write_lab(self, lab) -> None:
+        """Write the lab folder's content from the database into `lab` (a `LabFolder`): the agent's own, or the
+        copy a program sees in the executor (8.7)."""
+        lab.write_description(self.description())
+        lab.write_public(plain(self._agent_public))
         lines = []
         for r in self._store.all("SELECT * FROM experiments WHERE status = 'charged' ORDER BY number"):
             request = parse_json(r["request"])
-            if not self._lab.has_experiment(r["number"]):
-                self._lab.write_experiment(r["number"], request, json.loads(r["report"]))
+            if not lab.has_experiment(r["number"]):
+                lab.write_experiment(r["number"], request, json.loads(r["report"]))
             lines.append(self._jsonl_line(r["number"], json.loads(r["stamp"])["at"], request, r["rationale"],
                                           dec(r["cost"]), r["report"]))
-        self._lab.write_log(lines)
-        self._lab.write_notebook(self._notebook_entries())
+        lab.write_log(lines)
+        lab.write_notebook(self._notebook_entries())
+
+    def _executor(self):
+        """The executor of this run's program answers (8.7), made on first use."""
+        if self._executor_obj is None:
+            from broadbox.executor import Policy
+
+            from . import programs
+
+            kind = self._settings.get("executor") or programs.default_kind(self._settings.get("backend", "worker"))
+            self._executor_obj = programs.make_executor(kind, Policy.from_config(self.variant.executor),
+                                                        self._settings.get("executor_image"))
+        return self._executor_obj
 
     def recover(self) -> int:
         """After a restart (7.5): release what a stopped box server left reserved, and write the lab folder and

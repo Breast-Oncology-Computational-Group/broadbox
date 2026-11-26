@@ -23,7 +23,7 @@ schema, write agent-facing text or loop over evaluation seeds: the box server do
 | `runtime/worker.py` | The sandbox worker process (JSON lines, one child per call) |
 | `runtime/backends.py` | `inline` and `worker` backends |
 | `runtime/docker.py` | `docker` backend, the default image recipe, the start-up probe and the image listing. Run on Linux arm64 only (below) |
-| `runtime/wire.py`, `runtime/loader.py` | Values across the boundary; loading files by path |
+| `runtime/wire.py`, `runtime/loader.py` | Values across the boundary (the markers, `ArrayFile`); loading files by path |
 | `replay/` | The kit: `table.py`, `kit.py` (`ReplayKit`), `measures.py`, `strategies.py` |
 | `strategy.py` | `@strategy`, `Box` interface, `discover`, `run_strategy` |
 
@@ -47,7 +47,7 @@ One `Runtime` serves one sandbox folder, task and variant, and any number of run
 | `rt.problems` | `list[config.Problem]`: the reader's problems, plus files that fail to import, missing called-for functions (`config.function_problems`), replay-table problems, held-out sets that cannot be resolved |
 | `rt.sandbox`, `rt.base_variant` | The configuration as read |
 | `rt.variant` | The variant with derived entries applied by `config.derive`: the kit's request and report schemas (in the effective configuration and its digest) and the static public lists (`variant.public_lists`) |
-| `rt.functions` | Callable functions, kit-supplied included: subset of `oracle`, `evaluate`, `instances`, `cost`, `validate_request`, `validate_submission` |
+| `rt.functions` | Callable functions, kit-supplied included: subset of `oracle`, `evaluate`, `instances`, `cost`, `validate_request`, `validate_submission`, `validate_prediction` |
 | `rt.supplied` | `{function: "sandbox.py" \| "public.py" \| "replay kit"}` |
 | `rt.has_instances` | Worlds are built from seeds |
 | `rt.kit` | The `ReplayKit` (host side), or None |
@@ -61,6 +61,7 @@ One `Runtime` serves one sandbox folder, task and variant, and any number of run
 | `rt.cost(request, public)` | `Quote` \| `Problems` \| `Fault`. Without `cost`, `Quote(experiment.price, "price")` |
 | `rt.validate_request(request, public, history=(), notes=None)` | `Problems` \| `Fault`: the kit's public rules first, then `validate_request` |
 | `rt.validate_submission(submission, public, history=())` | `Problems` \| `Fault` (empty when not defined) |
+| `rt.validate_prediction(request, prediction, public)` | `Problems` \| `Fault` (empty when not defined): one prediction of a program answer (8.7). `prediction` must be plain JSON: replace each numpy array with `{"shape": [...], "dtype": "float64"}` first |
 | `rt.held_out(world) -> {name: HeldOutSet}` | Each declared set with its cases and truths. **Host only** |
 | `rt.matcher(world) -> HeldOutMatcher` | The same-case rule of the listed sets, from public information only |
 | `rt.reference(world) -> Reference \| None` | `answer` (scored fields, the shape `evaluate` receives), `kind`, `ceiling` (kit only) |
@@ -90,6 +91,7 @@ What the box server passes with `oracle` and `evaluate`. Plain data; `to_dict()`
 | `settings` | None | `context.settings` in final mode; None means `final_evaluation.settings` |
 | `exclude` | `{}` | `{set: [case ids]}` removed from `hidden["held_out"]`: the second call for a secret set |
 | `result_set` | None | A wet task's loaded results, handed to `evaluate` as `hidden["result_set"]` (10.3). None: no results are loaded, and the box server does not ask `evaluate` for the measured results |
+| `files_dir` | None | The host path of a read-only folder of frozen `.npy` files, for `evaluate` and final-mode `oracle` (8.7). Each `wire.ArrayFile` in the call's arguments reaches creator code as that file's array (below). Ignored in experiment mode |
 
 ### Outcomes (`runtime/outcomes.py`)
 
@@ -387,6 +389,16 @@ a fresh process per call with the whole private upload).
   nothing. Image: `DOCKERFILE` in `docker.py` (`python:3.12-slim`, the `broadbox` wheel, `requirements.txt`,
   the code at `/sandbox` without `private/`, `strategies/` and `local/`); `prepare_context(sandbox, wheel, out)`,
   `build_command`, `image_tag`, `probe_command` (test A1), `listing_command` (test E15).
+- A call with `Call.files_dir`: `inline` and `worker` hand the worker the host path in the call's context.
+  `docker` stages the folder for that one call (`stage_files`, in a `files-*` folder beside the private copies)
+  and adds `--volume <copy>:/broadbox/files:ro` to that call's `evaluation` container; the context then names
+  `/broadbox/files`. The copy is removed when the call ends, whatever its outcome. Only regular files named
+  `<sha256 hex>.npy` are staged. A file is hard-linked when it is on the same file system as the temporary folder
+  (`TMPDIR`) and already readable by other users, since a hard link shares the frozen file's mode; otherwise it
+  is copied with mode 0644. The folder is 0755. A folder that cannot be listed is `Fault("bad_return")`
+  without a container. **Not run in a container**: the build Mac has no Docker, so
+  `tests/runtime/test_runtime_docker.py` checks the command, the staging and the call's plumbing with a stand-in
+  `docker` that runs the local worker.
 
 ### The docker backend: where it has run, and what the first run found
 
@@ -431,14 +443,16 @@ JSON lines, one object per line:
 
 `args`: `instances` `{seed, variant}`; `oracle` `{request, hidden}`; `evaluate` `{hidden, submission}`; `cost`
 `{request, public}`; `validate_request` `{request, public, history, notes?}`; `validate_submission`
-`{submission, public, history}`. `context`: `variant, task, mode, settings, log, stage, overlap, repeats,
-noise_key (hex), request_key, counts, evaluation_seed`. Outcome kinds: `return` (`value`), `report`,
-`refused`, `pending`, `invalid_input` (public-only), `fault` (`reason`, `detail`). A `File` travels as
+`{submission, public, history}`; `validate_prediction` `{request, prediction, public}`. `context`: `variant,
+task, mode, settings, log, stage, overlap, repeats, noise_key (hex), request_key, counts, evaluation_seed`, and
+`files_dir` for a final-mode call with a files folder. Outcome kinds: `return` (`value`), `report`, `refused`,
+`pending`, `invalid_input` (public-only), `fault` (`reason`, `detail`). A `File` travels as
 `{"__broadbox_file__": {name, media_type, data (base64)}}`, a binary hidden part as
-`{"__broadbox_bytes__": base64}`.
+`{"__broadbox_bytes__": base64}`, an `ArrayFile` as `{"__broadbox_array_file__": {"name": "<sha256 hex>.npy"}}`.
 
 Time limits (6.2 rule 6): `oracle` `experiment.max_seconds`; final-mode `oracle` and `evaluate`
-`final_evaluation.max_minutes` × 60; public-only functions 2 s; `instances` 300 s.
+`final_evaluation.max_minutes` × 60; public-only functions (`cost`, `validate_request`, `validate_submission`,
+`validate_prediction`) 2 s; `instances` 300 s.
 
 ## Values across the boundary
 
@@ -446,9 +460,19 @@ Creator code receives plain JSON values: exact decimals (from `parse_json`) arri
 `int`. What it returns must be JSON with finite numbers; numpy scalars are accepted. Reports come back with
 floats; `Report.cost` is a `Decimal` read by its shortest form.
 
+**Frozen arrays (program answers, 8.7).** A prediction's numpy arrays are frozen by the caller as `.npy` files
+named `<sha256 hex of the file's bytes>.npy` in one folder per run. Put `wire.ArrayFile(name)` where the array
+goes in `evaluate`'s submission (or a final-mode `oracle`'s arguments) and pass the folder as `Call.files_dir`:
+only the name crosses the worker's standard input. Creator code receives a read-only numpy array,
+`numpy.load(<folder>/<name>, mmap_mode="r", allow_pickle=False)` (a `numpy.memmap`; writing to it raises
+`ValueError`). The name must match `^[0-9a-f]{64}\.npy$` both when the host encodes the marker and when the
+worker opens it, so no name reaches outside the folder. A bad name, a missing file, or a file numpy cannot open
+without unpickling ends the call as `Fault("bad_return")` whose detail begins "the call's arguments", before any
+creator code runs. Without a files folder the marker is left as the plain mapping it is.
+
 ## Not built in this version
 
-`notes_feedback`, `case_key`, `uninformed`, `validate_prediction`, `stage_inputs`, `parse_results` are not
+`notes_feedback`, `case_key`, `uninformed`, `stage_inputs`, `parse_results` are not
 called (a sandbox that defines them is not refused here). Also not built: a `{"pick": n}` in secret mode (needs
 the host's seed secret and the world set); the world record's `marker` and `world_card`; `context.cohort`;
 `judge_questions` from a private rubric; the loop over evaluation seeds, aggregation, statuses across seeds and
@@ -537,6 +561,16 @@ in the worker (every call carries its hidden state); `oracle.gap_rule: model`.
     code. It is not combined with `per`: "average over some columns, then compare inside groups of others" has
     no clean single meaning, and two results say either part plainly.
 
+24. **Program answers' arrays** (8.7 says arrays are frozen as `.npy` files and that `validate_prediction`
+    exists; it does not say how they reach creator code). An array reaches `evaluate` as a read-only
+    memory-mapped array and never as data on the protocol stream, which a prediction of about 114 MiB per case
+    would fill. The worker does not check a file's digest against its name: the name is the freezer's, and
+    reading every byte would undo the memory map. `files_dir` is ignored in experiment mode, where no prediction
+    exists yet and the docker `sandbox` container has no files mount. A final-mode `oracle` request holding an
+    `ArrayFile` is keyed for noise by its marker, that is by the file's digest. `validate_prediction` runs on the
+    `public` channel like `validate_request` and receives no arrays, only the caller's shape-and-dtype
+    descriptors.
+
 ## Easy to get wrong in the box server
 
 - Parse requests with `broadbox.config.parse_json` before validating against the served schema: its numeric
@@ -555,3 +589,10 @@ in the worker (every call carries its hidden state); `oracle.gap_rule: model`.
 - Never use the `inline` backend for an agent's run: creator code would share the server's process.
 - `rt.public(world)` is both what `describe` shows (with the configuration's text) and what the kit's strategies
   read under `"public"`.
+- Replace every numpy array in a prediction with `{"shape": [...], "dtype": ...}` before
+  `rt.validate_prediction`; an array left in is a `bad_return` fault. For `evaluate`, freeze it and pass
+  `wire.ArrayFile(name)` with `Call(mode="final", files_dir=...)`.
+- A mapping whose only key is a marker (`__broadbox_array_file__`, `__broadbox_bytes__`, `__broadbox_file__`,
+  `__broadbox_upload__`) is read as that marker on the worker side wherever it sits in the arguments (an array
+  file only when the call has a files folder). Agent-written JSON (an answer, a request) can hold one; refuse or
+  escape such keys before they reach the runtime.

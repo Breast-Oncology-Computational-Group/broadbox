@@ -1,16 +1,20 @@
 """The docker backend's commands, mounts and build context, without Docker. The backend itself was run with
 Docker on Linux arm64 (see `src/broadbox/runtime/AGENTS.md`); these tests hold what that run found."""
 
+import errno
+import hashlib
 import json
 import os
 import stat
+import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 from runtime_paths import NUTRIENT_FIXED
 
 from broadbox.config import read_sandbox
-from broadbox.runtime import docker
+from broadbox.runtime import Call, docker, open_runtime, wire
 
 
 def test_docker_run_command_has_no_network_and_mounts_private_read_only(tmp_path):
@@ -154,3 +158,169 @@ def test_a_failed_build_is_reported_by_pips_own_words_not_the_dockerfiles_last_l
                     "versions: none) ERROR: No matching distribution found for nosuchpackage==9.9.9")
     assert docker.build_failure("step 1\nstep 2\nno space left on device\nend") == \
         "step 2 no space left on device end"
+
+
+# --- A call's files folder (frozen `.npy` arrays, contract 8.7) --------------------------------------------------
+
+def _hex_npy(seed: str) -> str:
+    return hashlib.sha256(seed.encode()).hexdigest() + ".npy"
+
+
+def test_only_an_evaluation_call_mounts_a_files_folder_read_only_at_a_fixed_path(make_sandbox, tmp_path):
+    folder = make_sandbox()
+    backend = docker.DockerBackend(folder, image="img:1", variant_config=read_sandbox(folder).sandbox.task()
+                                   .variant("default"))
+    staged = tmp_path / "staged"
+    staged.mkdir()
+    try:
+        argv = backend.argv("evaluation", "broadbox-x-evaluation-1", staged)
+        assert f"{staged.resolve()}:/broadbox/files:ro" in argv
+        assert argv.index(f"{staged.resolve()}:/broadbox/files:ro") < argv.index("img:1")
+        assert sum(a == "--volume" for a in argv) == 2
+        assert not any(a.endswith(":/broadbox/files:ro") for a in backend.argv("evaluation"))
+        for channel in ("sandbox", "public"):
+            assert not any(a.endswith(":/broadbox/files:ro") for a in backend.argv(channel, None, staged))
+    finally:
+        backend.close()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="file modes and hard links")
+def test_staged_files_are_hard_links_when_readable_by_all_and_copies_otherwise(tmp_path):
+    source = tmp_path / "frozen"
+    source.mkdir()
+    shared, private = _hex_npy("shared"), _hex_npy("private")
+    (source / shared).write_bytes(b"shared")
+    (source / shared).chmod(0o444)
+    (source / private).write_bytes(b"private")
+    (source / private).chmod(0o600)
+    (source / "notes.txt").write_text("not an array")
+    (source / _hex_npy("link")).symlink_to(source / shared)
+    (source / _hex_npy("folder")).mkdir()
+    out = docker.stage_files(source, tmp_path / "staged")
+    assert sorted(p.name for p in out.iterdir()) == sorted([shared, private])
+    assert stat.S_IMODE(out.stat().st_mode) == 0o755
+    assert (out / shared).stat().st_ino == (source / shared).stat().st_ino
+    assert stat.S_IMODE((out / shared).stat().st_mode) == 0o444
+    # Copied, because a hard link would have to change the frozen file's own mode to be readable.
+    assert (out / private).stat().st_ino != (source / private).stat().st_ino
+    assert stat.S_IMODE((out / private).stat().st_mode) == 0o644
+    assert stat.S_IMODE((source / private).stat().st_mode) == 0o600
+    assert (out / private).read_bytes() == b"private"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="file modes")
+def test_staging_falls_back_to_copies_when_a_hard_link_cannot_be_made(tmp_path, monkeypatch):
+    source = tmp_path / "frozen"
+    source.mkdir()
+    name = _hex_npy("a")
+    (source / name).write_bytes(b"a")
+    (source / name).chmod(0o644)
+
+    def cross_device(src, dst, **kwargs):
+        raise OSError(errno.EXDEV, "Invalid cross-device link")
+
+    monkeypatch.setattr(docker.os, "link", cross_device)
+    out = docker.stage_files(source, tmp_path / "staged")
+    assert (out / name).stat().st_ino != (source / name).stat().st_ino
+    assert stat.S_IMODE((out / name).stat().st_mode) == 0o644 and (out / name).read_bytes() == b"a"
+
+
+# A stand-in for `docker run` on a machine without Docker: it runs the local worker with the sandbox folder as
+# `/sandbox`, maps the files mount back to its host folder in each call's context, and logs each container's
+# volumes. It tests the backend's plumbing (staging, mount, context, removal), not the container.
+FAKE_DOCKER = """\
+import json, os, subprocess, sys
+
+args = sys.argv[1:]
+if not args or args[0] != "run":
+    sys.exit(0)
+volumes, i = {}, 1
+while args[i].startswith("-"):
+    if args[i] in ("-i", "--rm", "--read-only"):
+        i += 1
+        continue
+    if args[i] == "--volume":
+        host, inside, mode = args[i + 1].rsplit(":", 2)
+        volumes[inside] = host
+    i += 2
+command = args[i + 1:]
+command[command.index("--sandbox") + 1] = os.getcwd()
+with open(os.environ["FAKE_DOCKER_LOG"], "a") as log:
+    log.write(json.dumps({"volumes": volumes}) + "\\n")
+child = subprocess.Popen([sys.executable, *command[1:]], stdin=subprocess.PIPE, text=True)
+for line in sys.stdin:
+    message = json.loads(line)
+    context = message.get("context") or {}
+    if context.get("files_dir") in volumes:
+        context["files_dir"] = volumes[context["files_dir"]]
+    child.stdin.write(json.dumps(message) + "\\n")
+    child.stdin.flush()
+    if message.get("op") == "shutdown":
+        break
+child.stdin.close()
+sys.exit(child.wait())
+"""
+
+EVALUATE_ARRAY = """
+import os
+import numpy as np
+
+def oracle(request, hidden, context):
+    return {"growth": 1}
+
+def evaluate(hidden, submission, context):
+    array = submission["effects"]["A"]
+    return {"effect_error": float(array.sum()), "per_case": {"filename": array.filename,
+            "inode": os.stat(array.filename).st_ino, "writeable": bool(array.flags.writeable)}}
+"""
+
+
+@pytest.mark.skipif(os.name != "posix", reason="a fake docker executable")
+def test_an_evaluation_call_stages_mounts_and_removes_its_files_folder(make_sandbox, tmp_path, monkeypatch):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "docker").write_text(f"#!{sys.executable}\n" + FAKE_DOCKER)
+    (bin_dir / "docker").chmod(0o755)
+    log = tmp_path / "docker.log"
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("FAKE_DOCKER_LOG", str(log))
+    files = tmp_path / "frozen"
+    files.mkdir()
+    np.save(files / "x.npy", np.arange(5.0), allow_pickle=False)
+    name = hashlib.sha256((files / "x.npy").read_bytes()).hexdigest() + ".npy"
+    (files / "x.npy").rename(files / name)
+    (files / name).chmod(0o644)
+    rt = open_runtime(make_sandbox(EVALUATE_ARRAY), backend="docker", image="img:1")
+    try:
+        root = rt.backend._stage_root()
+        out = rt.evaluate(rt.build_world(), {"effects": {"A": wire.ArrayFile(name)}},
+                          Call(mode="final", files_dir=str(files)))
+        assert out.results["effect_error"].value == 10.0
+        mounted = [json.loads(line)["volumes"] for line in log.read_text().splitlines()]
+        [evaluation] = [v for v in mounted if "/broadbox/files" in v]
+        staged = Path(evaluation["/broadbox/files"])
+        assert staged.parent == root.resolve()
+        assert out.per_case["filename"] == str(staged / name) and out.per_case["writeable"] is False
+        assert out.per_case["inode"] == (files / name).stat().st_ino
+        assert not staged.exists() and (files / name).is_file()
+    finally:
+        rt.close()
+
+
+def test_a_files_folder_that_cannot_be_staged_is_a_fault_and_no_staged_copy_outlives_its_call(make_sandbox, tmp_path,
+                                                                                               monkeypatch):
+    folder = make_sandbox()
+    backend = docker.DockerBackend(folder, image="img:1", variant_config=read_sandbox(folder).sandbox.task()
+                                   .variant("default"))
+    try:
+        out = backend.call("evaluation", "evaluate", {}, {"files_dir": str(tmp_path / "missing")}, 1)
+        assert out["kind"] == "fault" and out["reason"] == "bad_return" and "cannot be staged" in out["detail"]
+        files = tmp_path / "frozen"
+        files.mkdir()
+        (files / _hex_npy("a")).write_bytes(b"a")
+        monkeypatch.setenv("PATH", str(tmp_path / "no-docker-here"))
+        with pytest.raises(OSError):
+            backend.call("evaluation", "evaluate", {}, {"files_dir": str(files)}, 1)
+        assert not list(backend._stage_root().glob("files-*"))
+    finally:
+        backend.close()

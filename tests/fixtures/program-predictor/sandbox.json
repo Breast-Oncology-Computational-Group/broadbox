@@ -1,0 +1,48 @@
+{
+  "name": "decay-predictor",
+  "authors": ["A. Scientist"],
+  "oracle": {"kind": "dry"},
+  "framing": {"origin": "invented_modelled"},
+  "budget": 20,
+  "repeats": "fresh",
+  "experiment": {
+
+    "request_schema": {
+      "type": "object",
+      "properties": {
+        "amplitude": {"enum": [0.5, 1, 2, 4], "description": "The size of the pulse that starts the signal."},
+        "times": {"type": "array", "items": {"enum": [0, 1, 2, 3, 4, 5, 6, 7, 8]}, "minItems": 1, "maxItems": 5,
+                  "uniqueItems": true, "description": "The times at which the signal is read, in seconds."}
+      },
+      "required": ["amplitude", "times"],
+      "additionalProperties": false
+    },
+    "report_schema": {
+      "type": "object",
+      "properties": {
+        "readings": {"type": "array", "items": {"type": "number"},
+                     "description": "One noisy reading of the signal at each requested time, in order."}
+      },
+      "required": ["readings"],
+      "additionalProperties": false
+    }
+  },
+  "held_out": {
+    "suite": {"mode": "secret", "kind": "new_condition", "cases": "private:suite.json", "strict": "report_only"}
+  },
+  "final_submission": {
+    "fields": {
+      "predictor": {
+        "type": "program", "entry": "predictor.py:predict", "predicts": "suite",
+        "arguments": {"n_samples": 8}, "seed_argument": "seed",
+        "prediction_schema": {"type": "object", "properties": {"samples": {"type": "array"}},
+                              "required": ["samples"], "additionalProperties": false},
+        "description": "A Python function that predicts the readings of an experiment it has not seen: n_samples possible outcomes, one row per sample and one column per requested time."
+      }
+    }
+  },
+  "results": [
+    {"name": "error", "direction": "lower", "truth": "invented",
+     "meaning": "Mean absolute difference between the mean of the predicted samples and the stored reading, over every time of every hidden experiment."}
+  ]
+}

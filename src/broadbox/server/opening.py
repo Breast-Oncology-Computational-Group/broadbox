@@ -98,7 +98,8 @@ def open_run(sandbox, *, run_dir, task: str = "default", variant: str = "default
              backend: str = "worker", store=None, host_secret: bytes | None = None, purpose: str = "creator_local",
              opening_message=None, identity: dict | None = None, fault_limit: int | None = FAULT_LIMIT,
              scoring_version=1, run_id: str | None = None, world_set: str | None = None,
-             source: str = "local") -> BoxServer:
+             source: str = "local", executor: str | None = None, executor_image: str | None = None,
+             allow_local_executor: bool = False) -> BoxServer:
     """Start one run and return its box server.
 
     - `sandbox`: a sandbox folder, or an open `Runtime` (then `task`, `variant`, `backend`, `store` and
@@ -118,6 +119,12 @@ def open_run(sandbox, *, run_dir, task: str = "default", variant: str = "default
     - `host_secret`: the host's seed secret, from which the evaluation seeds are derived (10.7). Without one
       (and with none on the runtime) the run draws its own at random and keeps it in `host/evaluation.secret`,
       so no agent can work out the seeds in advance; the records say which, never the value.
+    - `executor`, `executor_image`: where a program answer runs (8.7): `docker` (a fresh container per request,
+      in `executor_image` or the default executor image) or `local` (a plain process, no isolation; only for
+      `purpose: creator_local`). Default: `docker` with the `docker` backend, else `local`.
+    - `allow_local_executor`: for `broadbox check` only. It opens its probe runs with other purposes
+      (`standard`, to see what a real run shows) and runs the `local` executor in quick mode, so it skips the
+      rule above. Never set it for a run an agent plays.
 
     The returned box server holds the run lock until `shutdown()`: a run has exactly one live box server.
     Raises `RunOpenError` when another one is serving this run folder.
@@ -162,6 +169,18 @@ def open_run(sandbox, *, run_dir, task: str = "default", variant: str = "default
             opening = {"instructions_digest": opening_message.instructions_digest,
                        "opening_message_digest": opening_message.opening_message_digest,
                        "run_rules_version": opening_message.run_rules_version}
+        executor_kind = None
+        if rt.variant.final_submission.program_fields:
+            from . import programs
+
+            executor_kind = executor or programs.default_kind(rt.backend.name)
+            if executor_kind not in programs.EXECUTOR_KINDS:
+                raise ValueError(f"unknown executor {executor_kind!r}: use local or docker")
+            if not allow_local_executor:
+                try:
+                    programs.check_allowed(executor_kind, purpose)
+                except programs.ExecutorRefused as e:
+                    raise RunOpenError(str(e)) from None
         secret = host_secret if host_secret is not None else rt.host_secret
         secret_source = SECRET_FROM_HOST
         if secret is None:
@@ -170,7 +189,7 @@ def open_run(sandbox, *, run_dir, task: str = "default", variant: str = "default
         settings = {"sandbox_dir": str(rt.folder), "backend": rt.backend.name, "lab_dir": str(lab_dir),
                     "limits": limit_values, "purpose": purpose, "fault_limit": fault_limit,
                     "scoring_version": scoring_version, "opening": opening, "identity": identity or {},
-                    "evaluation_secret": secret_source}
+                    "evaluation_secret": secret_source, "executor": executor_kind, "executor_image": executor_image}
         db = Store(database)
         with db.tx() as conn:
             conn.execute(

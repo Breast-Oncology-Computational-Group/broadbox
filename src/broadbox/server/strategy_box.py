@@ -61,12 +61,18 @@ class StrategyBox:
         return self._see(self._server.run_experiment(arguments).content)
 
     def check_submission(self, answer: dict) -> dict:
-        return self._see(self._server.check_submission({"answer": answer}).content)
+        return self._see(self._server.check_submission({"answer": self._staged(answer)}).content)
 
     def submit(self, answer: dict) -> dict:
         if self._entry_at != self._experiments_run:
             self.write_notebook(words.strategy_final_entry(self.name))
-        return self._see(self._server.submit({"answer": answer}).content)
+        return self._see(self._server.submit({"answer": self._staged(answer)}).content)
+
+    def _staged(self, answer):
+        """A strategy hands in the whole answer as one value. A field the declaration hands in as a file is
+        written to `submission/` first, as an agent would write it (8.5): a `file` field's value is its bytes,
+        its text, or the path of a file."""
+        return self._server.stage_answer(answer)
 
 
 @dataclass(frozen=True)

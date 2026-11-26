@@ -215,11 +215,14 @@ def typed_box(nutrient_box):
 
 
 def test_every_built_field_type_accepts_a_good_answer_and_stores_it_canonically(typed_box):
-    assert typed_box.check_submission({"answer": GOOD}).content["ok"]
-    result = typed_box.submit({"answer": GOOD}).content
+    # `media` is a set, always handed in as a file (8.5): `stage_answer` writes it to submission/media.jsonl.
+    assert typed_box.check_submission({"answer": typed_box.stage_answer(GOOD)}).content["ok"]
+    result = typed_box.submit({"answer": typed_box.stage_answer(GOOD)}).content
+    media_bytes = (typed_box.submission_dir / "media.jsonl").stat().st_size
     assert result["receipt"]["fields"] == {
         "count": "3", "best": "A", "order": "10 items", "top": "3 items", "ordered_top": "2 items",
-        "media": "2 members", "model": "one JSON value", "summary": f"{len(GOOD['summary'])} characters"}
+        "media": f"submission/media.jsonl, {media_bytes} bytes, 2 members", "model": "one JSON value",
+        "summary": f"{len(GOOD['summary'])} characters"}
     locked = typed_box.locked_submission()
     assert locked["top"] == ["A", "B", "C"]             # an unordered selection is stored in the list's order
     assert locked["ordered_top"] == ["J", "A"]          # an ordered one as sent
@@ -231,14 +234,15 @@ def test_a_set_and_an_unordered_selection_lock_to_the_same_digest_in_any_order(n
     digests = set()
     for top, media in ((["C", "A", "B"], [["B"], ["A", "C"]]), (["B", "C", "A"], [["A", "C"], ["B"]])):
         box = nutrient_box(config={"final_submission": {"fields": FIELDS}})
-        digests.add(box.submit({"answer": {**GOOD, "top": top, "media": media}}).content["receipt"]["digest"])
+        answer = box.stage_answer({**GOOD, "top": top, "media": media})
+        digests.add(box.submit({"answer": answer}).content["receipt"]["digest"])
     assert len(digests) == 1
 
 
 @pytest.mark.parametrize("field", sorted(BAD))
 def test_each_field_types_near_misses_are_refused_before_evaluate(typed_box, field):
     for value, rule in BAD[field]:
-        result = typed_box.submit({"answer": {**GOOD, field: value}})
+        result = typed_box.submit({"answer": typed_box.stage_answer({**GOOD, field: value})})
         content = is_free_refusal(result, "invalid_submission")
         assert content["locked"] is False
         assert all(p["field"].startswith(field) for p in content["problems"]), content["problems"]
@@ -250,7 +254,7 @@ def test_each_field_types_near_misses_are_refused_before_evaluate(typed_box, fie
 def test_every_problem_of_every_field_is_reported_at_once(typed_box):
     answer = {"count": 99, "best": "Z", "order": [], "top": [], "ordered_top": ["A", "A"], "media": [],
               "model": {}, "surprise": 1}
-    content = is_free_refusal(typed_box.submit({"answer": answer}), "invalid_submission")
+    content = is_free_refusal(typed_box.submit({"answer": typed_box.stage_answer(answer)}), "invalid_submission")
     assert [p["field"] for p in content["problems"]] == ["surprise", "count", "best", "order", "top", "ordered_top",
                                                          "media", "model.slope", "summary"]
     assert content["message"].startswith("Refused, not charged. Nothing was locked. This answer has 9 problems.")

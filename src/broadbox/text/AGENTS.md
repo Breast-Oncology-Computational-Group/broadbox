@@ -16,7 +16,7 @@ arguments. Nothing here imports `broadbox.runtime`, `broadbox.replay` or `broadb
 | `RunLimits(run_minutes, cpus, memory, disk, gpu, spend_cap_usd)`, `NO_SPEND_CAP` | The runner's six values; None keeps the placeholder |
 | `run_rules(variant)`, `budget_line(variant)`, `run_limits_block(variant)`, `repeat_sentence(variant)` | Part 1 and its lines |
 | `task_text(variant, *, instructions=None, spec=None, runner=None) -> (text, problems, is_default)` | Part 2 with variables filled |
-| `answer_format_text(variant, public_lists=None)`, `field_form(field, public_lists=None)` | Part 3 (8.1) |
+| `answer_format_text(variant, public_lists=None, example_requests=None)`, `field_form(field, public_lists=None)`, `program_form(field, executor, example_requests=None)` | Part 3 (8.1, 8.7) |
 | `evaluation_text(variant, *, rubrics=None)` | Part 4: the ten-line statement, plus a rubric's questions when shown to the agent |
 | `describe_sections(variant, *, instructions=None, spec=None, public_lists=None, request_schema=None, report_schema=None, example_request=None, example_report=None, limits=None, rubrics=None, section=None) -> dict` | 7.11: `task`, `experiments`, `final_submission`, `limits` as text |
 | `experiments_section(...)`, `limits_section(variant)`, `request_schema_for(variant, schema=None)` | Pieces of `describe`; the schema with `public:<name>` settings substituted |
@@ -79,10 +79,19 @@ arguments. Nothing here imports `broadbox.runtime`, `broadbox.replay` or `broadb
     rewriting the science.
 13. **The evaluation text** lists, for each judged result whose rubric is shown to the agent, only the
     questions that count toward that result.
-14. **File answers are inline in version 0.1.** The box server reads every field, a `set` and a field declared
-    `"as": "file"` included, from the inline `answer`, so the generated answer format and `describe` say
-    nothing about `submission/`. One switch, `FILE_ANSWERS_BUILT` in `answer_format.py` (with
-    `delivered_as_file(field)`), restores the file wording of 8.5 when file answers are built.
+14. **File answers (built 2026-11-24).** A field handed in as a file (`Field.delivered_as_file`) gets "Write
+    this field as the file `submission/<name>`" and a sentence on its format from `file_form`, read from the
+    file name's suffix. The answer format names the folder beside `lab/` and the 64 MiB total; its example with
+    empty values leaves file fields out. The `answer` argument's description says file fields are not in it.
+15a. **Program answers (built 2026-11-24).** A `program` field gets "Write this field as the folder
+    `submission/<folder>/`" and `program_form`: how the function is called (`predict(**request, n_samples=64,
+    seed=<seed>)`), the prediction's rules (`prediction_schema` rendered, or the report format), that numpy
+    arrays are kept, where it runs (the executor image's Python and packages, `docker.PACKAGES`, which the
+    `local` executor does not match: its run check says it ran unisolated), every limit, the run check, how a
+    failed case affects the result, and the example requests (`answer_format_text(..., example_requests=)`,
+    passed by the box server and `serve` from `rt.example_requests()`). When every field is a file or a
+    folder, the answer format says to send `answer` as `{}`. Refusals: `run_check_failed_message`;
+    `executor_fault_message` for a platform failure, which says the fault is BroadBox's, not the program's.
 15. **F2 compares only what the creator wrote or BroadBox states.** `configured_number_flags` compares a number
     with values under the entries the file wrote (`variant.written`) and with the limits BroadBox states to the
     agent (`budget`, `experiment.limit`, `limits.run_minutes`, `limits.report_bytes`, and the runner's run

@@ -174,7 +174,7 @@ scientist's five steps (open a new terminal window, paste the `cd` line, start t
 settings, give it the opening message, keep BroadBox running) and the warning that the agent can read every
 file. Then come the address and the credential, the ready-to-paste settings for Claude Code, Codex CLI and
 OpenCode, the agent's folder (`~/broadbox-trials/<run id>`, away from the sandbox and this repository, holding
-only `lab/`), and the file that holds the agent's first message. Give the steps as printed, with the lines for
+only `lab/`, and `submission/` when the answer has files), and the file that holds the agent's first message. Give the steps as printed, with the lines for
 their one agent program under step 3. This agent is not isolated: it can read every file on this computer,
 `private/` and its hidden answers included. Say so; with unpublished data, skipping it is reasonable.
 
@@ -267,7 +267,12 @@ results and never added to them. Nothing in a sandbox asks for any of this.
    scripted reference strategy is encouraged and never required; without one `check` raises a flag, and the
    scientist's note may name other evidence that the experiments are informative: a human-designed baseline, a
    known rule the evaluation recovers, positive and negative controls, or an expert's assessment. Write a
-   shortcut strategy for each shortcut the scientist named.
+   shortcut strategy for each shortcut the scientist named. When the scientist names a property their system
+   must always have that no test of `check` covers (mass is conserved, no reading is negative, the network has
+   no cycles), write it as an `assert` with a plain message in the function where it must hold. `check` then
+   reports a broken property as a crash at that line, the message is in `.broadbox/check-faults.log`, and
+   BroadBox's own run after submission hits the same `assert`. Compute what the message shows; never write a
+   hidden value into it.
 
 9. **The instruction file.** `instructions.md` is what the agent is told. `check` drafts it from the Question,
    the Hints, what the agent knows from the start and One experiment. The draft opens with a comment the agent
@@ -302,12 +307,24 @@ results and never added to them. Nothing in a sandbox asks for any of this.
       to confirm or correct each. Record each as confirmed or corrected, `{"test": "<id>", "variant": null,
       "note": "<the note>"}`, with no `by`. Never record such a note before they have seen it.
 
+    **When `check` is slow.** A run over a minute names its slowest tests and how long one experiment and one
+    scoring take. While you fix findings, rerun less: `broadbox check --only E3,F2` (test ids, or a level:
+    static, functional, semantic, leak) runs those tests and what they need, and `--depth light` runs every
+    test with fewer requests, random answers and repeats. Neither gives the ready status: run the standard
+    `check` again before you show the scientist the review sheet; `pack` runs it itself. Before a run that will
+    take more than a minute, tell the scientist how long, start it in the background if your tool can, and
+    offer one choice in a sentence: to go through what the run tests, or to keep working on something else
+    meanwhile. Let them choose; some want to follow every step, others want to keep moving.
+
     Ask the scientist in the science's words: never mention shuffled values, random families, percentiles,
     floors, tie widths or scaled scores. Notes go in `check_notes` in `sandbox.json`, which is public, so the
     agent can read every note: a note must not reveal the mechanism, a coded name or a hint the scientist did
     not choose. You know the hidden data, so screen your own drafts and notes most of all; when the scientist's
     words reveal too much, ask them to reword (`HELPER.md`, "Public text"). Never weaken a test to make a
-    failure go away. Never change the measure, the budget or the held-out cases without asking.
+    failure go away. A flag about the science is something to work through with the scientist: when it shows a
+    real problem, suggest changes and make the ones they choose; when it is intended, record their reason as
+    the note. Never change the question, the hidden system, what is held out, the results and how they are
+    measured, or the budget without them, and never just to make a flag go away.
 
 11. **Show the review sheet**, the top of `.broadbox/check-report.txt`: the table summary, one request and its
     report as the agent sees them, and the scores. Give the scientist scores only as the sheet states them,
@@ -328,9 +345,8 @@ results and never added to them. Nothing in a sandbox asks for any of this.
 12. **Get a model's answer without experiments** once the scientist has said "yes, this is my sandbox", and
     before the reviewer, so that the reviewer sees the result. A model that runs no experiment answers the task
     from what it already knows. A good score characterizes prior knowledge; it is not itself evidence of a
-    shortcut or a flawed task. It is never the official measure of learning: paired official runs should compare
-    the same model with no experiments, random valid experiments, and agent-selected experiments (see
-    `review/EXPERIMENTAL-CONTROLS.md`). The step is optional and never blocks. Skip it for a variant with a
+    shortcut or a flawed task. It is never the official measure of learning, which comes from BroadBox's own
+    runs after submission (`review/EXPERIMENTAL-CONTROLS.md`). The step is optional and never blocks. Skip it for a variant with a
     budget of 0, where every agent already answers without experiments, and for a lab sandbox scored only on
     sample results, where no real score exists to compare. Tell the scientist in one sentence what it is for,
     then, for each other variant:
@@ -353,8 +369,10 @@ results and never added to them. Nothing in a sandbox asks for any of this.
       knowing.
     - Run `check` again. It scores the file as "a model's answer without experiments", apart from the
       human-designed baselines. If that answer gets more than half of what experimenting adds, `check` asks
-      the scientist about it (D5, part `model_prior`): this is an advisory, not a required note or a reason to
-      change the task. Distinguish legitimate prior knowledge from unintended disclosure. If `check` reports hidden
+      the scientist about it (D5, part `model_prior`). It is a scientific advisory: a model may already know
+      the science, which alone is not a defect, and no note is required. If the scientist wants the agent to
+      have to find it out by experiment, suggest coding the names or holding out differently, and make the
+      change they choose. Tell legitimate prior knowledge apart from unintended disclosure. If `check` reports hidden
       values in the file (E3), the model reproduced the real data from memory: tell the scientist that the
       data may already be published, which is itself the answer to this step, and move the file to `local/`
       so that it is not shipped.

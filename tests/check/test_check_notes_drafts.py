@@ -99,9 +99,10 @@ def test_a_note_for_one_variant_answers_that_variant_only(sandbox):
     assert by_id(result, "small")["D5"]["note_state"] == "answered"
     assert "note" not in by_id(result, "large")["D5"]
     assert by_id(result, "small")["E10"]["note_state"] == by_id(result, "large")["E10"]["note_state"] == "answered"
-    assert result.report["counts"]["flag"] == 2 and result.report["counts"]["flags_without_note"] == 1
-    assert result.readiness["blocking_flags_without_note"] == 0
-    assert result.readiness["advisory_flags_without_note"] == 1
+    # D5 for "large" has no note, but D5 is a scientific advisory: it needs none, and is counted apart.
+    assert result.report["counts"]["flag"] == 2 and result.report["counts"]["flags_without_note"] == 0
+    assert result.readiness["flags"] == 1 and result.readiness["flags_without_note"] == 0
+    assert result.readiness["advisory_flags"] == 1 and result.readiness["advisory_flags_without_note"] == 1
     assert result.readiness["status"] == ONCE_FULL
     assert "{\"test\": \"D5\", \"variant\": \"large\", \"note\": \"...\"}" in " ".join(result.text.split())
     assert result.report["unused_notes"] == []        # the reviewer's note is left to `broadbox review`

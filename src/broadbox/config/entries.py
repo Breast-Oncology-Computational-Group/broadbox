@@ -7,8 +7,11 @@ the `Ctx`. Nothing here raises on bad input.
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 
+from .canonical import canonical_json
+from .model import ALWAYS_FILE_TYPES, AS_FILE_TYPES, EXECUTOR_CEILINGS, FILE_FORMATS, FILE_MIB_CEILING
 from .pointers import PRIVATE_PREFIX, PublicPointer, parse_pointer, private_path_problem
 from .problems import (
     CONTRADICTION,
@@ -571,11 +574,40 @@ def unknown_entry(ctx, key, path, known, extra_candidates=()):
     ctx.add(UNKNOWN_ENTRY, join(path, key), message, suggestion=hint)
 
 
+_CEILING = "That is BroadBox's ceiling for a program's resources (section 8.7)."
+
 # --- Final-submission fields (section 5.5) ------------------------------------------------------------------
 
 FIELD_TYPES = ["number", "choice", "text", "values", "json", "ranking", "selection", "set", "table", "file",
                "request", "program"]
-FIELD_TYPES_NOT_BUILT = {"table", "file", "program"}
+FIELD_TYPES_NOT_BUILT: set = set()
+
+
+class Choices(Spec):
+    """The allowed values of a `choice` column: `public:<name>`, or a list of text or numbers."""
+
+    expect = "`public:<name>` or a list of allowed values"
+
+    def check(self, value, path, ctx):
+        if isinstance(value, str):
+            return PublicRef().check(value, path, ctx)
+        if isinstance(value, list) and value and all(isinstance(v, (str, int, Decimal)) and not isinstance(v, bool)
+                                                     for v in value):
+            if len({canonical_json(v) for v in value}) != len(value):
+                ctx.invalid(path, f"`{path}` lists one value more than once.")
+                return MISSING
+            return value
+        ctx.wrong_type(path, self.expect, value)
+        return MISSING
+
+
+TABLE_COLUMN = Obj({
+    "type": Enum(["text", "number", "choice"]),
+    "description": Text(),
+    "min": Number(), "max": Number(), "integer": Bool(),
+    "from": Choices(),
+    "max_chars": Number(whole=True, minimum=1),
+}, required=("type",))
 
 FIELD_BASE = {
     "type": Enum(FIELD_TYPES, unavailable=FIELD_TYPES_NOT_BUILT),
@@ -600,7 +632,7 @@ FIELD_SETTINGS = {
     "ranking": {"of": PublicRef()},
     "selection": {"from": PublicRef(), "k": Number(whole=True, minimum=1), "ordered": Bool()},
     "set": {"count": Number(whole=True, minimum=1), "item": AnyObject(), "unique": Bool()},
-    "table": {"columns": AnyValue(), "max_rows": Number(whole=True, minimum=1)},
+    "table": {"columns": MapOf(TABLE_COLUMN, min_items=1), "max_rows": Number(whole=True, minimum=1)},
     "file": {"max_mib": Number(above=0), "suffix": Text()},
     "request": {},
     "program": {"folder": Text(), "entry": Text(), "predicts": Text(), "arguments": AnyObject(),
@@ -609,11 +641,129 @@ FIELD_SETTINGS = {
 
 FIELD_REQUIRED = {
     "choice": ("from",), "values": ("keys",), "json": ("schema",), "ranking": ("of",),
-    "selection": ("from", "k"),
+    "selection": ("from", "k"), "table": ("columns",), "program": ("entry", "predicts"),
 }
 
-# `as: file` is built for these types only ("values delivered as files"; a set is always a file).
-FILE_DELIVERY_BUILT = {"values", "set"}
+# A file name in `submission/`: one plain name, portable across file systems (8.5: no path that leaves the folder).
+SUBMISSION_FILE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
+INLINE_ONLY_TYPES = ("number", "choice", "json", "ranking", "selection")
+
+
+def _file_rules(out: dict, ftype, path, ctx) -> None:
+    """The delivery rules of 8.5: which types are files, and what a file name may be."""
+    delivery = out.get("as")
+    as_at = join(path, "as")
+    if ftype in ALWAYS_FILE_TYPES and delivery == "inline":
+        ctx.invalid(as_at, f"`{as_at}`: a `{ftype}` field is always handed in as a file. Leave `as` out.")
+    if ftype in INLINE_ONLY_TYPES and delivery == "file":
+        ctx.invalid(as_at, f"`{as_at}`: a `{ftype}` field is always handed in inline. Leave `as` out.")
+    is_file = ftype in ALWAYS_FILE_TYPES or (ftype in AS_FILE_TYPES and delivery == "file")
+    name = out.get("file")
+    file_at = join(path, "file")
+    if ftype == "program":
+        if name is not None:
+            ctx.invalid(file_at, f"`{file_at}`: a `program` is handed in as a folder. Name it with `folder`.")
+        return
+    if name is not None and not is_file:
+        ctx.invalid(file_at, f"`{file_at}` names the file of a field handed in as a file. Add `\"as\": \"file\"`, "
+                    "or leave `file` out.")
+        return
+    if name is not None and (not SUBMISSION_FILE_NAME.match(name) or name.endswith(".")):
+        ctx.invalid(file_at, f"`{file_at}` is `{name}`. A file name here is one plain name of letters, digits, "
+                    "`.`, `_` and `-`, at most 100 characters, starting with a letter or digit, with no folder, "
+                    "such as `predictions.csv`.")
+        return
+    if is_file and ftype in FILE_FORMATS:
+        lower = (name or "").lower()
+        if lower.endswith(".gz"):
+            lower = lower[:-3]
+        suffix = lower[lower.rfind("."):] if name and "." in lower else None
+        if name is not None and suffix not in FILE_FORMATS[ftype]:
+            ctx.invalid(file_at, f"`{file_at}` is `{name}`. A `{ftype}` file is read from its suffix: "
+                        + ", ".join(f"`{x}`" for x in FILE_FORMATS[ftype])
+                        + ", each optionally followed by `.gz`. For any other format, use a `file` field.")
+    if ftype == "file":
+        suffix = out.get("suffix")
+        if suffix is not None and (not suffix.startswith(".") or not SUBMISSION_FILE_NAME.match("x" + suffix)):
+            ctx.invalid(join(path, "suffix"), f"`{join(path, 'suffix')}` is a file ending such as `.pdb`.")
+        elif suffix is not None and name is not None and not name.lower().endswith(suffix.lower()):
+            ctx.invalid(file_at, f"`{file_at}` is `{name}`, which does not end in its `suffix` `{suffix}`.")
+        cap = out.get("max_mib")
+        if cap is not None and cap > FILE_MIB_CEILING:
+            ctx.invalid(join(path, "max_mib"), f"`{join(path, 'max_mib')}` is {cap}; the most a file may hold is "
+                        f"{FILE_MIB_CEILING} MiB.")
+
+
+ENTRY = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\.py:([A-Za-z_][A-Za-z0-9_]*)$")
+IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _program_rules(out: dict, path, ctx) -> None:
+    """A `program` field's settings (8.7): its folder, the entry function, the fixed arguments and the seed."""
+    folder = out.get("folder")
+    if folder is not None and (not SUBMISSION_FILE_NAME.match(folder) or "." in folder):
+        ctx.invalid(join(path, "folder"), f"`{join(path, 'folder')}` is `{folder}`. A folder name here is one plain "
+                    "name of letters, digits, `_` and `-`, starting with a letter or digit, such as `predictor`.")
+    entry = out.get("entry")
+    if entry is not None and not ENTRY.match(entry):
+        ctx.invalid(join(path, "entry"), f"`{join(path, 'entry')}` is `{entry}`. Write the file at the top of the "
+                    "folder and the function in it as `<file>.py:<function>`, such as `predictor.py:predict`.")
+    seed = out.get("seed_argument")
+    if seed is not None and not IDENTIFIER.match(seed):
+        ctx.invalid(join(path, "seed_argument"), f"`{join(path, 'seed_argument')}` is `{seed}`, which is not a "
+                    "Python keyword argument name. Write one such as `seed`.")
+    arguments = out.get("arguments")
+    if isinstance(arguments, dict):
+        for key in arguments:
+            if not IDENTIFIER.match(key):
+                ctx.invalid(join(join(path, "arguments"), key), f"`{join(join(path, 'arguments'), key)}`: each "
+                            "argument is passed by keyword, so its name must be a Python name such as `n_samples`.")
+            elif key == seed:
+                ctx.invalid(join(join(path, "arguments"), key), f"`{join(join(path, 'arguments'), key)}` is also "
+                            "the `seed_argument`, which BroadBox fills itself. Remove one.")
+
+
+def _table_rules(out: dict, path, ctx) -> None:
+    columns = out.get("columns") or {}
+    for name, spec in columns.items():
+        at = join(join(path, "columns"), name)
+        if not SUBMISSION_FILE_NAME.match(name) or "." in name:
+            ctx.invalid(at, f"`{at}`: a column name is letters, digits, `_` and `-`, starting with a letter or digit.")
+        kind = spec.get("type")
+        if kind == "choice" and "from" not in spec:
+            ctx.add(MISSING_ENTRY, join(at, "from"), f"`{join(at, 'from')}` is required for a `choice` column. Add "
+                    "`public:<name>` or a list of the allowed values.")
+        own = {"number": ("min", "max", "integer"), "choice": ("from",), "text": ("max_chars",)}.get(kind, ())
+        for key in ("min", "max", "integer", "from", "max_chars"):
+            if key in spec and kind and key not in own:
+                ctx.invalid(join(at, key), f"`{join(at, key)}` is not a setting of a `{kind}` column.")
+        lo, hi = spec.get("min"), spec.get("max")
+        if lo is not None and hi is not None and lo > hi:
+            ctx.invalid(at, f"`{at}`: `min` ({lo}) is above `max` ({hi}).")
+
+
+class FieldsSpec(MapOf):
+    """`final_submission.fields`: each field, and no two fields handed in as the same file."""
+
+    def check(self, value, path, ctx):
+        out = super().check(value, path, ctx)
+        if out is MISSING:
+            return out
+        seen: dict = {}
+        from .model import Field
+        for name, decl in out.items():
+            f = Field(name=name, type=decl.get("type"), description=None, role="scored", required=True,
+                      declaration=decl)
+            if f.type is None or not f.delivered_as_file:
+                continue
+            shown = f.folder_name if f.type == "program" else f.file_name
+            key = (shown or "").lower()
+            if key in seen:
+                ctx.invalid(join(path, name), f"`{join(path, name)}` and `{join(path, seen[key])}` are both handed "
+                            f"in as `submission/{shown}`. Give each its own "
+                            + ("`folder`." if f.type == "program" else "`file`."))
+            seen[key] = name
+        return out
 
 
 class FieldSpec(Spec):
@@ -663,9 +813,12 @@ class FieldSpec(Spec):
             if key not in value:
                 ctx.add(MISSING_ENTRY, join(path, key), f"`{join(path, key)}` is required for a `{ftype or 'field'}`"
                         f"{' field' if ftype else ''}. Add it.")
-        if out.get("as") == "file" and ftype and ftype not in FILE_DELIVERY_BUILT:
-            ctx.not_available(join(path, "as"), f"{join(path, 'as')}: file",
-                              f"A `{ftype}` field is delivered inline in this version; leave `as` out.")
+        if ftype:
+            _file_rules(out, ftype, path, ctx)
+        if ftype == "table":
+            _table_rules(out, path, ctx)
+        if ftype == "program":
+            _program_rules(out, path, ctx)
         lo, hi = out.get("min"), out.get("max")
         if lo is not None and hi is not None and lo > hi:
             ctx.invalid(path, f"`{path}`: `min` ({lo}) is above `max` ({hi}).")
@@ -681,7 +834,7 @@ HELD_OUT_KINDS = ["new_condition", "new_entity", "new_world", "new_rule"]
 SECRET_ONLY = ("strict", "reveal_inputs", "audit")
 
 HELD_OUT = Obj({
-    "mode": Enum(["listed", "secret"], unavailable={"secret"}),
+    "mode": Enum(["listed", "secret"]),
     "kind": Enum(HELD_OUT_KINDS),
     "cases": Cases(),
     "unit": Text(),
@@ -689,7 +842,7 @@ HELD_OUT = Obj({
     "resolution": MapOf(Obj({"ratio": Number(above=1), "abs": Number(above=0), "hamming": Number(whole=True,
                         minimum=1), "edit": Number(whole=True, minimum=1)}), available=False),
     "order": Enum(["sorted", "as_given"], default="sorted"),
-    "strict": Enum(["zero_overlap", "report_only"], available=False, default="zero_overlap"),
+    "strict": Enum(["zero_overlap", "report_only"], default="zero_overlap"),
     "reveal_inputs": Text(available=False, default="never"),
     "audit": ListOf(Text(), min_items=1, available=False),
 }, required=("mode", "kind"))
@@ -727,7 +880,7 @@ STAGE = Obj({
     "name": Text(),
     "budget": Number(),
     "instructions": SandboxFile(),
-    "final_submission": Obj({"fields": MapOf(FieldSpec(), min_items=1)}, required=("fields",)),
+    "final_submission": Obj({"fields": FieldsSpec(FieldSpec(), min_items=1)}, required=("fields",)),
     "reveals": ListOf(Text()),
     "results_to_agent": Enum(["after_lock"]),
 }, required=("name", "final_submission"))
@@ -951,12 +1104,19 @@ CATALOGUE = Obj({
         "report_bytes": Number(whole=True, minimum=1, variant=True, available=False, default=5_000_000),
     }, namespace=True),
     "web_access": WebAccess(variant=True, default=False),
-    "final_submission": Obj({"fields": MapOf(FieldSpec(), min_items=1)}, namespace=True),
+    "final_submission": Obj({"fields": FieldsSpec(FieldSpec(), min_items=1)}, namespace=True),
     "executor": Obj({
-        "cpus": Number(above=0), "memory_gib": Number(above=0), "cpu_seconds": Number(above=0),
-        "wall_seconds": Number(above=0), "artifact_mib": Number(above=0), "file_mib": Number(above=0),
-        "isolation": Enum(["per_request"]), "scoring_timeout_seconds": Number(above=0),
-    }, available=False),
+        "cpus": Number(above=0, maximum=EXECUTOR_CEILINGS["cpus"], max_reason=_CEILING),
+        "memory_gib": Number(above=0, maximum=EXECUTOR_CEILINGS["memory_gib"], max_reason=_CEILING),
+        "cpu_seconds": Number(above=0, maximum=EXECUTOR_CEILINGS["cpu_seconds"], max_reason=_CEILING),
+        "wall_seconds": Number(above=0, maximum=EXECUTOR_CEILINGS["wall_seconds"], max_reason=_CEILING),
+        "artifact_mib": Number(above=0, maximum=EXECUTOR_CEILINGS["artifact_mib"], max_reason=_CEILING),
+        "file_mib": Number(above=0, maximum=EXECUTOR_CEILINGS["file_mib"], max_reason=_CEILING),
+        "output_mib": Number(above=0, maximum=EXECUTOR_CEILINGS["output_mib"], max_reason=_CEILING),
+        "isolation": Enum(["per_request", "per_batch"], unavailable={"per_batch"}),
+        "scoring_timeout_seconds": Number(above=0, maximum=EXECUTOR_CEILINGS["scoring_timeout_seconds"],
+                                          max_reason=_CEILING),
+    }),
     "held_out": MapOf(HELD_OUT),
     "never_shown": ListOf(Text(), available=False),
     "bought": ListOf(Text(), available=False),
@@ -985,7 +1145,7 @@ CATALOGUE = Obj({
             "chosen": Text(),
         }),
         "alternatives": ListOf(AnyObject(), available=False),
-        "failed_request": Enum(["invalid", "uninformed"], available=False, default="invalid"),
+        "failed_request": Enum(["invalid", "uninformed"], unavailable={"uninformed"}, default="invalid"),
     }, namespace=True),
     "evaluation_unit": Obj({"cells": ListOf(Text(), min_items=1), "runs_per_cell": Number(whole=True, minimum=1)},
                            available=False),
