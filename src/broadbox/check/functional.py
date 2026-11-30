@@ -19,11 +19,12 @@ from broadbox.config import canonical_json
 from broadbox.runtime import Call, Fault, Refusal, Report, RuntimeOpenError, WorldError, open_runtime
 from broadbox.runtime.worlds import hidden_digest
 from broadbox.server import RunOpenError, open_run, run_strategy
-from broadbox.server import formats
+from broadbox.server import formats, report_files
 from broadbox.server import submission as answers
 from broadbox.server.formats import Unwritable
 from broadbox.server.envelope import compact, plain
 from broadbox.server.reading import exact
+from broadbox.server.lab import experiment_folder
 from broadbox.text import schema_problems
 
 from .context import SUBMISSION_FILES, CheckWorld, Examples, Run, VariantRun, fix_noise, world_label
@@ -33,6 +34,8 @@ from .static import config_problems
 
 RATIONALE = "broadbox check: a scripted test request, with no reasoning behind it."
 ENTRY = "broadbox check: a scripted test entry."
+
+LAB_EXPERIMENT = experiment_folder(0)      # where a report's files sit, as the agent's paths name them
 
 
 def tool(server, name: str, arguments: dict | None = None) -> dict:
@@ -313,6 +316,7 @@ def oracle_tests(run: Run, vr: VariantRun) -> None:
     crashes, mismatches, refusals, h2_bad = [], [], 0, []
     largest, slowest, calls = 0, 0.0, 0
     reports_by_request: dict = {}
+    bulk_fields = vr.variant.effective.get("experiment", {}).get("bulk_fields") or ()
     max_seconds = float(vr.variant.experiment.max_seconds or 60)
     slow = []
     for cw in vr.worlds:
@@ -346,13 +350,24 @@ def oracle_tests(run: Run, vr: VariantRun) -> None:
                 crashes.append((cw.label, kind, request, f"`oracle` returned `{out.kind}`, which is not available "
                                                          "in this version"))
                 continue
-            report = out.report
-            text = compact(plain(report))
-            largest = max(largest, len(text))
+            # The report format describes what `oracle` returned, each `File` read as its path. What the agent
+            # receives also has each declared bulk field as a file (report_files.bulk), as the box server does.
+            report = report_files.with_paths(out.report, LAB_EXPERIMENT) if out.files else out.report
+            problems = []
+            try:
+                delivered = report_files.bulk(out.report, bulk_fields)
+                problems += [{"field": "report", "rule": p}
+                             for p in report_files.problems(report_files.files_in(delivered))]
+            except report_files.BulkError as e:
+                delivered = out.report
+                problems.append({"field": "report", "rule": f"a bulk field cannot be written as its format says: {e}"})
+            largest = max(largest, len(compact(plain(report_files.with_paths(delivered, LAB_EXPERIMENT)))))
+            # Compared with the files' contents (their digests), never with their paths alone (A10).
+            text = compact(plain(out.report))
             reports_by_request.setdefault(canonical_json(request), {})[cw.label] = text
             vr.oracle_reports.setdefault((cw.label, canonical_json(request)),
-                                         (request, canonical_json(plain(report))))
-            problems = schema_problems(report, report_schema, root="report") if report_schema else []
+                                         (request, canonical_json(plain(out.report))))
+            problems += schema_problems(report, report_schema, root="report") if report_schema else []
             if problems:
                 p = problems[0]
                 mismatches.append((cw.label, kind, request,
@@ -376,10 +391,7 @@ def oracle_tests(run: Run, vr: VariantRun) -> None:
                            "failure": first[3]}, **where)
     else:
         rec.passed("A3", measured={**measured, "refused_by_oracle": refusals}, **where)
-    if not report_schema:
-        rec.unchecked("A7", "the sandbox has no report format (`experiment.report_schema`) and no example report "
-                      "to draft one from", **where)
-    elif mismatches:
+    if mismatches:
         first = mismatches[0]
         rec.fail("A7", f"{len(mismatches)} of {calls} reports do not match the report format. First: "
                  f"{first[3]}, for the {first[1]} request {_json(first[2])} ({first[0]}).",
@@ -387,6 +399,9 @@ def oracle_tests(run: Run, vr: VariantRun) -> None:
                  "`experiment.report_schema`. A report that does not match is a fault for the agent, never a "
                  "report.", where="sandbox.json: experiment.report_schema; sandbox.py: oracle",
                  measured={**measured, "mismatched": len(mismatches), "first": first[3]}, **where)
+    elif not report_schema:
+        rec.unchecked("A7", "the sandbox has no report format (`experiment.report_schema`) and no example report "
+                      "to draft one from", **where)
     elif crashes and len(crashes) == calls:
         rec.skipped("A7", "no report was returned (see A3)", **where)
     else:
@@ -1602,7 +1617,8 @@ def _why_not_run(run: Run, vr: VariantRun, cw: CheckWorld, request, out: dict) -
     if isinstance(report, Refusal):
         return "`oracle` refuses it"
     schema = vr.variant.experiment.report_schema
-    found = schema_problems(report.report, schema, root="report") if isinstance(report, Report) and schema else []
+    found = schema_problems(report_files.with_paths(report.report, LAB_EXPERIMENT), schema, root="report") \
+        if isinstance(report, Report) and schema else []
     if found:
         return f"its report does not match the report format ({found[0].get('field')}: {found[0].get('rule')})"
     return f"the box server ended it with `{out.get('code')}`"

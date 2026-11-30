@@ -71,7 +71,7 @@ def test_every_code_is_free_says_so_and_stays_small(recorded_box, nutrient_box, 
     assert set(seen) | set(NOT_BUILT) == set(CODES), "the closed list of 7.4 is complete"
     for code, result in seen.items():
         content = is_free_refusal(result, code, opens=FIXED_WORDS.get(code, "Refused, not charged."))
-        assert list(content)[:2] == ["ok", "charged"] and list(content)[-2:] == ["budget", "time"]
+        assert list(content)[:2] == ["ok", "charged"] and list(content)[-1] == "budget"      # no time (D36)
         for problem in content["problems"]:
             assert set(problem) == {"field", "rule", "got", "about"}
             assert len(problem["got"]) <= 80

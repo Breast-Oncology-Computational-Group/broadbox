@@ -37,6 +37,14 @@ def plain(value):
         return [plain(v) for v in value]
     if value is None or isinstance(value, (bool, int, str)):
         return value
+    from broadbox.runtime.api import File
+
+    if isinstance(value, File):
+        # A file inside a report that is compared or measured without being stored (`check`): its name, size
+        # and digest, never its bytes. The box server replaces it by its path before storing (report_files).
+        from .report_files import descriptor
+
+        return descriptor(value)
     return str(value)
 
 
@@ -60,8 +68,12 @@ class ToolResult:
         return {"content": [{"type": "text", "text": self.text}], "isError": self.is_error}
 
 
-def success(body: dict, budget: dict, time: dict) -> ToolResult:
-    return ToolResult(plain({"ok": True, **body, "budget": budget, "time": time}), False)
+def success(body: dict, budget: dict, time: dict | None = None) -> ToolResult:
+    """`time` only in `status` results (decision D36): no countdown on every tool result."""
+    out = {"ok": True, **body, "budget": budget}
+    if time is not None:
+        out["time"] = time
+    return ToolResult(plain(out), False)
 
 
 def _cut(text: str, limit: int) -> str:
@@ -80,11 +92,12 @@ def stored_problems(problems) -> list:
     return plain(kept)
 
 
-def failure(code: str, message: str, problems, budget: dict, time: dict, *, extra: dict | None = None,
-            locked: bool | None = None) -> ToolResult:
+def failure(code: str, message: str, problems, budget: dict, time: dict | None = None, *,
+            extra: dict | None = None, locked: bool | None = None) -> ToolResult:
     """A refusal or a fault: `ok` false, `charged` false, the code, the message, every problem (at most 10
-    shown, with `problems_total` beyond that), and the same budget and time as a success. The whole object stays
-    under 4,000 characters: long rules and descriptions are cut first, then the last problems are left out."""
+    shown, with `problems_total` beyond that), and the same budget as a success (and time, in `status`). The
+    whole object stays under 4,000 characters: long rules and descriptions are cut first, then the last problems
+    are left out."""
     # A field path can hold a key the agent chose, of any length: it is cut like everything else echoed.
     problems = [{**p, "field": _cut(str(p.get("field", "")), FIELD_CHARS)} for p in problems]
     total = len(problems)
@@ -98,7 +111,9 @@ def failure(code: str, message: str, problems, budget: dict, time: dict, *, extr
         if total > len(items):
             body["problems_total"] = total
         body.update(extra or {})
-        body.update({"budget": budget, "time": time})
+        body["budget"] = budget
+        if time is not None:
+            body["time"] = time
         return plain(body)
 
     content = build(shown)

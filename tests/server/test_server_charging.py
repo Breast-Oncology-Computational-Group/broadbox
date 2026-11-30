@@ -125,8 +125,7 @@ def test_a_valid_report_is_charged_its_cost_at_the_moment_it_is_stored(box):
     assert first.is_error is False
     assert first.content == {"ok": True, "experiment": 1, "cost": 1, "report": {"growth": 0},
                              "files": ["lab/experiments/0001/report.json"],
-                             "budget": {"experiments_run": 1, "experiments_left": 7},
-                             "time": {"used_min": 0, "left_min": 180}}
+                             "budget": {"experiments_run": 1, "experiments_left": 7}}
     row = box._store.one("SELECT * FROM experiments WHERE number = 1")
     assert (row["status"], row["quote"], row["cost"], row["spent_before"], row["spent_after"]) == \
         ("charged", "1", "1", "0", "1")
@@ -202,8 +201,7 @@ def test_the_same_request_under_repeats_same_returns_the_stored_report_free(box)
     again = box.run_experiment({"request": {"nutrients": ["D", "E"]}, "rationale": "A second look."})
     assert again.is_error is False
     assert again.content == {"ok": True, "experiment": 1, "cost": 0, "report": first["report"],
-                             "files": first["files"], "repeat_of": 1, "budget": first["budget"],
-                             "time": first["time"]}
+                             "files": first["files"], "repeat_of": 1, "budget": first["budget"]}
     counted = assert_books_balance(box)
     assert counted["statuses"] == ["charged", "repeat"] and counted["experiments_run"] == 1
     row = box._store.one("SELECT * FROM experiments WHERE status = 'repeat'")

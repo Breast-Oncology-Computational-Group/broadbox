@@ -185,7 +185,9 @@ def program_form(field, executor, example_requests=None) -> str:
         "regular files and folders only, no links. Python's caches (`__pycache__`) are left out.",
         "  The run check: check_submission and submit run your program on the example requests below, under the "
         "same limits, and refuse it with `run_check_failed` (free, nothing locked) unless every call returns a "
-        "valid prediction. They report the time and memory used, whether the same seed gave the same output, and "
+        "valid prediction" + (", and the first example, run again with the same seed, gives the same output"
+                              if d.get("seed_argument") else "")
+        + ". They report the time and memory used, whether the same seed gave the same output, and "
         "the end of your program's error output. They never say how accurate it is.",
         "  Scoring: after your run ends, your locked program is run once on each hidden experiment, which you "
         "never see and which is the same for every agent. If any of them gets no valid prediction (an error, a "

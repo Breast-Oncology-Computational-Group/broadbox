@@ -228,3 +228,68 @@ def test_the_answer_format_tells_the_agent_how_its_program_is_called(program_box
     assert "1 CPU, 1 GiB of memory, 20 seconds of CPU time, 30 seconds in all" in text
     assert '1. {"amplitude": 1, "times": [0, 1, 2]}' in text
     assert "send `answer` as an empty object" in text
+
+
+def test_a_seeded_program_whose_output_changes_with_the_same_seed_is_refused_free(program_box):
+    # Kevin, 2026-11-26: with `seed_argument`, the run check's second call of example 1 must give the same output.
+    box = program_box()
+    write_program(box, GOOD.replace("np.random.default_rng(seed)", "np.random.default_rng()"))
+    checked = box.check_submission({"answer": {}}).content
+    assert not checked["ok"] and checked["code"] == "run_check_failed"
+    problem = checked["problems"][0]
+    assert "gave different output" in json.dumps(problem) and "numpy.random.default_rng(seed)" in json.dumps(problem)
+    out = submit(box)
+    assert not out.get("locked") and out["code"] == "run_check_failed"
+    write_program(box)
+    assert submit(box)["locked"]
+
+
+def test_without_a_seed_a_changing_output_is_only_noted(open_box, tmp_path):
+    folder = tmp_path / "no-seed"
+    shutil.copytree(PROGRAM, folder, ignore=shutil.ignore_patterns("runs", ".broadbox", "__pycache__"))
+    data = json.loads((folder / "sandbox.json").read_text())
+    data["final_submission"]["fields"]["predictor"].pop("seed_argument")
+    (folder / "sandbox.json").write_text(json.dumps(data))
+    box = open_box(folder)
+    assert box.write_notebook({"entry": "Plan: read the decay at a few times."}).content["ok"]
+    write_program(box, GOOD.replace("n_samples=8, seed=0", "n_samples=8").replace("np.random.default_rng(seed)",
+                                                                                    "np.random.default_rng()"))
+    checked = box.check_submission({"answer": {}}).content
+    assert checked["ok"]
+    assert any(n.startswith("The same seed gave different output") for n in checked["notes"])
+
+
+def _collected(box, clock):
+    clock.advance(minutes=181)
+    box.status({})
+    return json.loads(box._store.one("SELECT entry FROM submission")["entry"])
+
+
+def test_run_end_collects_the_last_checked_program_not_a_later_edit(program_box, clock):
+    # Kevin, 2026-11-26: the last answer sent to check_submission, with its files as they were then.
+    box = program_box()
+    write_program(box)
+    assert box.check_submission({"answer": {}}).content["ok"]
+    write_program(box, "raise RuntimeError('half-written')\n")
+    entry = _collected(box, clock)
+    assert (entry["source"], entry["validity"], entry["collected_by"]) == \
+        ("platform_collected", "valid", "last_checked_candidate")
+
+
+def test_run_end_takes_the_files_as_they_stand_when_nothing_was_checked(program_box, clock):
+    box = program_box()
+    write_program(box)
+    entry = _collected(box, clock)
+    assert (entry["source"], entry["validity"], entry["collected_by"]) == \
+        ("platform_collected", "valid", "folder_snapshot")
+
+
+def test_a_failed_last_check_is_what_run_end_collects(program_box, clock):
+    box = program_box()
+    write_program(box)
+    assert box.check_submission({"answer": {}}).content["ok"]
+    write_program(box, "raise RuntimeError('broken')\n")
+    assert not box.check_submission({"answer": {}}).content["ok"]
+    write_program(box)                       # fixed after the last check, never checked again
+    entry = _collected(box, clock)
+    assert (entry["validity"], entry["collected_by"]) == ("invalid", "last_checked_candidate")

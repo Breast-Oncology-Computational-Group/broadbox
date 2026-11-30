@@ -285,7 +285,8 @@ def test_options_not_used_line_lists_only_the_options_left_unused():
 def test_line_1_says_which_answer_is_collected_as_the_box_server_does():
     one = final_evaluation_statement(recorded_variant())[0]
     assert ("collects the last answer the agent sent, whether to check_submission or to a submit that was refused, "
-            "even if an earlier one was valid.") in one
+            "with its files as they were then, even if an earlier one was valid. If the agent sent none, BroadBox "
+            "takes the files as they stand.") in one                     # decision D35
     assert "if it fails, it gets no number" in one
     assert "takes the last answer sent to check_submission" not in one
 

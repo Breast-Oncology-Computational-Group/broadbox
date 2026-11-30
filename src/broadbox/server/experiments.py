@@ -20,6 +20,7 @@ from broadbox.text import results as words
 from broadbox.text.tools import experiment_argument_problems
 
 from . import lab as labfiles
+from . import report_files
 from .clock import stamp
 from .envelope import ToolResult, compact, plain, stored_problems
 from .platform import INLINE_LIMIT, MAX_DEPTH, REFUSED_REQUEST_BYTES
@@ -182,13 +183,23 @@ class ExperimentPath:
         return self._ok(body, now)
 
     def _report_body(self, number: int, report: dict) -> dict:
-        """The inline rule (7.15): the whole report when the result fits, else a summary and the file path."""
+        """The inline rule (7.15): the whole report when the result fits, else a summary and the file path. The
+        files the report holds are listed after `report.json`."""
         path = labfiles.report_path(number)
+        files = [path, *self._file_paths(number)]
         if len(compact(plain(report))) <= INLINE_LIMIT - 600:
-            return {"report": report, "files": [path]}
+            return {"report": report, "files": files}
         return {"report": {"too_large_to_show": True, "characters": len(compact(plain(report))), "file": path,
                            "summary": labfiles.summarise(report)},
-                "files": [path], "message": words.report_too_large_note(path, number)}
+                "files": files, "message": words.report_too_large_note(path, number)}
+
+    def _file_rows(self, number: int) -> list[dict]:
+        """The files inside charged experiment `number`'s report (report_files), in the report's order."""
+        text = self._store.value("SELECT files FROM experiments WHERE status = 'charged' AND number = ?", (number,))
+        return json.loads(text) if text else []
+
+    def _file_paths(self, number: int) -> list[str]:
+        return [row["path"] for row in self._file_rows(number)]
 
     @staticmethod
     def _gone(client_gone) -> bool:
@@ -338,7 +349,7 @@ class ExperimentPath:
         # already left is recorded as undelivered here, while this call still holds the queue, so that a retry
         # waiting behind it replays this result and is not charged again (7.8).
         try:
-            self._lab.write_experiment(number, shown, json.loads(report_text))
+            self._lab.write_experiment(number, shown, json.loads(report_text), self._file_bytes(number))
             self._lab.append_log(self._jsonl_line(number, mark["at"], shown, rationale, cost, report_text))
         except OSError:
             self._operator({"tool": "run_experiment", "reason": "lab_write", "detail": traceback.format_exc()})
@@ -348,6 +359,9 @@ class ExperimentPath:
         body = {"experiment": number, "cost": cost}
         body.update(self._report_body(number, json.loads(report_text)))
         return self._ok(body, now)
+
+    def _file_bytes(self, number: int) -> list[tuple[str, bytes]]:
+        return [(row["name"], report_files.read_kept(self.run_dir, row)) for row in self._file_rows(number)]
 
     def _give_back(self, seq: int) -> None:
         """Release the reservation of this call's own row after the box server failed between the two writes.
@@ -380,7 +394,7 @@ class ExperimentPath:
             fault = make_fault("not_available", "`oracle` returned `Pending`; the pending path is not available in "
                                                 "this version", "oracle")
         elif isinstance(out, Report):
-            detail = self._report_defect(out, price)
+            detail, stored = self._report_defect(out, price)
             if detail:
                 fault = make_fault("report_check", detail, "oracle")
         else:
@@ -389,7 +403,8 @@ class ExperimentPath:
         # Step 12, write 2: store and charge, or release the reservation. One transaction either way.
         finished = stamp(self._now())
         if refusal_problems is None and fault is None:
-            report_text = compact(plain(out.report))
+            files = report_files.files_in(stored)
+            stashed = report_files.stash(self.run_dir, files) if files else []      # outside the transaction
             cost = price if out.cost is None else out.cost
             with self._store.tx() as db:
                 run = db.execute("SELECT * FROM run WHERE id = 1").fetchone()
@@ -406,14 +421,17 @@ class ExperimentPath:
                                        f"{price}, budget {self._budget}. Nothing was charged.")
                 else:
                     number = run["experiments_run"] + 1
+                    folder = labfiles.experiment_folder(number)
+                    report_text = compact(plain(report_files.with_paths(stored, folder)))
+                    rows = report_files.rows(stashed, folder)
                     version = run["hidden_version"]
                     before = {k: self._counts.get(k, 0) for k in out.draws}
                     db.execute("UPDATE experiments SET status = 'charged', number = ?, report = ?, report_digest = ?, "
-                               "report_path = ?, cost = ?, spent_after = ?, reserved_after = ?, noise = ?, "
+                               "report_path = ?, files = ?, cost = ?, spent_after = ?, reserved_after = ?, noise = ?, "
                                "finished_at = ? WHERE seq = ?",
-                               (number, report_text,
-                                "sha256:" + hashlib.sha256(report_text.encode("utf-8")).hexdigest(),
-                                labfiles.report_path(number), dtext(cost), dtext(spent), dtext(reserved),
+                               (number, report_text, report_files.report_digest(report_text, rows),
+                                labfiles.report_path(number), dumps(rows) if rows else None, dtext(cost),
+                                dtext(spent), dtext(reserved),
                                 dumps({"request_key": kid, "draws": out.draws, "counts_before": before}), finished,
                                 seq))
                     for k, n in out.draws.items():
@@ -468,29 +486,41 @@ class ExperimentPath:
             return result
         return self._fail("invalid_request", refusal_message(len(refusal_problems)), refusal_problems, now=now)
 
-    def _report_defect(self, out: Report, quote: Decimal) -> str | None:
-        """Why a report fails its check (7.5 step 11), for the operator; None when it passes. The runtime has
-        already checked that it is a JSON object of finite numbers with a cost of 0 or more."""
-        if out.files:
-            return "the report holds a `File`; files inside a report are not available in this version"
+    def _report_defect(self, out: Report, quote: Decimal):
+        """(why the report fails its check (7.5 step 11), for the operator, or None; the report as it will be
+        stored). The runtime has already checked that it is a JSON object of finite numbers with a cost of 0 or
+        more. The report format describes what `oracle` returned, with each `File` read as its path. What is
+        stored then has each declared bulk field turned into a file (7.15), and the size cap applies to it."""
+        folder = labfiles.experiment_folder(999999)   # the number is not known yet: measured at its widest
+        if self._report_schema:
+            problems = schema_problems(report_files.with_paths(out.report, folder), self._report_schema,
+                                       root="report")
+            if problems:
+                return "the report does not match `experiment.report_schema`: " + dumps(problems)[:2000], None
         try:
-            text = compact(plain(out.report))
+            stored = report_files.bulk(out.report, self._bulk_fields)
+        except report_files.BulkError as e:
+            return f"a bulk field cannot be written as its format says: {e}", None
+        file_problems = report_files.problems(report_files.files_in(stored))
+        if file_problems:
+            return "; ".join(file_problems), None
+        try:
+            text = compact(plain(report_files.with_paths(stored, folder)))
         except (TypeError, ValueError) as e:
-            return f"the report is not JSON: {e}"
+            return f"the report is not JSON: {e}", None
         cap = self._report_bytes
         size = len(text.encode("utf-8"))
         if cap is not None and size > cap:
-            return f"the report holds {size} bytes; `limits.report_bytes` is {cap}"
-        if self._report_schema:
-            problems = schema_problems(out.report, self._report_schema, root="report")
-            if problems:
-                return "the report does not match `experiment.report_schema`: " + dumps(problems)[:2000]
+            return f"the report holds {size} bytes; `limits.report_bytes` is {cap}", None
         if out.cost is not None and not (Decimal(0) <= out.cost <= quote):
-            return f"the actual cost {out.cost} is not from 0 up to the quote {quote}"
-        return None
+            return f"the actual cost {out.cost} is not from 0 up to the quote {quote}", None
+        return None, stored
 
     def _jsonl_line(self, number, at, request, rationale, cost, report_text) -> dict:
         line = {"experiment": number, "at": at, "request": request, "rationale": rationale, "cost": cost}
+        paths = self._file_paths(number)
+        if paths:
+            line["files"] = paths
         if len(report_text) <= INLINE_LIMIT:
             line["report"] = json.loads(report_text)
         else:

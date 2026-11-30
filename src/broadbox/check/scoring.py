@@ -195,7 +195,11 @@ class Scorer:
             if not isinstance(out, Report):
                 return Fault("bad_return", f"`oracle` returned `{out.kind}` in final mode", "oracle")
             schema = self.variant.experiment.report_schema
-            mismatch = schema_problems(out.report, schema, root="report") if schema else []
+            from broadbox.server import report_files
+            from broadbox.server.lab import experiment_folder
+
+            mismatch = schema_problems(report_files.with_paths(out.report, experiment_folder(0)), schema,
+                                       root="report") if schema else []
             values = {}
             for r in self.computed:
                 name = r.from_report or r.name

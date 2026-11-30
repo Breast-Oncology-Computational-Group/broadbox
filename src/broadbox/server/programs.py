@@ -149,6 +149,10 @@ def stage_program(server, manifest: str, into: Path) -> Path:
     return materialize(server._files, manifest, into)
 
 
+RUN_CHECK_VERSION = 2       # in the verdict's key: 2 since D34 (a seeded program must repeat itself), so a resumed
+                             # run never reuses a verdict the older rule gave
+
+
 def lab_snapshot(server) -> Path:
     """The lab folder rebuilt from the box server's own log (never the agent's copy, which it may have written
     to), once per log digest, readable by the container's user."""
@@ -165,6 +169,11 @@ def lab_snapshot(server) -> Path:
             tmp.rename(folder)
         except OSError:
             shutil.rmtree(tmp, ignore_errors=True)
+        # Only the snapshot of the current log is ever used again (the run check and phase 1 run in the queue,
+        # one at a time), so older ones go: with files in reports, one snapshot per experiment would fill the disk.
+        for old in folder.parent.glob("lab-*"):
+            if old != folder and old.is_dir() and not old.name.endswith(".part"):
+                shutil.rmtree(old, ignore_errors=True)
     return folder
 
 
@@ -195,13 +204,17 @@ def _mib_text(n) -> str:
 
 def run_check(server, f, canonical_value: dict) -> RunCheck:
     """8.7, the run check: the candidate program on every example request under the scoring limits, and the
-    first example once more with the same seed. Refused with `run_check_failed` when any example is not `ok`.
-    The verdict is kept by the program's digest, the log's digest, the examples and the executor's identity."""
+    first example once more with the same seed. Refused with `run_check_failed` when any example is not `ok`,
+    and, when the field declares `seed_argument`, when the second call does not give the first one's output
+    (decision 2026-11-26: the seed is how a program samples, so the same seed must give the same samples; a
+    locked program run again, after a platform failure or on new cases, then gives the same predictions). A
+    field without a seed only gets a note. The verdict is kept by the program's digest, the log's digest, the
+    examples and the executor's identity."""
     from .evaluation import _log_digest
 
     examples = server.rt.example_requests()
     ident = identity(server)
-    key = digest([canonical_value["manifest"], _log_digest(server), examples, ident])
+    key = digest([RUN_CHECK_VERSION, canonical_value["manifest"], _log_digest(server), examples, ident])
     cache = server.run_dir / "host" / "executor" / "run_checks" / (key.removeprefix("sha256:") + ".json")
     if cache.is_file():
         record = json.loads(cache.read_text())
@@ -236,6 +249,19 @@ def run_check(server, f, canonical_value: dict) -> RunCheck:
         if o.status != "executor_error" and o.error:
             p["error"] = o.error[-2000:]
         problems.append(p)
+    same = again is not None and again.ok and again.prediction == runs[0].prediction \
+        and again.arrays == runs[0].arrays
+    seeded = bool(f.declaration.get("seed_argument"))
+    if seeded and not problems and again is not None and not same and again.status != "executor_error":
+        seed = f.declaration["seed_argument"]
+        p = words.file_problem(f, words.program_rule(f"a program that gives the same output for the same `{seed}`: "
+                                                     f"draw every random number from a generator started from "
+                                                     f"`{seed}`, such as numpy.random.default_rng({seed})"),
+                               "example request 1, called again with the same seed, gave different output"
+                               + ("" if again.ok else f" ({again.status})"))
+        if again.error:
+            p["error"] = again.error[-2000:]
+        problems.append(p)
     ok = bool(runs) and not problems
     notes = []
     if ok:
@@ -245,7 +271,6 @@ def run_check(server, f, canonical_value: dict) -> RunCheck:
                      f"{slowest:.1f} of {float(executor.policy.wall_seconds):g} seconds. Peak memory: "
                      f"{_mib_text(peak)} of {_mib_text(executor.policy.memory_bytes)}.")
         if again is not None:
-            same = again.ok and again.prediction == runs[0].prediction and again.arrays == runs[0].arrays
             notes.append("The same seed gave the same output." if same else
                          "The same seed gave different output on example request 1; your score comes from one "
                          "run per hidden case.")

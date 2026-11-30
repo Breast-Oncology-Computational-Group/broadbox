@@ -179,10 +179,12 @@ def final_evaluation_statement(variant, *, rubrics: dict | None = None) -> list[
     wet = variant.oracle.kind == "wet"
     lines = []
 
-    # Contract 8.12: the candidate is the last answer sent to check_submission or to a refused submit.
+    # Contract 8.12: the candidate is the last answer sent to check_submission or to a refused submit, with the
+    # files it was checked with; with none, the files as they stand (Kevin, 2026-11-26).
     lines.append("The final submission that counts is the one handed in with submit. If the run ends before "
                  "that, BroadBox collects the last answer the agent sent, whether to check_submission or to a "
-                 "submit that was refused, even if an earlier one was valid. BroadBox checks that answer: if it "
+                 "submit that was refused, with its files as they were then, even if an earlier one was valid. If "
+                 "the agent sent none, BroadBox takes the files as they stand. BroadBox checks that answer: if it "
                  "passes, it is locked and labelled collected; if it fails, it gets no number. A collected answer "
                  "is never ranked with answers handed in. BroadBox never picks the best earlier report.")
 
@@ -329,6 +331,10 @@ def final_evaluation_statement(variant, *, rubrics: dict | None = None) -> list[
 
     nine = ["An incomplete answer is refused before the lock, at no cost, and can be sent again.",
             "A missing answer gets no number, never 0."]
+    for r in results:
+        if getattr(r, "when_missing", None) == "worst" and getattr(r, "worst", None) is not None:
+            nine.append(f"Where {r.name} is averaged over runs, a missing or invalid answer counts as "
+                        f"{format_number(r.worst)}, its worst value, labelled imputed.")
     if any(f.declaration.get("abstain") for f in fields.values()):
         nine.append("Where a part allows the answer \"undetermined\", that answer is counted on its own.")
     else:

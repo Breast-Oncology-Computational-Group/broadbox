@@ -29,7 +29,7 @@ def register(subparsers) -> None:
                    help="For a sandbox that builds its worlds from seeds: the seed of the world. Default: a random "
                         "one, never shown.")
     p.add_argument("--minutes", type=float, default=None,
-                   help="Wall-clock minutes for the whole run (default: 180).")
+                   help="Wall-clock minutes for the whole run (default: the sandbox's `limits.run_minutes`, else 180).")
     p.add_argument("--host", default="127.0.0.1", help="The address to listen on (default: 127.0.0.1, this "
                                                        "machine only).")
     p.add_argument("--port", type=int, default=0, help="The port (default: any free port).")
@@ -86,8 +86,7 @@ def run(args: argparse.Namespace) -> int:
             served = serving.resume_run(args.resume)
         else:
             served = serving.start_run(folder, task=args.task, variant=args.variant, seed=args.seed,
-                                       run_minutes=args.minutes if args.minutes is not None
-                                       else serving.DEFAULT_RUN_MINUTES,
+                                       run_minutes=args.minutes,
                                        runs_dir=args.runs_dir, agent_dir=args.agent_dir, cpus=args.cpus,
                                        memory=args.memory, disk=args.disk, gpu=args.gpu)
         return serving.serve(served, host=args.host, port=args.port, repo=_repo(), helper=args.for_helper)

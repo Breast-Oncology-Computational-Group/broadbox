@@ -29,7 +29,7 @@ def test_a_failing_oracle_is_a_free_server_fault_that_shows_nothing_of_the_excep
     box = nutrient_box(BAD_ORACLES[how] + EVALUATE, config={"experiment": {"max_seconds": 1}}, backend=backend)
     result = box.run_experiment(nutrients("A"))
     content = is_free_refusal(result, "server_fault", opens=FAULT_WORDS)
-    assert set(content) == {"ok", "charged", "code", "message", "problems", "fault_id", "budget", "time"}
+    assert set(content) == {"ok", "charged", "code", "message", "problems", "fault_id", "budget"}
     assert content["problems"] == [] and content["budget"] == {"experiments_run": 0, "experiments_left": 8}
     assert content["message"] == (f"{FAULT_WORDS} The fault is the sandbox's. Nothing was charged. You may send "
                                   f"the call again. Fault id: {content['fault_id']}.")

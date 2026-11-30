@@ -423,12 +423,26 @@ AGENT_VIEW = "agent-view"       # in `.broadbox/`
 RUNNER_SETS = "[set by the runner: {name}]"
 
 
-def _mark_runner_values(text: str) -> str:
+def _mark_runner_values(text: str, declared_minutes=None) -> str:
     """The runner fills six values in when a run starts (the minutes, the processors, the memory and so on).
-    Here each is a clearly marked placeholder."""
+    Here each is a clearly marked placeholder; the minutes also say what the sandbox asks for, when it declares
+    `limits.run_minutes` (a request the runner may lower, 5.4)."""
     import re
 
-    return re.sub(r"\{\{\s*([\w.]+)\s*\}\}", lambda m: RUNNER_SETS.format(name=m.group(1)), text)
+    from broadbox.spec import format_number
+
+    def mark(m):
+        name = m.group(1)
+        if name == "run_minutes" and declared_minutes is not None:
+            name = f"run_minutes; the sandbox asks for {format_number(declared_minutes)}"
+        return RUNNER_SETS.format(name=name)
+
+    return re.sub(r"\{\{\s*([\w.]+)\s*\}\}", mark, text)
+
+
+def _declared_minutes(vr):
+    variant = getattr(vr.rt, "variant", None) if vr.rt is not None else None
+    return ((variant.effective.get("limits") or {}).get("run_minutes")) if variant is not None else None
 
 
 def write_agent_view(run: Run) -> None:
@@ -456,7 +470,8 @@ def write_agent_view(run: Run) -> None:
         files = {}
         if vr.opening is not None:
             files["opening-message.txt"] = (head("The opening message: what the agent reads when a run starts.")
-                                            + _mark_runner_values(vr.opening.template).rstrip() + "\n")
+                                            + _mark_runner_values(vr.opening.template, _declared_minutes(vr)).rstrip()
+                                            + "\n")
         if vr.rt is not None and not vr.blocked and vr.worlds:
             server = None
             try:
@@ -483,7 +498,7 @@ def write_agent_view(run: Run) -> None:
                         continue
                     body = value if isinstance(value, str) else json.dumps(plain(value), indent=2,
                                                                            ensure_ascii=False)
-                    parts.append(f"=== {key} ===\n{_mark_runner_values(body).rstrip()}\n")
+                    parts.append(f"=== {key} ===\n{_mark_runner_values(body, _declared_minutes(vr)).rstrip()}\n")
                 files["describe.txt"] = "\n".join(parts)
         if not files:
             continue

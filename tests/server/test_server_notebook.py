@@ -135,8 +135,7 @@ def test_a_notebook_entry_is_stamped_numbered_and_cannot_be_changed(nutrient_box
     result = box.write_notebook({"entry": "A raises growth by one."})
     assert result.content == {"ok": True, "entry": 2,
                               "stamp": {"at": "2026-12-01T15:44:11Z", "experiments_run": 1, "spent": 1, "stage": 1},
-                              "budget": {"experiments_run": 1, "experiments_left": 7},
-                              "time": {"used_min": 44, "left_min": 136}}
+                              "budget": {"experiments_run": 1, "experiments_left": 7}}
     # The same entry twice in a row with no experiment between is stored once.
     assert box.write_notebook({"entry": "A raises growth by one."}).content["entry"] == 2
     assert box.status({}).content["notebook_entries"] == 2

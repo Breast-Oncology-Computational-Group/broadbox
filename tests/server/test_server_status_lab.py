@@ -27,8 +27,7 @@ def test_describe_returns_the_four_sections_and_the_public_description(recorded_
     box = recorded_box()
     result = box.describe({})
     content = result.content
-    assert list(content) == ["ok", "task", "experiments", "final_submission", "limits", "public", "files", "budget",
-                             "time"]
+    assert list(content) == ["ok", "task", "experiments", "final_submission", "limits", "public", "files", "budget"]
     assert len(result.text) <= INLINE_LIMIT
     assert "can the agent learn how this cell line responds" in content["task"]
     assert "- `dose` (required): one of 0.01, 0.03, 0.1, 0.3, 1, 3, 10, 30. Dose in micromolar." in content["experiments"]
@@ -42,7 +41,7 @@ def test_describe_returns_the_four_sections_and_the_public_description(recorded_
     assert content["budget"] == {"experiments_run": 0, "experiments_left": 60}
     # One section at a time.
     limits = box.describe({"section": "limits"}).content
-    assert list(limits) == ["ok", "limits", "files", "budget", "time"] and limits["limits"] == content["limits"]
+    assert list(limits) == ["ok", "limits", "files", "budget"] and limits["limits"] == content["limits"]
     assert "public" in box.describe({"section": "experiments"}).content
     # The same content is a file in the lab folder.
     on_disk = json.loads((box.run_dir / "lab" / "description.json").read_text())

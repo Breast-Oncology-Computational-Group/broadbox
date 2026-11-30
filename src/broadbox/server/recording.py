@@ -44,6 +44,9 @@ def timeline(server) -> list:
             else:
                 item["report_file"] = labfiles.report_path(r["number"])
                 item["report_summary"] = labfiles.summarise(json.loads(r["report"]))
+            if r["files"]:
+                item["files"] = [{k: f[k] for k in ("path", "sha256", "bytes", "media_type")}
+                                 for f in json.loads(r["files"])]
         elif status == "repeat":
             item = {**base, "kind": "repeat", "experiment": r["repeat_of"], "replayed": bool(r["replayed"]),
                     "rationale": r["rationale"], "request": _request(r["request"])}

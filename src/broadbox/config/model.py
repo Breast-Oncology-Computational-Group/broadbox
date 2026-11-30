@@ -188,6 +188,14 @@ class Result:
     declaration: dict
     within: tuple[str, ...] = ()
     range: tuple | None = None          # (low, high) as declared, None for an open end; None when not declared
+    when_missing: str | None = None     # `worst`: a missing or invalid answer counts as the worst end (10.6)
+
+    @property
+    def worst(self):
+        """The worst end of `range` for this result's direction (the low end when higher is better), or None."""
+        if self.range is None or self.direction not in ("higher", "lower"):
+            return None
+        return self.range[0] if self.direction == "higher" else self.range[1]
 
 
 @dataclass(frozen=True)
@@ -406,6 +414,7 @@ def build_variant(task: str, name: str, effective: dict, written: Mapping[str, s
             within=_names(decl.get("within")),
             k=decl.get("k"), ties_within=_dec(decl.get("ties_within")), declaration=decl,
             range=tuple(decl["range"]) if isinstance(decl.get("range"), list) else None,
+            when_missing=decl.get("when_missing"),
         ))
     held = {}
     for sname, decl in eff.get("held_out", {}).items():

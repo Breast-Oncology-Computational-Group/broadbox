@@ -27,6 +27,7 @@ Python object; `broadbox.mcp_server` wraps it.
 | `evaluation.py` | The final evaluation (10.5) and what the agent may see after the lock (9.7) |
 | `recording.py` | Builds and writes the run record, the reasoning record and the locked submission |
 | `lab.py` | The lab folder, and the generic summary of a large report |
+| `report_files.py` | Files inside a report (6.3 `File`, 7.15) and `experiment.bulk_fields`: the checks, paths in place of files, the host store by digest, the report digest that covers files, the conversion of bulk fields. Its docstring states the choices the contract leaves open |
 | `store.py` | The SQLite database and its schema |
 | `envelope.py` | `ToolResult`, and the form of every success, refusal and fault (7.2) |
 | `reading.py` | Exact numbers, tolerant reading, the bounds on what an agent may send (`check_bounds`, `parse_text`, `preview`), `RunStateError` |
@@ -134,7 +135,8 @@ directory. Everything else stays on the host. `host/` holds what even the run's 
 | `lab/description.json` | At open | The four sections of `describe` and the public description | Agent |
 | `lab/public/public.json`, `lab/public/<name>.json` | At open | The public description, and each of its parts | Agent |
 | `lab/experiments/NNNN/request.json`, `report.json` | Each charged experiment | The request in canonical form; the whole report | Agent |
-| `lab/experiments.jsonl` | Each charged experiment | One line: `experiment`, `at`, `request`, `rationale`, `cost`, and `report` or `report_file` | Agent |
+| `lab/experiments/NNNN/<name>` | Each charged experiment whose report holds files | Each file, by its name; the report holds its path | Agent |
+| `lab/experiments.jsonl` | Each charged experiment | One line: `experiment`, `at`, `request`, `rationale`, `cost`, `files` (when the report holds files), and `report` or `report_file` | Agent |
 | `lab/notebook.md` | Each entry | The read-only copy of the notebook | Agent |
 | `run.json` | At open, at the end, after each evaluation | The run record (11.4, 11.6). No host-only field | Owner |
 | `config.json` | At open | The effective configuration in canonical JSON; its digest is `sandbox.config_digest` | Owner |
@@ -147,6 +149,8 @@ directory. Everything else stays on the host. `host/` holds what even the run's 
 | `host/evaluation.secret` | At open, when no host secret was given | The run's own evaluation secret, as hex, mode 600 | Host only: with it and the world set, the evaluation seeds can be computed |
 | `host/operator.log` | Each fault | JSON lines: `fault_id`, `tool`, `function`, `reason`, `detail` (tracebacks, creator messages) | Host |
 | `host/worlds/<world_id>/` | At open, when the caller gave no store | The world store: `record.json` holds the seed | Host |
+| `host/candidate/submission/` | Each `check_submission` and refused `submit` | The files of the last answer checked, in `submission/`'s layout: what run-end collection takes (D35) | Host |
+| `host/files/<sha256 hex>` | Each charged experiment whose report holds files | Each file's bytes, named by digest; the `files` column of `experiments` says which experiment holds which | Host (the lab copy is the agent's) |
 | `host/evaluation/<id>.detail.json` | When `evaluate` returned them | `per_case` values and the operator's problems | Host |
 
 No seed is in any of these except the world record; `host/evaluation.secret` is what the evaluation seeds
@@ -223,7 +227,10 @@ entry file must sit at the top of the folder (a free problem before anything run
 - **The run check** (`programs.run_check`), step 4 of the pipeline for `check_submission`, `submit` and run-end
   collection: the program on every example request (`examples/request.json`) and the first one again with the
   same seed, under the scoring limits, in the run's executor. Any request not `ok` refuses the call with
-  `run_check_failed` (free), each problem holding the status and the program's error tail. An `executor_error`
+  `run_check_failed` (free), each problem holding the status and the program's error tail. For a field with
+  `seed_argument`, a second call that does not give the first one's output also refuses it (Kevin, 2026-11-26;
+  contract 8.7 said "a note, never a refusal"); without a seed it stays a note. No extra call: the repeat was
+  already made. An `executor_error`
   is a `server_fault` with a fault id instead. The verdict is kept under `host/executor/run_checks/` by the
   manifest, the log's digest, the examples and the executor's identity; the lock records that key and identity
   in the submission entry (`run_checks`). An answer equal to the sandbox's example program is a placeholder.
@@ -264,7 +271,9 @@ entry file must sit at the top of the folder (a free problem before anything run
    file. The `files` argument is not offered: an agent program's tool call is written by the model, so it would
    carry the file through the model, which is what file answers avoid. The runner's archive collector plugs in
    beside `FolderCollector` when the runner exists. Collection runs at every `check_submission` and `submit`
-   (step 1 of 8.2) and at run end (8.12, step 1: the files as they stand, plus the last inline candidate).
+   (step 1 of 8.2) and at run end (8.12, step 1). Each `check_submission` and refused `submit` also rebuilds the
+   files it checked in `host/candidate/submission/`; run-end collection takes those with the last inline
+   candidate, and the files as they stand only when the agent never sent one (decision D35, 2026-11-26).
    Frozen copies live in the run folder's `files/`, named by SHA-256; checks, the lock and `evaluate` read
    them. `stage_answer(answer)` is the in-process way to hand in a whole in-memory answer (it writes each file
    field with `formats.write`); `check` and `StrategyBox` use it. It is not a tool.
@@ -415,7 +424,7 @@ Stages; `per_batch` isolation and `failed_request: uninformed` for program answe
 files from a container (`serve`,
 `check` and strategies read the folder, difference 2); prices from `cost` and `experiment.minimum` (the code path calls `rt.cost` and handles its three outcomes, but
 the reader reports both entries as not available); structured `notes` and `notes_feedback`; the pending and lab
-path; `File` values in reports; `bulk_fields`; `request_file`; the overlap audit of secret held-out sets and the
+path; `request_file`; the overlap audit of secret held-out sets and the
 second evaluation call (a secret set must say `strict: report_only`); `abstain`, `incomplete: accept`, `missing_cases`, `needs_experiments`; `at_release` and
 `never` (the code shows nothing for them; the reader reports them as not available); judgments loaded into a
 `pending` result, redaction of packets, the grading record; dispositions; the model-request ledger; channel

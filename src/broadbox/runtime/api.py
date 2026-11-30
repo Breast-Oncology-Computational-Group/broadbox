@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import contextvars
+import io
 import os
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -60,6 +62,24 @@ class File:
     @property
     def content(self) -> bytes:
         return self.data.encode("utf-8") if isinstance(self.data, str) else self.data
+
+
+def npz_bytes(arrays: dict) -> bytes:
+    """The bytes of a compressed `.npz` file holding `arrays` (name to array, or to text), for a `File` of
+    arrays. The archive's timestamps are fixed, so the same arrays always give the same bytes:
+    `numpy.savez_compressed` stamps the current time on every member, which would make two equal reports differ.
+    Read it with `numpy.load(path, allow_pickle=False)`."""
+    import numpy as np
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        for name, value in arrays.items():
+            member = io.BytesIO()
+            np.lib.format.write_array(member, np.asanyarray(value), allow_pickle=False)
+            info = zipfile.ZipInfo(f"{name}.npy", date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            z.writestr(info, member.getvalue())
+    return buf.getvalue()
 
 
 @dataclass(frozen=True)

@@ -413,6 +413,31 @@ def _check_variant(eff: dict, written: dict, emit):
                           f"experiments a budget of {budget} buys at a price of {price}, so `submit` could never "
                           "be allowed. Lower the minimum or raise the budget")
 
+    # Bulk fields (7.15): each names one top-level field of the report, once.
+    bulk = exp.get("bulk_fields") if isinstance(exp.get("bulk_fields"), list) else []
+    report_props = (exp.get("report_schema") or {}).get("properties") if isinstance(exp.get("report_schema"),
+                                                                                   dict) else None
+    seen_bulk = set()
+    for i, entry in enumerate(bulk):
+        name = entry.get("field") if isinstance(entry, dict) else None
+        if not isinstance(name, str):
+            continue
+        if name in seen_bulk:
+            contradiction(at(f"experiment.bulk_fields[{i}].field"), f"`{name}` is named twice in "
+                          "`experiment.bulk_fields`. Name each field once")
+        seen_bulk.add(name)
+        fmt = entry.get("format")
+        file_name = f"{name}.{fmt}"
+        if not re.match(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,80}$", file_name) or \
+                file_name.casefold() in ("request.json", "report.json"):
+            emit(INVALID_VALUE, at(f"experiment.bulk_fields[{i}].field"), f"`{name}` would be delivered as the file "
+                 f"`{file_name}`, which is not a plain file name or is taken by the experiment's folder. A bulk "
+                 "field's name starts with a letter or digit and holds letters, digits, `.`, `_` and `-`, and is "
+                 "not `request` or `report` with the format `json`")
+        if isinstance(report_props, dict) and name not in report_props:
+            emit(INVALID_VALUE, at(f"experiment.bulk_fields[{i}].field"), f"`{name}` is not a field of "
+                 "`experiment.report_schema`. Use one of: " + ", ".join(f"`{f}`" for f in report_props))
+
     # No oracle (sections 3.3, 10.14).
     if kind == "none":
         if budget is not None and budget > 0:
@@ -494,6 +519,15 @@ def _check_variant(eff: dict, written: dict, emit):
         if "when_missing" in r and "range" not in r:
             contradiction(join(r_at, "when_missing"), "`when_missing` applies only with `range`. Add the range or "
                           "remove it")
+        elif r.get("when_missing") == "worst" and isinstance(r.get("range"), list) and len(r["range"]) == 2:
+            end = {"higher": 0, "lower": 1}.get(r.get("direction"))
+            if end is None:
+                contradiction(join(r_at, "when_missing"), "`when_missing: worst` needs `direction` `higher` or "
+                              "`lower`: the worst end of `range` depends on it")
+            elif r["range"][end] is None:
+                contradiction(join(r_at, "when_missing"), "`when_missing: worst` needs a bound at the worst end of "
+                              f"`range` (the {'low' if end == 0 else 'high'} end, since "
+                              f"{r.get('direction')} is better). Give that end a number or remove `when_missing`")
         if r.get("method") == "judged":
             if "rubric" not in r:
                 missing(join(r_at, "rubric"), f"`{join(r_at, 'rubric')}` is required with `method: judged`: the "

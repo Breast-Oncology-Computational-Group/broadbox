@@ -77,7 +77,9 @@ def is_free_refusal(result, code, *, opens="Refused, not charged."):
     assert c["message"].startswith(opens)
     assert isinstance(c["problems"], list)
     assert len(result.text) < 4000
-    assert set(c["budget"]) >= {"experiments_run", "experiments_left"} and set(c["time"]) == {"used_min", "left_min"}
+    assert set(c["budget"]) >= {"experiments_run", "experiments_left"}
+    # Decision D36: minutes used and left only in `status` results, never on every result.
+    assert "time" not in c or set(c["time"]) == {"used_min", "left_min"}
     json.loads(result.text)
     return c
 

@@ -28,13 +28,11 @@ def test_the_sentence_is_exact():
     (lambda d: d.update(variants=[{"name": "a", "experiment": {"one_at_a_time": True}}]),
      "variants[0].experiment.one_at_a_time"),
     (lambda d: d["experiment"].update(notes_schema={"type": "object"}), "experiment.notes_schema"),
-    (lambda d: d["experiment"].update(bulk_fields=[{"field": "growth", "format": "csv"}]), "experiment.bulk_fields"),
     (lambda d: d["experiment"].update(request_file={"max_mib": 5}), "experiment.request_file"),
     (lambda d: d.update(repeatability={"experiments": "exact"}), "repeatability"),
     (lambda d: d.update(report={"granularity": "each"}), "report.granularity"),
     (lambda d: d.update(notebook={"entry_before_first_experiment": True}), "notebook.entry_before_first_experiment"),
     (lambda d: d.update(notebook={"entry_before_submit": "after_last_experiment"}), "notebook.entry_before_submit"),
-    (lambda d: d.update(limits={"run_minutes": 90}), "limits.run_minutes"),
     (lambda d: d.update(limits={"report_bytes": 1000}), "limits.report_bytes"),
     (lambda d: d.update(executor={"isolation": "per_batch"}), "executor.isolation"),
     (lambda d: d.update(never_shown=["a"]), "never_shown"),
@@ -105,7 +103,7 @@ def test_built_values_of_partly_built_entries_are_accepted():
 
 def test_a_result_may_declare_its_range_as_low_and_high_with_null_for_an_open_end():
     # Built on 2026-11-22 so the review sheet can state a result's possible range. Contract 5.7 writes `range` as
-    # `[worst, best]`; this version reads `[low, high]` (config/AGENTS.md), and `when_missing` stays unbuilt.
+    # `[worst, best]`; this version reads `[low, high]` (config/AGENTS.md).
     for written, read_as in (([-1, 1], (-1, 1)), ([0, None], (0, None)), ([None, 100], (None, 100))):
         data = nutrient()
         data["results"][0]["range"] = written
@@ -119,9 +117,24 @@ def test_a_result_may_declare_its_range_as_low_and_high_with_null_for_an_open_en
         data["results"][0]["range"] = written
         result = read(data)
         assert [(p.kind, p.path) for p in result.problems] == [(kind, "results[0].range")], written
+
+
+def test_when_missing_worst_needs_a_bounded_worst_end():
+    # Built on 2026-11-26 (physim's reward). `effect_error` is lower-is-better, so its worst end is the high end.
     data = nutrient()
-    data["results"][0].update(range=[0, 1], when_missing="worst")
-    assert [p.path for p in find(read(data), "not_available")] == ["results[0].when_missing"]
+    data["results"][0].update(range=[0, 2], when_missing="worst")
+    result = read(data)
+    assert result.problems == (), [p.to_dict() for p in result.problems]
+    declared = result.sandbox.task().variant("default").results[0]
+    assert declared.when_missing == "worst" and declared.worst == 2
+    for written in ([0, None], [None, 2]):
+        data = nutrient()
+        data["results"][0].update(range=written, when_missing="worst")
+        problems = [(p.kind, p.path) for p in read(data).problems]
+        assert problems == ([("contradiction", "results[0].when_missing")] if written[1] is None else []), written
+    data = nutrient()
+    data["results"][0]["when_missing"] = "worst"
+    assert [p.path for p in read(data).problems] == ["results[0].when_missing"]
 
 
 def test_wet_example_entries_are_built():

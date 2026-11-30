@@ -128,6 +128,40 @@ repository owner; it is not copied here.
    requests 62 and 66) and is the source of truth for CodonBox; this package only has to be able to carry
    staged, locked answers and independent evaluations when they are built.
 
+## Extensions built on 2026-11-26 (for physim, Kevin's go)
+
+Three entries the contract marks as extensions, built so physim can keep its own conditions. Each has its tests
+and its line in `REFERENCE.md`.
+
+- `limits.run_minutes`: `serve` uses it when `--minutes` is not given (`mcp_server/serving.declared_run_minutes`).
+- `when_missing: worst`: the record keeps the status `missing` or `invalid` with no value and adds `imputed` (the
+  worst end of `range`, which must be bounded) and `imputed_as: "worst"`; the evaluation statement tells the
+  agent. Nothing in this version averages over runs yet, so nothing reads `imputed` here.
+- Files inside reports (`File`, with `npz_bytes` for deterministic `.npz` bytes) and `experiment.bulk_fields`:
+  `server/report_files.py`. `check` reads a report as the agent does (each file as its path, each bulk field as
+  its file) and A7 reports a file or bulk field the box server would refuse; A10 compares file contents; the leak
+  tests read text report files and the text and first 20,000 numbers of `.npz` ones (`leak._npz_text`). A
+  strategy reads a report's files with `StrategyBox.read_file`. The executor's lab copy is rebuilt per log
+  digest and older copies are deleted (`programs.lab_snapshot`). Reviewed 2026-11-26 by a fresh agent; its
+  findings are fixed and tested (`tests/server/test_server_report_files.py`,
+  `tests/check/test_check_report_files.py`).
+
+## Contract changes of 2026-11-26 (Kevin; decisions D34 to D36 in the organizers' `decisions.md`)
+
+- 2026-11-27, `check` E3 (pre-existing): `sandbox.json`'s `check_notes` no longer count as public text. `check`
+  writes each note's measured values into them, so a word a finding named became "public" on the next run, the
+  finding vanished and the note read as changed (physim's notes flipped on every other run).
+
+- D34: a `program` field with `seed_argument` is refused at the run check (`run_check_failed`) when example 1,
+  called again with the same seed, gives another output (`server/programs.run_check`). Without a seed, a note.
+  The comparison is exact: on an executor with more than one CPU, multithreaded numerics can change the last
+  digits of an honest program and be refused (open; physim runs on 1 CPU).
+- D35: run-end collection takes the last answer sent to `check_submission` or to a refused `submit`, with the
+  files it was checked with (rebuilt in `host/candidate/submission/`); the files as they stand only when the
+  agent sent none (`server/handin.py`).
+- D36: `time` (minutes used and left) is only in `status` results; the run's limit is stated once in the opening
+  message. No other result counts down (`server/envelope.py`, `server/server.py`).
+
 ## Contract changes made after this version was built (backlog)
 
 The contract gained decision D24 on 2026-11-19 (slow experiments; the evidence is in the core team's design
@@ -154,9 +188,9 @@ behaviour:
   explanation of the timeouts was cut on 2026-11-22 to keep the guide short).
 
 Decision D23 of the same commit (physim keeps the 24-hour run limit of its released configuration,
-`limits.run_minutes: 1440`) rests on an entry this version recognises and does not build: today a run's time
-limit comes from whoever starts it (`serve --minutes`). Building `limits.run_minutes` is part of onboarding
-physim.
+`limits.run_minutes: 1440`): `limits.run_minutes` is built (2026-11-26). `serve` uses it when `--minutes` is
+not given, the opening message states the value that applies, and `check`'s agent view shows what the sandbox
+asks for.
 
 ## Deliberate differences from the contract
 

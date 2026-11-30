@@ -198,7 +198,8 @@ def test_tool_list_gives_arguments_from_the_served_definitions():
 
 def test_every_agent_text_states_the_same_collection_rule():
     from broadbox.text import describe_sections
-    rule = ("whether to check_submission or to a submit that was refused, even if an earlier one was valid")
+    rule = ("whether to check_submission or to a submit that was refused, with its files as they were then, even "
+            "if an earlier one was valid")
     assert rule in compose().text
     assert rule in describe_sections(recorded_variant(), spec=recorded_spec())["final_submission"]
 

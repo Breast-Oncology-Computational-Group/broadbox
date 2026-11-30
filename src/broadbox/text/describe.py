@@ -72,12 +72,15 @@ def experiments_section(variant, *, request_schema=None, report_schema=None, pub
         if report:
             lines.append("The report. Each report is an object with these fields:")
             lines.append(render_rules(report, "report"))
+            bulk = variant.effective.get("experiment", {}).get("bulk_fields") or []
+            for entry in bulk:
+                lines.append(BULK_SENTENCE[entry["format"]].format(field=entry["field"]))
             lines.append("")
         if example_request is not None and example_report is not None:
             lines.append("An example request and the form of its report (the numbers are invented; only the form "
                          "matters):")
             lines.append(f"request: {_json(example_request)}")
-            lines.append(f"report: {_json(example_report)}")
+            lines.append(f"report: {_json(_as_delivered(variant, example_report))}")
             lines.append("")
         price = variant.experiment.price
         if price is None or price == 1:
@@ -106,14 +109,40 @@ def experiments_section(variant, *, request_schema=None, report_schema=None, pub
     return "\n".join(lines).strip()
 
 
+BULK_SENTENCE = {
+    "npz": ("`{field}` is always delivered as a file, `{field}.npz` in the experiment's folder under "
+            "lab/experiments/. In the report it is an object: `file` (the path), `format`, and `arrays` (the "
+            "shape and type of each array in the file). Read it with numpy.load(path, allow_pickle=False)."),
+    "csv": ("`{field}` is always delivered as a file, `{field}.csv` in the experiment's folder under "
+            "lab/experiments/. In the report it is an object: `file` (the path), `format`, `rows`, and `columns` "
+            "when the rows have named fields."),
+    "json": ("`{field}` is always delivered as a file, `{field}.json` in the experiment's folder under "
+             "lab/experiments/. In the report it is an object: `file` (the path), `format`, and `summary`."),
+}
+
+
+def _as_delivered(variant, report):
+    """The example report in the form the agent receives it: each declared bulk field as its file object."""
+    bulk = variant.effective.get("experiment", {}).get("bulk_fields")
+    if not bulk:
+        return report
+    from broadbox.server import report_files
+    from broadbox.server.lab import experiment_folder
+
+    try:
+        return report_files.with_paths(report_files.bulk(report, bulk), experiment_folder(1))
+    except report_files.BulkError:
+        return report
+
+
 def limits_section(variant) -> str:
     lines = []
     if has_experiments(variant):
         lines.append(budget_line(variant))
     else:
         lines.append("Experiments: none in this run.")
-    lines.append("Time: {{run_minutes}} minutes of wall-clock time for the whole run. Every tool result shows the "
-                 "minutes used and left.")
+    lines.append("Time: {{run_minutes}} minutes of wall-clock time for the whole run. status shows the minutes used "
+                 "and left.")
     report_bytes = variant.effective.get("limits", {}).get("report_bytes")
     if has_experiments(variant) and report_bytes is not None:
         lines.append(f"A report holds at most {format_number(report_bytes)} bytes.")

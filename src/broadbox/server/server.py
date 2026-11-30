@@ -68,6 +68,7 @@ class BoxServer(ExperimentPath, HandIn):
         self._request_schema = runtime.request_schema()
         self._report_schema = self.variant.experiment.report_schema
         self._report_bytes = self.variant.effective.get("limits", {}).get("report_bytes")
+        self._bulk_fields = self.variant.effective.get("experiment", {}).get("bulk_fields") or ()
         self._matcher = runtime.matcher(world)
         examples = runtime.example_requests()
         self._example_request = examples[0] if examples else None
@@ -211,11 +212,14 @@ class BoxServer(ExperimentPath, HandIn):
         out.update({"experiments_run": made, "experiments_left": experiments_left})
         return out
 
-    def _ok(self, body: dict, now=None) -> ToolResult:
-        return success(body, self._budget_object(), self._time(now))
+    def _ok(self, body: dict, now=None, *, time: bool = False) -> ToolResult:
+        """A success. Only `status` passes `time`: minutes used and left are shown when the agent asks, never
+        on every result (decision D36, 2026-11-26: as little time urgency as possible)."""
+        return success(body, self._budget_object(), self._time(now) if time else None)
 
-    def _fail(self, code, message, problems, *, extra=None, locked=None, now=None) -> ToolResult:
-        return failure(code, message, problems, self._budget_object(), self._time(now), extra=extra, locked=locked)
+    def _fail(self, code, message, problems, *, extra=None, locked=None, now=None, time: bool = False) -> ToolResult:
+        return failure(code, message, problems, self._budget_object(), self._time(now) if time else None,
+                       extra=extra, locked=locked)
 
     def _stamp(self, now, row=None) -> dict:
         row = row or self._store.run()
@@ -264,8 +268,7 @@ class BoxServer(ExperimentPath, HandIn):
                               locked=False if submission else None)
         except Exception:  # noqa: BLE001 - the database itself is failing; still answer in the fixed form
             return failure("server_fault", message, [], {"experiments_run": None, "experiments_left": None},
-                           {"used_min": None, "left_min": None}, extra={"fault_id": fault.fault_id},
-                           locked=False if submission else None)
+                           extra={"fault_id": fault.fault_id}, locked=False if submission else None)
 
     def _load_caches(self) -> None:
         self._charged = []
@@ -379,6 +382,8 @@ class BoxServer(ExperimentPath, HandIn):
             out["report"] = json.loads(r["report"])
         else:
             out["report_file"] = labfiles.report_path(r["number"])
+        if r["files"]:
+            out["files"] = [labfiles.report_path(r["number"])] + [f["path"] for f in json.loads(r["files"])]
         return out
 
     def _status(self, arguments, client) -> ToolResult:
@@ -390,7 +395,7 @@ class BoxServer(ExperimentPath, HandIn):
             problems = [words.problem("offset", "used together with experiment", arguments["offset"])]
         if problems:
             self._note_call("status", False, "invalid_request", client=client)
-            return self._fail("invalid_request", refusal_message(len(problems), "call"), problems)
+            return self._fail("invalid_request", refusal_message(len(problems), "call"), problems, time=True)
         self._note_call("status", True, client=client)
         row = self._store.run()
         made = row["experiments_run"]
@@ -429,7 +434,7 @@ class BoxServer(ExperimentPath, HandIn):
         self._fit_status(body, notes, made, entries)
         if notes:
             body["message"] = " ".join(notes)
-        return self._ok(body)
+        return self._ok(body, time=True)
 
     def _one_experiment(self, body, number, offset) -> None:
         r = self._store.one("SELECT * FROM experiments WHERE status = 'charged' AND number = ?", (number,))
@@ -437,7 +442,7 @@ class BoxServer(ExperimentPath, HandIn):
             body["experiment"] = None
             return
         view = {"experiment": r["number"], "request": parse_json(r["request"]), "rationale": r["rationale"],
-                "cost": dec(r["cost"]), "files": [labfiles.report_path(r["number"])]}
+                "cost": dec(r["cost"]), "files": [labfiles.report_path(r["number"]), *self._file_paths(r["number"])]}
         text = r["report"]
         chunk = INLINE_LIMIT - 3000
         if len(text) <= chunk and not offset:
@@ -611,7 +616,7 @@ class BoxServer(ExperimentPath, HandIn):
         for r in self._store.all("SELECT * FROM experiments WHERE status = 'charged' ORDER BY number"):
             request = parse_json(r["request"])
             if not lab.has_experiment(r["number"]):
-                lab.write_experiment(r["number"], request, json.loads(r["report"]))
+                lab.write_experiment(r["number"], request, json.loads(r["report"]), self._file_bytes(r["number"]))
             lines.append(self._jsonl_line(r["number"], json.loads(r["stamp"])["at"], request, r["rationale"],
                                           dec(r["cost"]), r["report"]))
         lab.write_log(lines)

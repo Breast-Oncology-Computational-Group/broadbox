@@ -119,6 +119,23 @@ def test_creator_code_is_not_called_when_there_is_no_submission(nutrient_box):
     assert not (box.run_dir / "host" / "operator.log").exists()
 
 
+def test_when_missing_worst_records_the_worst_end_as_imputed_beside_a_missing_status(nutrient_box, make_sandbox):
+    # Built 2026-11-26 (contract 10.6 item 4): the status stays `missing` with no value; `imputed` is labelled.
+    import json as _json
+
+    from server_helpers import NUTRIENT_FIXED as _FIXED
+
+    results = _json.loads((_FIXED / "sandbox.json").read_text())["results"]
+    results[0].update(range=[0, 2], when_missing="worst")
+    box = nutrient_box(config={"results": results})
+    box.close("time_limit")
+    result = box.evaluate()["results"]["effect_error"]
+    assert result["status"] == "missing" and "value" not in result
+    assert result["imputed"] == 2 and result["imputed_as"] == "worst"
+    described = _json.dumps(box.describe({}).content)
+    assert "a missing or invalid answer counts as 2, its worst value, labelled imputed" in described
+
+
 def test_the_evaluation_is_its_own_step_and_never_runs_while_the_run_is_open(recorded_box):
     box = recorded_box()
     with pytest.raises(RunStateError):

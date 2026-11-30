@@ -47,6 +47,17 @@ class StrategyBox:
     def status(self, **paging) -> dict:
         return self._see(self._server.status(paging).content)
 
+    def read_file(self, path: str) -> bytes:
+        """The bytes of a file a report names (`lab/experiments/0001/trace.npz`), as the agent reads it from its lab
+        folder: a strategy has none of its own. Only paths under `lab/experiments/`."""
+        lab = Path(self._server._lab.folder).resolve()
+        if not isinstance(path, str) or not path.startswith("lab/experiments/"):
+            raise ValueError("read_file reads only a file a report names, under lab/experiments/")
+        target = (lab / path.removeprefix("lab/")).resolve()
+        if (lab / "experiments") not in target.parents or not target.is_file():
+            raise ValueError(f"no such report file: {path}")
+        return target.read_bytes()
+
     def write_notebook(self, entry: str) -> dict:
         content = self._see(self._server.write_notebook({"entry": entry}).content)
         if content.get("ok"):

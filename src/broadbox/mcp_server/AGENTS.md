@@ -127,7 +127,8 @@ Version 2 differs from most public examples, which are 1.x. Read the installed s
 
 Options: `--task`, `--variant` (default: the one named `default`, else the first in the file; see `choose`),
 `--seed` (sandboxes with `instances` only; default a
-random seed that is never printed), `--minutes` (default 180), `--host` (127.0.0.1), `--port` (0: any free
+random seed that is never printed), `--minutes` (default: the variant's `limits.run_minutes`, else 180; a
+value given here overrides it, either way), `--host` (127.0.0.1), `--port` (0: any free
 port), `--runs-dir` (default `<folder>/runs`, ignored by git and left out by `pack`), `--agent-dir` (default
 `~/broadbox-trials/<run_id>`), `--cpus`, `--memory`, `--disk`, `--gpu` (what
 the run-limits block states; default this machine's CPUs, memory, free disk, "no GPU"), `--resume RUN_FOLDER`,
@@ -240,7 +241,8 @@ with a numeric `timeout`; V2 `mcp.servers.<name>` with a `timeout` object). `ENA
    configuration for the host class". There is no container under `serve`. The spending line says there is
    no cap. The wall-clock limit is the only one the box server enforces.
 4. **180 minutes by default.** 12.5 names "the runner's standard limit" without a number; 180 is 12.4's worked
-   example. `limits.run_minutes` is not available in this version.
+   example. A variant's `limits.run_minutes` replaces it (`serving.declared_run_minutes`). `--minutes` overrides
+   both, higher or lower: 5.4 lets BroadBox only lower a declared value, but `serve` is the creator's own run.
 5. **The web line is not enforced.** A sandbox without `web_access` tells the agent "The web cannot be
    reached from this run." Under `serve` the printed settings turn off each program's web tools (12.3), but
    the agent's shell can still reach the web; `serve` says so to the creator.

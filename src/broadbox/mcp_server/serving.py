@@ -28,7 +28,7 @@ from broadbox.text import NO_SPEND_CAP, RunLimits, compose_opening_message, read
 from .client import CREDENTIAL_ENV, URL_ENV
 from .http import HttpServer, RunTable
 
-DEFAULT_RUN_MINUTES = 180            # the contract's standard example (12.4); `limits.run_minutes` is not built
+DEFAULT_RUN_MINUTES = 180            # the contract's standard example (12.4), for a sandbox with no `limits.run_minutes`
 TOOL_TIMEOUT_S = 300                 # set in every agent program (7.16, 12.3)
 OPENING_FILE = "opening-message.txt"
 RESUME_FILE = "resume-message.txt"
@@ -86,6 +86,13 @@ class Served:
     @property
     def lab_dir(self) -> Path:
         return self.agent_dir / "lab"
+
+
+def declared_run_minutes(variant):
+    """The wall-clock minutes a run of `variant` gets when the command line names none: the variant's
+    `limits.run_minutes` (a request, which the runner may lower; 5.4), else `DEFAULT_RUN_MINUTES`."""
+    declared = (variant.effective.get("limits") or {}).get("run_minutes")
+    return DEFAULT_RUN_MINUTES if declared is None else declared
 
 
 def _gigabytes(n: float) -> str:
@@ -233,13 +240,14 @@ def _make_agent_dir(agent_dir: Path) -> None:
     agent_dir.mkdir(parents=True, exist_ok=True)
 
 
-def start_run(folder, *, task=None, variant=None, seed=None, run_minutes=DEFAULT_RUN_MINUTES,
+def start_run(folder, *, task=None, variant=None, seed=None, run_minutes=None,
               runs_dir=None, agent_dir=None, cpus=None, memory=None, disk=None, gpu=None,
               backend="worker") -> Served:
     """Open a new run of the sandbox in `folder` on the `worker` backend, compose the opening message and
     write it into the run folder. The agent's folder, which holds only `lab/` (and `submission/` when the answer
     has files), is `agent_dir` (default
-    `~/broadbox-trials/<run_id>`), apart from the run folder (default `<folder>/runs/<run_id>`)."""
+    `~/broadbox-trials/<run_id>`), apart from the run folder (default `<folder>/runs/<run_id>`). `run_minutes`
+    None means the variant's `limits.run_minutes`, or `DEFAULT_RUN_MINUTES` when it declares none."""
     folder = Path(folder).resolve()
     if not (folder / "sandbox.json").is_file():
         raise ServeError(f"There is no sandbox.json in {folder}. Run this command in a sandbox's folder, or name "
@@ -279,6 +287,8 @@ def start_run(folder, *, task=None, variant=None, seed=None, run_minutes=DEFAULT
             world = rt.build_world(seed)
         except (WorldError, ValueError) as e:
             raise ServeError(f"The world could not be built: {e}") from None
+        if run_minutes is None:
+            run_minutes = declared_run_minutes(rt.variant)
         limits = machine_limits(run_minutes, run_dir, cpus=cpus, memory=memory, disk=disk, gpu=gpu)
         message = opening_message(rt, world, limits)
         box = open_run(rt, run_dir=run_dir, world=world, lab_dir=agent_dir / "lab", limits=limits,

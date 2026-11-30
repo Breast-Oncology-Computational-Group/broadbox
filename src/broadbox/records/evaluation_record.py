@@ -59,6 +59,13 @@ def describe_result(result, declared) -> dict:
     out = dict(result)
     out.update({"direction": declared.direction, "role": declared.role, "method": declared.method,
                 "truth": declared.truth})
+    # `when_missing: worst` (10.6 item 4): the status stays `missing` or `invalid` and there is still no `value`;
+    # `imputed` is the number an average that needs one for every run counts, labelled as such.
+    worst = getattr(declared, "worst", None)
+    if getattr(declared, "when_missing", None) == "worst" and worst is not None \
+            and out.get("status") in ("missing", "invalid"):
+        out["imputed"] = worst
+        out["imputed_as"] = "worst"
     return out
 
 

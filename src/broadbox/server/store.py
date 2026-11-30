@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS experiments ( -- the experiment log (7.9); rows are n
     report TEXT,
     report_digest TEXT,
     report_path TEXT,
+    files TEXT,                          -- JSON list: the report's files (report_files), or NULL
     repeat_of INTEGER,
     replayed INTEGER NOT NULL DEFAULT 0,
     noise TEXT,                          -- host only: noise key ids and counts; never the seed
@@ -161,6 +162,10 @@ class Store:
             self._db.execute("PRAGMA journal_mode=WAL")
             self._db.execute("PRAGMA synchronous=FULL")
             self._db.executescript(SCHEMA)
+            # A run opened before files inside reports were built (2026-11-26) lacks the column.
+            columns = {r[1] for r in self._db.execute("PRAGMA table_info(experiments)").fetchall()}
+            if "files" not in columns:
+                self._db.execute("ALTER TABLE experiments ADD COLUMN files TEXT")
 
     @contextmanager
     def tx(self):

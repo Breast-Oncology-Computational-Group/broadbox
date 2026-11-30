@@ -138,10 +138,11 @@ A small simulator with three functions (the agent picks nutrients and reads grow
 | `tasks` | One task | Several questions in one sandbox |
 | `check_notes` | None | The answers to flags, exception requests on hard failures, and the answers to the reviewer's questions (`V1` to `V17`): `{"test", "variant", "note"}`. A note without `by` was confirmed by the scientist; a note you wrote yourself on a flag for the assistant, which the scientist never saw, adds `"by": "assistant"`. `check` adds `measured` to a note on a flag or a hard failure |
 | `release.public_review` | `false` | `true`: may be considered for the public site |
+| `limits.run_minutes` | The runner's standard limit (`serve`: 180) | Wall-clock minutes the sandbox asks for one run. A request: the runner may lower it, and the agent is told the value that applies. `{{run_minutes}}` in the instruction file shows it |
 
 Not available in this version (a hard failure if written): `budget_advisory`, `experiment.price`,
-`experiment.minimum`, `experiment.notes_schema`, `experiment.bulk_fields`, `experiment.request_file`,
-`repeatability`, `report.granularity`, `notebook.*`, `limits.*`, `executor.isolation: per_batch`,
+`experiment.minimum`, `experiment.notes_schema`, `experiment.request_file`,
+`repeatability`, `report.granularity`, `notebook.*`, `limits.report_bytes`, `executor.isolation: per_batch`,
 `never_shown`, `bought`, `withholds`, `after`, `carries`, `final_evaluation.max_minutes`,
 `final_evaluation.check_settings`, `final_evaluation.alternatives`, `final_evaluation.failed_request:
 uninformed`, `evaluation_unit`, `summary`, `stages`, `lab_batch`. `executor` applies only with a `program` field
@@ -433,6 +434,7 @@ Each result has a `name` (letters, digits, underscores), a `meaning` (one senten
 | `over` | The held-out set it is computed over, when there are several. The replay kit scores one `values` field, so with an answer table per set you write `evaluate` (see "Two answer tables") |
 | `ties_within` | The largest difference in this result the scientist would still call noise (`HELPER.md`, A9): two scores that differ by no more than it count as tied, for `check` and in what the agent is told. Write it when scoring is exact. Without it, only an exact tie counts as tied |
 | `range` | The lowest and highest value the result can take, `[low, high]`; write `null` for an end with no bound (`[0, null]` for an error). The review sheet states it ("it can range from -1 to 1", "it can be 0 or more"). A result scored by a replay kit `measure` needs none: `rank_correlation` and `kendall_tau_b` run from -1 to 1, `mean_abs_error` and `rmse` are 0 or more, `top_k_overlap` runs from 0 to 1. A `range` you write wins over the measure's. Without either, the sheet says "its possible range is not stated". `[null, null]`, or a low end above the high end, is a hard failure (H5) |
+| `when_missing` | `worst`: where this result is averaged over runs, a missing or invalid answer counts as the worst end of `range` (the low end when higher is better, the high end when lower is better), which must be a number. The record keeps the status `missing` or `invalid` with no `value`, and adds `"imputed"` (that number) and `"imputed_as": "worst"`; the agent is told. physim's reward uses it: a failed predictor counts as 0 |
 | `from_report` | When the oracle's report on the final design is the evaluation: the field of that report |
 | `measure`, `per`, `within`, `column`, `k` | Only with the replay kit (below) |
 
@@ -507,7 +509,7 @@ The rubric file, `rubrics/panel.json` (in the repository when the agent is shown
 Every question names a judged result that uses this rubric, and every judged result has at least one question.
 `truth_shown_to_judges: true` is not available in this version.
 
-Not available in this version: `when_missing`, `needs_experiments`, `parts`, `group`, `non_overlap`,
+Not available in this version: `needs_experiments`, `parts`, `group`, `non_overlap`,
 `depends_on`, `missing_cases`.
 
 ## Held-out sets
@@ -641,6 +643,30 @@ def oracle(request, hidden, context):
     return {"rate": round(float(rate * (1 + rng.normal(0, context.variant["noise"]))), 4)}
 ```
 
+**Files in a report.** Bulk data (arrays, a time series, an image) goes in a file, not in the JSON. Put
+`File(name, data, media_type)` anywhere in the report: BroadBox saves it beside the report as
+`lab/experiments/<number>/<name>` and puts that path in its place, so `experiment.report_schema` describes the
+field as a string. `npz_bytes({"name": array, ...})` gives the bytes of an `.npz` file of arrays, the same bytes
+for the same arrays. A name is plain (letters, digits, `.`, `_`, `-`), unique in the report, and not
+`request.json` or `report.json` (ignoring case); the files of one report hold at most 20 MiB in all. `limits.report_bytes` counts the JSON with the
+paths, not the files. Programs read the files too (`../../lab/experiments/...`).
+
+```python
+from broadbox import File, npz_bytes
+
+def oracle(request, hidden, context):
+    trace = simulate(request, hidden, context.rng())           # a numpy array
+    return {"trace": File("trace.npz", npz_bytes({"trace": trace}), "application/x-npz"),
+            "shape": list(trace.shape)}
+```
+
+Without writing files yourself, `experiment.bulk_fields` lists report fields that are always delivered as a
+file: `[{"field": "readings", "format": "npz"}]` (`npz`, `csv` or `json`). `oracle` returns the value as usual and
+the report format describes it as returned; the agent receives an object with the file's path and, for `npz`, the
+shape and type of each array (an object of arrays gives one array per key; a list of arrays of different shapes
+gives one per item, named `0`, `1`, ...), for `csv` the row count and columns (a list of objects or of lists), for
+`json` a summary. `describe` tells the agent.
+
 ### What `evaluate` returns
 
 A mapping from every declared computed result to a number, or to one of these:
@@ -715,6 +741,8 @@ def play(box, rng):
 - `box.run_experiment(request)` returns the tool's result; the report is under `"report"`. A strategy sends no
   rationale and writes no required notebook entry: the box fills both with fixed text.
 - `box.write_notebook(entry)`, `box.status()`, `box.check_submission(answer)` are the agent's tools.
+- `box.read_file(path)` returns the bytes of a file a report names (`lab/experiments/0001/trace.npz`), as the
+  agent reads it from its lab folder.
 - `rng` is a `numpy.random.Generator` that `check` seeds.
 - Return the final answer as a mapping of field to value; `check` submits it.
 
@@ -722,9 +750,9 @@ def play(box, rng):
 
 `variants` lists versions of one task. Each has a `name` and may set only: `settings` (public values the agent
 sees through `describe`, and that `context.variant` holds), `budget`, `framing`, `instructions`, `web_access`,
-`repeats`, `giveaway_words`, `told` and `experiment.limit`. A different question, answer format or scoring is
-another task. Each variant must be covered by the specification: a line that differs is written
-`Label (variant-name): value`.
+`repeats`, `giveaway_words`, `told`, `experiment.limit` and `limits.run_minutes`. A different question, answer
+format or scoring is another task. Each variant must be covered by the specification: a line that differs is
+written `Label (variant-name): value`.
 
 ```json sandbox.json
 {

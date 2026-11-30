@@ -51,7 +51,7 @@ def test_an_accepted_answer_locks_once_with_its_digest_and_receipt(recorded_box,
                    "is complete.",
         "receipt": {"digest": receipt["digest"], "fields": {"predictions": "80 values", "claims": "1,912 characters"},
                     "experiments_at_lock": 1},
-        "budget": {"experiments_run": 1, "experiments_left": 59}, "time": {"used_min": 97, "left_min": 83}}
+        "budget": {"experiments_run": 1, "experiments_left": 59}}
     # The digest is the plain SHA-256 of the canonical (RFC 8785) form of the whole submission.
     stored = json.loads((box.run_dir / "submission.json").read_text())
     assert stored["canonical"] == canonical_json(answer)
@@ -310,5 +310,4 @@ def test_the_recorded_examples_own_submission_passes(recorded_box):
     assert box.check_submission({"answer": answer}).content == {
         "ok": True, "locked": False, "message": "Valid. Nothing was locked. This answer would be accepted as it "
                                                 "stands.",
-        "notes": [], "budget": {"experiments_run": 0, "experiments_left": 60},
-        "time": {"used_min": 0, "left_min": 180}}
+        "notes": [], "budget": {"experiments_run": 0, "experiments_left": 60}}

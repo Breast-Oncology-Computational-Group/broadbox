@@ -78,6 +78,28 @@ def _token_world(vr: VariantRun, cw: CheckWorld, token: str) -> World:
     return world
 
 
+NPZ_NUMBERS = 20_000      # numbers read from one `.npz` report file; every text array is read whole
+
+
+def _npz_text(path) -> str | None:
+    """A report file of arrays as text the leak tests can search: each array's name, then its text values in
+    full or its first `NPZ_NUMBERS` numbers (2026-11-26: files inside reports)."""
+    import numpy as np
+
+    try:
+        with np.load(path, allow_pickle=False) as data:
+            lines = []
+            for name in data.files:
+                a = data[name]
+                if a.dtype.kind in "US":
+                    lines.append(f"{name}: " + "\n".join(str(x) for x in a.reshape(-1)))
+                elif a.dtype.kind in "biuf":
+                    lines.append(f"{name}: " + " ".join(repr(x.item()) for x in a.reshape(-1)[:NPZ_NUMBERS]))
+            return "\n".join(lines)
+    except Exception:  # noqa: BLE001 - a file numpy cannot read holds nothing this test can search
+        return None
+
+
 def _lab_files(server, items: list, seen: set) -> None:
     lab = server.run_dir / "lab"
     for path in sorted(p for p in lab.rglob("*") if p.is_file()):
@@ -87,7 +109,11 @@ def _lab_files(server, items: list, seen: set) -> None:
         seen.add(rel)
         try:
             text = path.read_text(encoding="utf-8")
-        except (UnicodeDecodeError, OSError):
+        except UnicodeDecodeError:
+            text = _npz_text(path) if path.suffix == ".npz" else None
+        except OSError:
+            text = None
+        if text is None:
             continue
         is_report = rel.startswith("lab/experiments") or rel == "lab/notebook.md"
         items.append({"where": rel, "text": rel + "\n" + text, "report": is_report, "first_line": 1})
@@ -227,9 +253,10 @@ def sandbox_material(run: Run, vr: VariantRun) -> str:
     for value in [*ex.requests, ex.report, ex.submission, *(r for _, r in ex.refused)]:
         if value is not None:
             parts += sorted(strings_in(plain(value), set()))
-    # The oracle's reports, as the lab folder holds them (a tool result or `status` wraps them in BroadBox's words).
-    parts += [item["text"] for item in _surface(vr)
-              if str(item.get("where", "")).startswith("lab/experiments/") and item["where"].endswith("report.json")]
+    # The oracle's reports, as the lab folder holds them (a tool result or `status` wraps them in BroadBox's words),
+    # with the files inside them.
+    parts += [item["text"] for item in _surface(vr) if str(item.get("where", "")).startswith("lab/experiments/")
+              and not item["where"].endswith("request.json")]
     rt = vr.rt
     if rt is not None and vr.worlds and "validate_request" in rt.functions:
         public = rt.public(vr.worlds[0].world)
@@ -788,10 +815,14 @@ def never_shown(run: Run, vr: VariantRun) -> None:
     interface = Runs(short, long)
     for value in interface_values:
         interface.add(flatten_numbers(value, [], digits))
+    # `sandbox.json` without its notes: `check` writes each note's measured values back into them, so counting
+    # them as public text would let one run's findings hide the next run's (and every note would then read as
+    # changed). Fixed 2026-11-27.
+    configured = plain(_without_keys(run.sandbox.raw, ("check_notes",)))
     public = Runs(short, long)
-    for value in public_values + [plain(run.sandbox.raw)]:
+    for value in public_values + [configured]:
         public.add(flatten_numbers(value, [], digits))
-    strings_in(plain(run.sandbox.raw), public_strings)
+    strings_in(configured, public_strings)
     raw_held = raw_bought = None
     if rt.kit is not None:
         # The replay kit's table is no ordinary private file: its held-out rows are never shown, and the rest

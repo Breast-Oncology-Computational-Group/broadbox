@@ -29,10 +29,19 @@ def report_path(number: int) -> str:
     return f"{experiment_folder(number)}/report.json"
 
 
+# A temporary name starts with ".", which no report file's name may (report_files.NAME), so writing one file
+# never replaces another.
 def _write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
+    tmp = path.with_name("." + path.name + ".tmp")
     tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _write_bytes(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name("." + path.name + ".tmp")
+    tmp.write_bytes(data)
     os.replace(tmp, path)
 
 
@@ -52,9 +61,13 @@ class LabFolder:
             if _SAFE_NAME.match(name) and name != "public":
                 _write(self.folder / "public" / f"{name}.json", compact(plain(value)) + "\n")
 
-    def write_experiment(self, number: int, request, report) -> None:
+    def write_experiment(self, number: int, request, report, files=()) -> None:
+        """The experiment's folder: `request.json`, `report.json` and each file inside the report, by name. The
+        report is written last, so a folder that has it is complete."""
         base = self.folder / "experiments" / f"{number:04d}"
         _write(base / "request.json", compact(plain(request)) + "\n")
+        for name, data in files:
+            _write_bytes(base / name, data)
         _write(base / "report.json", compact(plain(report)) + "\n")
 
     def has_experiment(self, number: int) -> bool:
