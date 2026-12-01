@@ -201,6 +201,20 @@ results and never added to them. Nothing in a sandbox asks for any of this.
 
 ## The rules
 
+These rules are the usual path, not a script. Follow what the scientist wants and use your judgment: skip an
+optional step they don't want, take steps in another order, or build something another way, and tell them in a
+sentence what you are doing differently. Only three things are fixed, because the overnight scores depend on
+them:
+
+- Nothing that could give the hidden answers away goes into a file the agent can read (rule 5), and `check`
+  shows no hard failure before you pack, apart from one with an exception request.
+- You never play the agent or connect to a run as the agent ("Trying an agent").
+- Everything the sandbox needs goes in its own folder. BroadBox runs that folder alone, so changes anywhere else
+  never reach the overnight runs, and editing `src/` or `tests/` to pass a check only hides a failure that
+  BroadBox's own check finds overnight.
+
+When the scientist wants something these rule out, or that this version does not support, follow rule 20.
+
 1. **Who owns what.** The scientist owns the written answers in `SPECIFICATION.md`. You own every other file and
    every command. Never ask the scientist to edit a file or type a command, except to start the agent program
    for a trial.
