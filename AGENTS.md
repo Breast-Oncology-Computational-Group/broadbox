@@ -208,7 +208,10 @@ them:
 
 - Nothing that could give the hidden answers away goes into a file the agent can read (rule 5), and `check`
   shows no hard failure before you pack, apart from one with an exception request.
-- You never play the agent or connect to a run as the agent ("Trying an agent").
+- You never play the agent or connect to a run as the agent ("Trying an agent"). Thinking from the agent's side
+  while you design is encouraged: read the instructions as it would, look for shortcuts to a good score, and ask
+  whether the budget is enough. But you know the answers, so do not trust your own sense of how hard the sandbox
+  is; the answer without experiments (rule 12), the reviewer (rule 13) and a trial show that.
 - Everything the sandbox needs goes in its own folder. BroadBox runs that folder alone, so changes anywhere else
   never reach the overnight runs, and editing `src/` or `tests/` to pass a check only hides a failure that
   BroadBox's own check finds overnight.
