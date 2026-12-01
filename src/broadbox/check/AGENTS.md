@@ -18,7 +18,7 @@ with no knowledge of the system does not. Its report opens with the review sheet
 | `broadbox check --full [folder]` | Full mode through the sandbox's image. Without Docker it prints one sentence and tests nothing | 3 when Docker is not available |
 | `broadbox check --full --backend worker [folder]` | For maintainers: full mode's test set through the runtime's `worker` backend. Labelled "worker process, no container" | as quick mode |
 | `--json`, `--no-write` | Print the JSON report; write nothing into the folder | |
-| `broadbox pack [folder] [--out DIR]` | Runs `check` (full with Docker, else quick, and says which), stops with the report on a hard failure that has no exception request, writes the two archives, prints digests, the ready status and the lines for the form | 1 when not packed; 0 when packed, also with exception requests; 2 when packed beside an `error` |
+| `broadbox pack [folder] [--out DIR] [--full [--gpus G]]` | Runs `check` (quick; full mode only with `--full`, since 2026-12-01: the full test was never run on a laptop, takes 20 minutes or more, and BroadBox reruns it on intake; and says which), stops with the report on a hard failure that has no exception request, writes the two archives, prints digests, the ready status and the lines for the form | 1 when not packed; 0 when packed, also with exception requests; 2 when packed beside an `error` |
 
 ## Files
 
@@ -185,8 +185,8 @@ tests at the end of `tests/pack/test_pack_archives.py`.
 - **Its `measured` is the failure's part and place**, `{"part": ..., "where": ...}` with line numbers taken out
   (`notes._measured`), never the hard failure's measured values: many are counts that grow with the number of
   check worlds (A3's `worlds`, H2's `worlds_with_another_form`, C3's `answers_better`) or timings (A11's
-  `slowest_s`), and a request confirmed after a quick run must still hold when `pack` runs full mode with
-  Docker. A request whose hard failures move to another place or part, or gain or lose one, is "changed": it is
+  `slowest_s`), and a request confirmed after a quick run must still hold when `pack --full` or BroadBox's intake runs full
+  mode with Docker. A request whose hard failures move to another place or part, or gain or lose one, is "changed": it is
   printed with its note and "This hard failure changed since the request was written, so the request counts as
   none", and it counts as no request until the note's `measured` is deleted and `check` writes it again. Where a
   note covers several findings with the same variant and part (H1 often has several), each keeps its own value,
@@ -551,8 +551,9 @@ review" or "Waiting for the core team". Ready, or ready once the full test passe
 private archive also waited for the scientist's yes; removed with the open-data default, see
 `src/broadbox/AGENTS.md`). Waiting for the core team: the same, "as usual", then "The core team decides on the
 exception request before it reviews the sandbox." Every upload sentence starts "nothing has been sent", names
-the block "Lines to paste into the form", and ends "The form's link is in `SETUP.md`." (the form exists since
-2026-11-30).
+the block "Lines to paste into the form" (to paste "if you can": the form's question for them is optional
+since 2026-12-01, and a submission without them is accepted), and ends "The form's link is in `SETUP.md`." (the
+form exists since 2026-11-30).
 
 ## Found by two confirmation trials (2026-11-19)
 

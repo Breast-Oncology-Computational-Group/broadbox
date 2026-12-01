@@ -121,6 +121,7 @@ A small simulator with three functions (the agent picks nutrients and reads grow
 | `experiment.limit` | None | A cap on charged experiments, beside the budget |
 | `experiment.max_seconds` | 60 | Time limit of one `oracle` call. No fixed ceiling, but not longer than the run (`limits.run_minutes`). A call still going after 30 seconds answers the agent "running" and goes on (see "Slow experiments") |
 | `experiment.one_at_a_time` | `false` | `true`: while one experiment is running, a new one is refused free with `experiment_running`. A variant may set it |
+| `experiment.bulk_fields` | None | Report fields always delivered as files in the lab folder: `[{"field": "...", "format": "json" \| "csv" \| "npz"}]` (see "Files in a report") |
 | `repeats` | `same` | `same`: an identical request returns the earlier report free; with a recorded table, one report holds every replicate of the condition. `fresh`: each request is a new measurement, charged; with a recorded table, it reads the condition's next replicate, a request after the last is refused free, and the public list `replicates` tells the agent how many each condition has |
 | `report.scores_hidden_sets` | `false` | `true` when an in-run report carries scores on hidden test material |
 | `instructions` | `instructions.md` | The instruction file of a variant |
@@ -132,13 +133,15 @@ A small simulator with three functions (the agent picks nutrients and reads grow
 | `giveaway_words` | `[]` | Words that would give the answer away; `check` searches the agent's text for them |
 | `told.hints` | None | Each hint, word for word; each must appear in the instruction file |
 | `results` | Required | The numbers the evaluation returns (below) |
+| `stages` | None | The answer in parts, each locked before the next is shown (see "Stages"); the top-level `final_submission` is then absent |
+| `executor` | Defaults per entry | Limits for running an answer that is a program; only with a `program` field ("An answer that is a program") |
 | `headline` | The only primary result | The one result a task ranks by, or `none` |
 | `final_evaluation.seeds` | 1 | How many times one answer is scored, when scoring is random |
 | `final_evaluation.settings` | None | `context.settings` in a final-mode call |
 | `final_evaluation.reference` | Kind from the oracle | `{"kind": "true_answer" \| "best_known" \| "sample", "chosen": "..."}`; `chosen` is required with `best_known` |
 | `results_to_agent` | `after_lock` | After the lock the agent sees each result, except a result that rests on fewer than 10 cases, which is kept back until BroadBox stops using those hidden answers for scoring, and a judged result or one waiting for a lab, which shows as pending |
 | `variants` | One variant, `default` | Versions of the task (see "Variants") |
-| `tasks` | One task | Several questions in one sandbox |
+| `tasks` | One task | One task only in this version: more than one is not available. A second question is a second sandbox folder |
 | `check_notes` | None | The answers to flags, exception requests on hard failures, and the answers to the reviewer's questions (`V1` to `V17`): `{"test", "variant", "note"}`. A note without `by` was confirmed by the scientist; a note you wrote yourself on a flag for the assistant, which the scientist never saw, adds `"by": "assistant"`. `check` adds `measured` to a note on a flag or a hard failure |
 | `limits.run_minutes` | The runner's standard limit (`serve`: 180) | Wall-clock minutes the sandbox asks for one run. A request: the runner may lower it, and the agent is told the value that applies. `{{run_minutes}}` in the instruction file shows it |
 
@@ -436,7 +439,7 @@ Each result has a `name` (letters, digits, underscores), a `meaning` (one senten
 | `over` | The held-out set it is computed over, when there are several. The replay kit scores one `values` field, so with an answer table per set you write `evaluate` (see "Two answer tables") |
 | `ties_within` | The largest difference in this result the scientist would still call noise (`HELPER.md`, A9): two scores that differ by no more than it count as tied, for `check` and in what the agent is told. Write it when scoring is exact. Without it, only an exact tie counts as tied |
 | `range` | The lowest and highest value the result can take, `[low, high]`; write `null` for an end with no bound (`[0, null]` for an error). The review sheet states it ("it can range from -1 to 1", "it can be 0 or more"). A result scored by a replay kit `measure` needs none: `rank_correlation` and `kendall_tau_b` run from -1 to 1, `mean_abs_error` and `rmse` are 0 or more, `top_k_overlap` runs from 0 to 1. A `range` you write wins over the measure's. Without either, the sheet says "its possible range is not stated". `[null, null]`, or a low end above the high end, is a hard failure (H5) |
-| `when_missing` | `worst`: where this result is averaged over runs, a missing or invalid answer counts as the worst end of `range` (the low end when higher is better, the high end when lower is better), which must be a number. The record keeps the status `missing` or `invalid` with no `value`, and adds `"imputed"` (that number) and `"imputed_as": "worst"`; the agent is told. physim's reward uses it: a failed predictor counts as 0 |
+| `when_missing` | `worst`: where this result is averaged over runs, a missing or invalid answer counts as the worst end of `range` (the low end when higher is better, the high end when lower is better), which must be a number. The record keeps the status `missing` or `invalid` with no `value`, and adds `"imputed"` (that number) and `"imputed_as": "worst"`; the agent is told. |
 | `from_report` | When the oracle's report on the final design is the evaluation: the field of that report |
 | `measure`, `per`, `within`, `column`, `k` | Only with the replay kit (below) |
 
@@ -662,8 +665,8 @@ def oracle(request, hidden, context):
 `lab/experiments/<number>/<name>` and puts that path in its place, so `experiment.report_schema` describes the
 field as a string. `npz_bytes({"name": array, ...})` gives the bytes of an `.npz` file of arrays, the same bytes
 for the same arrays. A name is plain (letters, digits, `.`, `_`, `-`), unique in the report, and not
-`request.json` or `report.json` (ignoring case); the files of one report hold at most 20 MiB in all. `limits.report_bytes` counts the JSON with the
-paths, not the files. Programs read the files too (`../../lab/experiments/...`).
+`request.json` or `report.json` (ignoring case); the files of one report hold at most 20 MiB in all. The report's JSON, with each file replaced by its path, holds
+at most 5,000,000 bytes (`limits.report_bytes`, fixed in this version: writing it is not available). Programs read the files too (`../../lab/experiments/...`).
 
 ```python
 from broadbox import File, npz_bytes
@@ -695,7 +698,10 @@ process, and what a call loads (a model) stays loaded for the next.
 returns `Pending("job-17")` with your own reference for it. The agent is told the experiment is running. When the
 job is done, deliver its report from the machine that serves the run:
 `broadbox deliver RUN_FOLDER --reference job-17 --report report.json` (or `--fault "why it failed"`; `--cost N`
-for an actual cost below the quote). The report is checked like any other and charged only then.
+for an actual cost below the quote). The report is checked like any other and charged only then. Each pending
+experiment needs its own reference: one that another experiment of the run already has ends the experiment as a
+free fault. `Pending()` with no reference gets one, listed with its experiment under `pending` in
+`host/state.json`.
 
 ```python
 from broadbox import Pending
@@ -791,8 +797,9 @@ whose experiments cost different amounts uses one of two ways, never both (a san
 - `experiment.price` in `sandbox.json`: one price for every experiment of a variant, such as `2` or `0.5`. The
   agent is told the budget in credits and the price.
 - `cost(request, public)` in `public.py`, when the price depends on the request. It returns the price in credits,
-  0 or more; anything else is a fault, and the experiment is not charged. Write the rule in words as the
-  function's docstring: BroadBox shows it to the agent word for word, and `check` fails F2 without it.
+  0 or more; anything else is a fault, and the experiment is not charged. A float price is rounded to 9 decimal
+  places; return an int, a `Decimal` or a string for an exact price. Write the rule in words as the function's
+  docstring: BroadBox shows it to the agent word for word, and `check` fails F2 without it.
 
 ```python
 def cost(request, public):
@@ -846,7 +853,8 @@ A task may ask for its answer in parts, each handed in and locked before the nex
 
 `variants` lists versions of one task. Each has a `name` and may set only: `settings` (public values the agent
 sees through `describe`, and that `context.variant` holds), `budget`, `framing`, `instructions`, `web_access`,
-`repeats`, `giveaway_words`, `told`, `experiment.limit` and `limits.run_minutes`. A different question, answer
+`repeats`, `giveaway_words`, `told`, `experiment.price`, `experiment.limit`, `experiment.one_at_a_time` and
+`limits.run_minutes`. A different question, answer
 format or scoring is another task. Each variant must be covered by the specification: a line that differs is
 written `Label (variant-name): value`.
 
@@ -1052,7 +1060,7 @@ experimenting adds, `check` asks the scientist about it (D5, part `model_prior`)
 | B3 | `Budget`, heading 3 | A number. `not sure` gives a quarter of everything the agent could ask for, where that can be counted; otherwise it must be answered. With B2 `no`: `Budget: 0` or absent | `budget` |
 | B4 | `Held-out cases`, heading 5 | `none` / `told to the agent` (it cannot request them) / `hidden from the agent` (not available in this version), then how many and what is new. Default for recorded measurements: **`told to the agent, a quarter of the <specimens>, whole, picked by BroadBox`**; otherwise **`none`** | No `held_out` / `"mode": "listed"`; `kind` `new_entity` (whole things) or `new_condition` (settings); `cases` |
 | B6 | `The hidden system is`, heading 2. Per variant | `a real physical system` / `a real pattern that is not physical` / `invented, modelled on a real field` / `invented`. **`a real physical system`**; **`invented`** for rules we wrote | `framing.origin`: `real_physical`, `real_pattern`, `invented_modelled`, `invented` |
-| B7 | `The agent is told it is`, heading 2. Per variant | `the real thing, with real names` / `the real thing, with coded names` / `another real system` / `an abstract description` / `nothing beyond the question`. **coded names** for tables and models, **real names** for a lab, **abstract description** for rules we wrote | `framing.context`: `real_names`, `coded_names`, `other_system`, `abstract`, `nothing` |
+| B7 | `The agent is told it is`, heading 2. Per variant | `the real thing, with real names` / `the real thing, with coded names` / `another real system` / `an abstract description` / `nothing beyond the question`. **real names** for tables, models and a lab, **abstract description** for rules we wrote. Choose **coded names** only when the data or results are published, or the model's answer without experiments shows the names give the answer away | `framing.context`: `real_names`, `coded_names`, `other_system`, `abstract`, `nothing` |
 | B8 | `Where else this exists`, the last line of Hidden information | `nowhere` / `published` / `measured by others` / `don't know`. No default. `don't know`: web access off, one flag | `nowhere`: no `elsewhere`. Otherwise `elsewhere` from the three follow-up questions; for `don't know`, `published` for `reports` and `held_out`, and `rule` from the scientist's answer |
 
 ### Further settings
@@ -1085,3 +1093,4 @@ default, and `not sure` is not accepted for them.
 | C25 | Allowed designs and sample results, for a lab | The public list of designs; `private/sample_results.<ext>`. `lab_batch` is not available in this version |
 | C26 | What a fair comparison requires | Not available in this version |
 | C27 | The sandbox's own code needs the network | `sandbox_network`: `{"reason": "..."}` |
+| C28 | The sandbox's code needs a GPU | No entry; the scientist answers "Yes" to the form's GPU question (`AGENTS.md` rule 8, "A GPU") |

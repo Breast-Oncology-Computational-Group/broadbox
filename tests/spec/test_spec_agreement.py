@@ -142,3 +142,17 @@ def test_hidden_notes_are_required_for_written_rules(tmp_path):
     empty = read_hidden_notes(tmp_path)
     problems = completeness_problems(spec, sandbox_of(NUTRIENT), hidden_notes=empty)
     assert any(p.line == "A13" and "rules the team wrote" in p.message for p in problems)
+
+
+def test_a_specification_with_coded_names_and_no_framing_entry_names_the_exact_entry_to_add():
+    # Since 2026-12-01 real names are the default for tables and models, so a sandbox whose specification says
+    # coded names but whose sandbox.json never wrote it now disagrees; the message names the exact fix.
+    raw = raw_config(RECORDED)
+    raw.get("framing", {}).pop("context", None)
+    if raw.get("framing") == {}:
+        raw.pop("framing")
+    problems = agreement_problems(read_specification(RECORDED), sandbox_of(RECORDED, raw))
+    [p] = only(problems, "B7")
+    assert p.config_value.startswith("`real_names`")
+    assert '"framing": {"context": "coded_names"}' in p.message
+    assert "real names are the default for this kind of oracle since 2026-12-01" in p.message

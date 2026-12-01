@@ -532,3 +532,27 @@ def test_a_docker_run_lets_an_agent_of_another_user_write_its_folder_and_read_th
     for path in [agent / "lab", *(agent / "lab").rglob("*")]:
         mode = stat.S_IMODE(path.stat().st_mode)
         assert mode == (0o755 if path.is_dir() else 0o644), (path, oct(mode))
+
+
+def test_a_stop_while_serve_prints_its_connection_still_closes_the_run(tmp_path, home, monkeypatch):
+    # Regression (code review, 2026-12-01): the stop handlers were installed before the `try`, so a SIGTERM that
+    # arrived while serve printed the connection skipped `finish` and left the run and its state file open. The
+    # stop is simulated as the KeyboardInterrupt serve's own handler raises, during the printing.
+    import io
+
+    from broadbox.mcp_server import serving
+
+    monkeypatch.setenv("HOME", str(home))
+    clean = tmp_path / "served" / RECORDED.name
+    shutil.copytree(RECORDED, clean, ignore=shutil.ignore_patterns(".broadbox", "runs", "__pycache__"))
+    served = serving.start_run(clean, runs_dir=tmp_path / "runs", backend="worker")
+
+    def interrupted(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(serving, "connection_text", interrupted)
+    out = io.StringIO()
+    assert serving.serve(served, repo=ROOT, out=out) == 0
+    state = json.loads((served.run_dir / "host" / "state.json").read_text())
+    assert state["closed"] is True and state["end_reason"] == "cancelled"
+    assert "Stopped. Closing the run." in out.getvalue()

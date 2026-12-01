@@ -143,3 +143,25 @@ def test_the_run_record_hashes_each_later_stage(staged):
     record = box.run_record()
     assert set(record["agent_facing"]["stages"]) == {"predict"}
     assert record["agent_facing"]["stages"]["predict"]["stage"] == 2
+
+
+# --- regressions from the code review of 2026-12-01 ----------------------------------------------------------------
+
+def test_a_retried_stage_lock_returns_its_stored_receipt_and_the_next_stage_again(staged):
+    # The lock receipt of stage 1 never reached the agent, so its client sends the same submit again. Before the
+    # fix that was checked against stage 2 and refused (`theory` unknown, `effects` missing).
+    box = staged()
+    assert box.run_experiment(nutrients("A")).content["ok"]
+    assert box.write_notebook({"entry": "A helps growth."}).content["ok"]
+    first = box.submit({"answer": THEORY}).content
+    again = box.submit({"answer": THEORY})
+    assert not again.is_error, again.content
+    retry = again.content
+    assert retry["replayed"] is True and retry["locked"] is True and (retry["stage"], retry["stages"]) == (1, 2)
+    assert retry["receipt"] == first["receipt"] and retry["next"]["stage"] == 2
+    assert retry["next"]["answer_format"] == first["next"]["answer_format"]
+    assert box.status({}).content["stage"] == 2
+    # A different answer for stage 1 is still refused against stage 2, and stage 2 then locks the run.
+    assert box.submit({"answer": {"theory": "Something else entirely about the nutrients."}}).is_error
+    final = box.submit({"answer": EFFECTS}).content
+    assert final["ok"] and final["locked"] and final["stage"] == 2

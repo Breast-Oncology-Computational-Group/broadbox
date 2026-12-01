@@ -406,11 +406,18 @@ class _Ctx:
                 if ln is not None:
                     said = "`not sure`, which takes the default " + said
             if cfg != want:
+                if want == defaults.get(kind):
+                    fix = f"Set `framing.{attr}` to `{want}` or leave it out, since that is the default"
+                else:
+                    # Name the exact entry: since 2026-12-01 real names are the default for tables and models,
+                    # so a sandbox written before then that codes names needs it spelled out.
+                    fix = (f"Add `\"framing\": {{\"{attr}\": \"{want}\"}}` to sandbox.json (inside any `framing` "
+                           f"entry already there)" + (" or to the variant's own entries" if self.several else ""))
+                    if attr == "context" and cfg == defaults.get(kind) == "real_names":
+                        fix += "; real names are the default for this kind of oracle since 2026-12-01"
                 self.disagree(line_id, ln, where, said + f" (`{want}`)",
                               f"`{cfg}` (\"{T.option_text(sl, cfg)}\")",
-                              f"Set `framing.{attr}` to `{want}`" + (" or leave it out, since that is the default"
-                                                                    if want == defaults.get(kind) else "")
-                              + ", or ask the scientist whether the line is wrong.", file=file, absent=absent)
+                              fix + ", or ask the scientist whether the line is wrong.", file=file, absent=absent)
 
 
 def _held_out_words(sets) -> str:

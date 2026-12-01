@@ -248,11 +248,12 @@ listens (poll for the file; it never appears half written). `connection_version`
 | `pid` | The `serve` process, for SIGTERM |
 
 **The state file** `<run_dir>/host/state.json`: written atomically (mode 600) at open and on every change a
-runner acts on: an experiment answered `running`, one finishing, the lock, the end. Fields: `state_version` (1),
+runner acts on: an experiment answered `running`, one finishing, the lock, the end. Fields: `state_version` (2),
 `run_id`, `state` (`open`, `locked`, `ended`), `closed` (not `open`), `handed_in` (the agent locked an answer),
 `submission_source` (`agent_submitted`, `platform_collected` or null), `end_reason`, `started_at`, `ends_at`
 (start plus the limit), `ended_at`, `time_is_up`, `experiments_run`, `running` (numbers of the experiments still
-running, a list), `pending` (those of them waiting for a delivered report), `finished` (every slow experiment
+running, a list), `pending` (those of them waiting for a delivered report, each as `{"experiment", "reference"}`:
+the reference to give `broadbox deliver`; version 1 listed numbers only), `finished` (every slow experiment
 that ended, `[{"experiment", "outcome": "charged" | "refused" | "faulted", "at"}]` in finishing order),
 `wake_message` (12.4's fixed text for the last finished one, or null), `serial` (rises with each write),
 `written_at`. To wake an agent whose turn ended: when `finished` grows while the run is open, send

@@ -488,7 +488,8 @@ def test_the_state_file_tells_a_runner_what_runs_what_finished_and_when_the_run_
     running(box, nutrients("A"))
     box.run_experiment(nutrients("J"))
     state = json.loads(path.read_text())
-    assert state["running"] == [1, 2] and state["pending"] == [2]
+    assert state["running"] == [1, 2] and [p["experiment"] for p in state["pending"]] == [2]
+    assert state["state_version"] == 2 and state["pending"][0]["reference"]
     release.set()
     until(lambda: json.loads(path.read_text())["running"] == [2])
     state = json.loads(path.read_text())
@@ -524,3 +525,118 @@ def test_a_kit_strategy_waits_for_a_slow_experiment_and_gets_its_report(box):
     assert out["ok"] is True and out["experiment"] == 1 and out["report"] == {"growth": 1} and out["cost"] == 1
     faulted = StrategyBox(box).run_experiment({"nutrients": ["B"]})
     assert faulted["ok"] is False and faulted["code"] == "server_fault" and faulted["charged"] is False
+
+
+# --- regressions from the code review of 2026-12-01 ----------------------------------------------------------------
+
+REUSING = """
+from broadbox import Pending, Result
+
+def oracle(request, hidden, context):
+    n = request["nutrients"]
+    if n == ["J"]:
+        return Pending("job-J")
+    if n == ["H"]:
+        return Pending("job-J")          # the creator's queue handed out J's reference again
+    if n == ["I"]:
+        return Pending()
+    return {"growth": len(n)}
+
+def evaluate(hidden, submission, context):
+    return {"effect_error": 0.0}
+"""
+
+
+def test_a_pending_reference_another_experiment_already_has_is_a_free_fault(nutrient_box):
+    # Before the fix the second experiment silently got a new reference that nothing showed, and a delivery under
+    # the creator's reference went to the first experiment.
+    box = nutrient_box(REUSING, reply_seconds=None, fault_limit=None)
+    assert box.run_experiment(nutrients("J")).content["state"] == "running"
+    second = box.run_experiment(nutrients("H")).content
+    assert second["ok"] is False and second["code"] == "server_fault"
+    rows = box._store.all("SELECT number, status, reference FROM experiments ORDER BY seq")
+    assert [(r["status"], r["reference"]) for r in rows][:2] == [("running", "job-J"), ("faulted", None)]
+    run = box._store.run()
+    assert (run["spent"], run["reserved"]) == ("0", "1")
+    state = json.loads(box.state_path.read_text())
+    assert state["pending"] == [{"experiment": 1, "reference": "job-J"}]
+    assert box.deliver("job-J", {"growth": 5})["experiment"] == 1
+
+
+def test_the_state_file_lists_each_pending_experiment_with_the_reference_to_deliver_under(nutrient_box):
+    box = nutrient_box(REUSING, reply_seconds=None, fault_limit=None)
+    box.run_experiment(nutrients("I"))
+    state = json.loads(box.state_path.read_text())
+    [entry] = state["pending"]
+    assert entry["experiment"] == 1 and entry["reference"].startswith("p_")
+    assert box.deliver(entry["reference"], {"growth": 1})["ok"] is True
+
+
+def test_a_delivery_that_arrives_before_its_experiment_waits_in_the_inbox(nutrient_box):
+    # An outside job may finish before `oracle` has returned its Pending: the delivery stays in the inbox and is
+    # tried again, instead of being filed under done/ as "no experiment has the reference".
+    box = nutrient_box(REUSING, reply_seconds=None, fault_limit=None)
+    early = write_delivery(box.run_dir, "job-J", report={"growth": 9})
+    assert box.process_inbox() == 0 and early.exists()
+    box.run_experiment(nutrients("J"))
+    until(lambda: not early.exists())                    # the watcher started with the pending experiment
+    done = json.loads((early.parent / "done" / early.name).read_text())
+    assert done["outcome"]["ok"] is True and done["outcome"]["experiment"] == 1
+    assert box._store.value("SELECT status FROM experiments WHERE seq = 1") == "charged"
+
+
+def test_the_deliver_command_refuses_a_cost_that_is_not_a_number(box, tmp_path, capsys):
+    box.run_experiment(nutrients("J"))
+    report = tmp_path / "report.json"
+    report.write_text(json.dumps({"growth": 3}))
+    for cost in ("abc", "NaN", "-1"):
+        assert cli.main(["deliver", str(box.run_dir), "--reference", "job-7", "--report", str(report),
+                         "--cost", cost]) == 1
+        assert "cost" in capsys.readouterr().out
+    assert list((box.run_dir / "host" / "inbox").glob("*.json")) == []
+
+
+CHANGING = """
+from broadbox import Result
+
+def oracle(request, hidden, context):
+    seen = list(hidden.get("seen", []))
+    seen.append(request["nutrients"][0])
+    return Result({"growth": len(seen)}, hidden={**hidden, "seen": seen})
+
+def evaluate(hidden, submission, context):
+    return {"effect_error": 0.0}
+"""
+
+
+def test_two_slow_first_changes_to_the_world_both_count(nutrient_box):
+    # Before the world's first change, experiments are measured side by side. B passed the "did the world change"
+    # check, then A changed the world and was charged before B: before the fix B was charged on the old state and
+    # A's change was lost. The check now runs under the books lock, so B is measured again on A's state.
+    box = nutrient_box(CHANGING, reply_seconds=None, fault_limit=None)
+    gates = {"A": threading.Event(), "B": threading.Event()}
+    real_oracle = box.rt.oracle
+
+    def oracle(world, request, call, **kw):
+        assert gates[request["nutrients"][0]].wait(20)
+        return real_oracle(world, request, call, **kw)
+
+    box.rt.oracle = oracle
+    real_conclude = box._conclude
+
+    def conclude(job, out, version):
+        if job.request["nutrients"] == ["B"] and not gates["A"].is_set():
+            gates["A"].set()
+            until(lambda: box._store.value("SELECT status FROM experiments WHERE seq = ?", (job.seq - 1,))
+                  == "charged")
+        return real_conclude(job, out, version)
+
+    box._conclude = conclude
+    running(box, nutrients("A"))
+    running(box, nutrients("B"))
+    gates["B"].set()
+    until(lambda: box._store.value("SELECT COUNT(*) FROM experiments WHERE status = 'charged'") == 2)
+    assert box._hidden_state["seen"] == ["A", "B"]
+    reports = [json.loads(r["report"]) for r in
+               box._store.all("SELECT report FROM experiments WHERE status = 'charged' ORDER BY finish_ord")]
+    assert reports == [{"growth": 1}, {"growth": 2}]

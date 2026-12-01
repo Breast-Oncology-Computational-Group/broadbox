@@ -79,6 +79,9 @@ class _Process:
         self._lock = threading.Lock()
         self._waiters: dict[int, queue.Queue] = {}
         self._closed = False
+        # Set once the worker has answered `hello` (it imported the sandbox): a call waits for it, so a model that
+        # loads at import never eats into the call's own time limit.
+        self.ready = threading.Event()
         threading.Thread(target=self._read_out, daemon=True).start()
         threading.Thread(target=self._read_err, daemon=True).start()
 
@@ -157,14 +160,22 @@ class WorkerBackend:
     startup_seconds = 60.0
     grace_seconds = 5.0
 
-    def __init__(self, sandbox_dir, task="default", variant="default", *, python=None, no_fork=False, gpus=None):
+    def __init__(self, sandbox_dir, task="default", variant="default", *, python=None, no_fork=False, gpus=None,
+                 startup_seconds=None):
         self.sandbox_dir = Path(sandbox_dir).resolve()
         self.task, self.variant = task, variant
         self.python = python or sys.executable
         self.no_fork = no_fork
         self.gpus = gpus or None
+        # How long a worker may take to import the sandbox (a model loaded at import can take minutes): the
+        # argument, else BROADBOX_STARTUP_SECONDS, else 60 seconds.
+        self.startup_seconds = float(startup_seconds or os.environ.get("BROADBOX_STARTUP_SECONDS")
+                                     or type(self).startup_seconds)
         self._procs: dict[str, _Process] = {}
         self._start_lock = threading.Lock()
+        # One call at a time per channel that runs calls in the worker's own process (a GPU): the worker could
+        # only queue them, and a call's time limit would run out while it waited (code review, 2026-12-01).
+        self._serial = {c: threading.Lock() for c in CHANNELS}
         self.restarts = 0
 
     def worker_flags(self, channel: str) -> list[str]:
@@ -189,28 +200,46 @@ class WorkerBackend:
     def _start(self, channel) -> _Process:
         return _Process(self.argv(channel), env=self._env(), cwd=str(self.sandbox_dir))
 
-    def _proc(self, channel) -> _Process:
+    def _proc(self, channel, warm=True) -> _Process:
+        """The channel's worker, started when there is none. A worker this call starts (a replacement after a
+        restart included) first answers `hello` within `startup_seconds`, so importing the sandbox never counts
+        against a call's own limit; a call that finds a worker still starting waits for it as long."""
+        started = False
         with self._start_lock:
             proc = self._procs.get(channel)
             if proc is None or not proc.alive():
                 if proc is not None:
                     self.restarts += 1
                 proc = self._procs[channel] = self._start(channel)
-            return proc
+                started = True
+        if warm:
+            if started:
+                proc.request({"op": "hello"}, self.startup_seconds)
+                proc.ready.set()
+            else:
+                proc.ready.wait(self.startup_seconds)
+        return proc
 
     def hello(self, channel="sandbox") -> dict:
-        proc = self._start(channel) if channel == "evaluation" else self._proc(channel)
+        proc = self._start(channel) if channel == "evaluation" else self._proc(channel, warm=False)
         try:
             reply = proc.request({"op": "hello"}, self.startup_seconds)
         finally:
+            proc.ready.set()
             if channel == "evaluation":
                 proc.stop()
         if reply is None:
             return {"functions": [], "supplied": {}, "load_faults": {"worker": "\n".join(proc.stderr_tail)}}
         return {k: v for k, v in reply.items() if k not in ("id",)}
 
+    def _in_process(self, channel) -> bool:
+        return "--in-process" in self.worker_flags(channel)
+
     def call(self, channel, function, args, ctx, limit) -> dict:
         if channel != "evaluation":
+            if self._in_process(channel):
+                with self._serial[channel]:
+                    return self._ask(self._proc(channel), channel, function, args, ctx, limit)
             return self._ask(self._proc(channel), channel, function, args, ctx, limit)
         proc = self._start(channel)
         try:

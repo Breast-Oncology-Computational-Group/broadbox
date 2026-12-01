@@ -307,12 +307,16 @@ def _same(a, b, field_schema, resolution) -> bool:
     na = None if isinstance(a, (bool, str)) else as_decimal(a)
     nb = None if isinstance(b, (bool, str)) else as_decimal(b)
     if na is not None and nb is not None:
-        on_grid = isinstance(field_schema, dict) and ("enum" in field_schema or "multipleOf" in field_schema)
-        if on_grid or not resolution:
+        # A declared resolution applies on a grid too: a grid finer than the resolution would otherwise let the
+        # next grid value through (code review, 2026-12-01).
+        if not resolution:
             return na == nb
         if "ratio" in resolution:
-            if na <= 0 or nb <= 0:
+            # Within a factor of each other, on the same side of 0: two negatives compare by size. 0 is within no
+            # factor of anything but itself (check test E5 fails a held-out case at 0 under a `ratio` rule).
+            if na == 0 or nb == 0 or (na < 0) != (nb < 0):
                 return na == nb
+            na, nb = abs(na), abs(nb)
             r = as_decimal(resolution["ratio"])
             return max(na, nb) / min(na, nb) <= r
         if "abs" in resolution:
@@ -322,11 +326,33 @@ def _same(a, b, field_schema, resolution) -> bool:
         if "hamming" in resolution:
             return len(a) == len(b) and sum(x != y for x, y in zip(a, b)) <= int(resolution["hamming"])
         if "edit" in resolution:
-            return _edit_distance(a, b) <= int(resolution["edit"])
+            return _within_edit(a, b, int(resolution["edit"]))
     try:
         return canonical_json(a) == canonical_json(b)
     except (TypeError, ValueError):
         return a == b
+
+
+def _within_edit(a: str, b: str, k: int) -> bool:
+    """Whether the edit distance between `a` and `b` is at most `k`. Only the band of width `k` around the
+    diagonal is computed, and lengths more than `k` apart stop at once: this runs on every request against every
+    listed case, inside the run's queue (code review, 2026-12-01)."""
+    if abs(len(a) - len(b)) > k:
+        return False
+    if k <= 0:
+        return a == b
+    far = k + 1
+    prev = [j if j <= k else far for j in range(len(b) + 1)]
+    for i in range(1, len(a) + 1):
+        lo, hi = max(1, i - k), min(len(b), i + k)
+        cur = [far] * (len(b) + 1)
+        cur[0] = i if i <= k else far
+        for j in range(lo, hi + 1):
+            cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] != b[j - 1]), far)
+        if min(cur[max(0, lo - 1):hi + 1]) > k:
+            return False
+        prev = cur
+    return prev[len(b)] <= k
 
 
 def _edit_distance(a: str, b: str) -> int:

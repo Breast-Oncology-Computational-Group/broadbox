@@ -352,8 +352,11 @@ class Worker:
                 self.reply({"id": item[0], "outcome": timeout_fault(item[1], item[4])})
             if current is not None and current[5] <= time.monotonic():
                 # A call inside this process cannot be stopped: answer it and everything waiting, then exit so
-                # the backend starts a fresh worker.
+                # the backend starts a fresh worker. Only if it is still the call running: one that finished at its
+                # deadline has already been answered by the runner.
                 with lock:
+                    if state["current"] is not current:
+                        continue
                     state["current"] = None
                     pending = [i for i in waiting if i is not None]
                     waiting.clear()

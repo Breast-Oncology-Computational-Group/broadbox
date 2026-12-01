@@ -1,8 +1,9 @@
 # Setup
 
-Do this before the event. It installs BroadBox and the starter repository on your laptop. If a step fails,
-bring your laptop to the install desk on the morning of Day 1. After setup your coding assistant types the
-commands for you. The one exception is trying an agent on your sandbox, described at the end.
+Do this before the event if you can, or at the start of Day 1. It installs BroadBox and the starter repository
+on your laptop. If a step fails, bring your laptop to the install desk on the morning of Day 1. After setup
+your coding assistant types the commands for you. The one exception is trying an agent on your sandbox,
+described at the end.
 
 ## What you need
 
@@ -68,7 +69,12 @@ worked.
 ## 5. Set up your coding assistant
 
 Install the coding assistant you chose and sign in, following its own instructions. To use BroadBox's credits
-for Claude or Devin, ask the organizers.
+for Claude or Devin, ask the organizers. On Windows, install and run it inside the Ubuntu window, like
+everything else here, so that it finds `uv` and this folder.
+
+Devin works on its own computer in the cloud, not on your laptop. Give it this repository and your data files
+there, and download the two archives from its chat when it has packed them. When you want to see an agent try
+your sandbox, Devin starts a second Devin on its computer for you.
 
 You can turn on auto-approve, so your coding assistant runs commands and edits files without asking you each
 time.
@@ -105,8 +111,8 @@ BroadBox runs agents itself, they will not see your files.
 Docker runs software in a sealed box on your computer. Only the full test of your sandbox needs it: the same
 checks your assistant runs, repeated inside such a sealed box. BroadBox runs that full test itself on the
 version you submit. You can build, test, try an agent and submit without Docker. In this version the full test
-has not yet been tried on a laptop. If Docker is running, `pack` uses it for the full test, which can take 20
-minutes or more.
+has not yet been tried on a laptop, and it can take 20 minutes or more, so `pack` runs it only when your
+coding assistant asks for it with `--full`.
 
 If you want it, install Docker Desktop from https://docs.docker.com/get-started/get-docker/ once. Nobody needs
 to configure it. On a laptop that your institute manages, installing Docker may need the administrator.
@@ -120,13 +126,19 @@ which shows the file arrived unchanged. Preparing the files doesn't send anythin
 Submit with this form: https://docs.google.com/forms/d/11EG7PvhreI0KJtYmBo60a9e8YBN0tnorykAFQIG7Zps/viewform.
 You will need:
 
-- your team's Google Doc, shared with kchafloq@broadinstitute.org and sdufays@broadinstitute.org as **editors**,
-  so we can add your overnight results;
+- your team's Google Doc: a Google Doc your team makes for its notes, where we add your overnight results.
+  Share it with kchafloq@broadinstitute.org and sdufays@broadinstitute.org as **editors**, so we can write in it;
 - the public archive, or a link to your GitHub repository instead. If the repository is private, add kev489
   and sdufays as collaborators;
-- the private archive and the lines your coding assistant gave you.
+- the private archive;
+- the lines your coding assistant gave you after packing, if you have them. They let us check that the files
+  arrived unchanged, and a submission without them is still accepted.
 
 Your hidden files go to BroadBox with your submission. Agents never see them, only the results of the
 experiments they ask for. Each archive can be up to 10 GB. If you can't upload the private archive, put the
-private folder in your private GitHub repository instead (your coding assistant can add it), or ask us at the
-event. To change anything, submit the form again.
+private folder in a private GitHub repository instead (your coding assistant can add it), or ask us at the
+event. It must be a new repository created as private, not a fork of this starter: a fork of a public
+repository is public.
+
+Submit by 6 PM on Tuesday, December 1. Submit as soon as your sandbox passes its checks, then keep improving it
+and submit again: each submission replaces the one before, and we run the latest one that passes.

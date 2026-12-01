@@ -20,7 +20,7 @@ Hidden information
 - It is never shown: the viabilities of the 10 held-out compounds.
 - Where else this exists: nowhere. The table is unpublished and held only by our lab.
 What a well-read agent could guess with no experiments: that compounds with the same target respond alike, but
-not which targets kill this cell line, because the names are coded.
+not which targets kill this cell line. Names are coded: real drug names would recall published screens.
 
 ## 3. What experiments can it run?
 One experiment: one of the 30 open compounds at one of the 8 screened doses; back comes the fraction of cells

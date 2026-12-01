@@ -643,22 +643,26 @@ def serve(served: Served, *, host="127.0.0.1", port=0, repo: Path, out=sys.stdou
     except OSError as e:
         raise ServeError(f"Could not listen on {host}:{port}: {e.strerror or e}.") from None
     http.start()
-    # Ctrl-C and a plain kill both stop the run the same way, also when a shell started this process in the
-    # background with SIGINT ignored.
-    previous = {s: signal.signal(s, _raise_interrupt) for s in (signal.SIGINT, signal.SIGTERM)} \
-        if _main_thread() else {}
-    print(connection_text(served, http.url, credential, repo=repo, web_access=box.variant.web_access),
-          file=out, flush=True)
-    if helper:
-        write_helper_file(helper_file(), http.url, credential, box.run_id)
-        print(f"For the coding assistant's trial helper, the address and credential are also in {helper_file()}, "
-              "readable only by you, until the run ends.", file=out, flush=True)
-    if connection_file is not None:
-        write_private_json(Path(connection_file), connection_data(served, http.url, credential))
-    if on_ready is not None:
-        on_ready(http.url, credential)
+    previous: dict = {}
     reason = "agent_finished"
+    # Everything from here is inside the `try`, so a stop that arrives while the handlers are installed or the
+    # connection is printed still closes the run (code review, 2026-12-01).
     try:
+        # Ctrl-C and a plain kill both stop the run the same way, also when a shell started this process in the
+        # background with SIGINT ignored.
+        if _main_thread():
+            for signum in (signal.SIGINT, signal.SIGTERM):
+                previous[signum] = signal.signal(signum, _raise_interrupt)
+        print(connection_text(served, http.url, credential, repo=repo, web_access=box.variant.web_access),
+              file=out, flush=True)
+        if helper:
+            write_helper_file(helper_file(), http.url, credential, box.run_id)
+            print(f"For the coding assistant's trial helper, the address and credential are also in "
+                  f"{helper_file()}, readable only by you, until the run ends.", file=out, flush=True)
+        if connection_file is not None:
+            write_private_json(Path(connection_file), connection_data(served, http.url, credential))
+        if on_ready is not None:
+            on_ready(http.url, credential)
         while True:
             if box.state != "open":
                 print("\nThe agent handed in its final answer. Closing the run.", file=out, flush=True)

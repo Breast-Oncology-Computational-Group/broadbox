@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import gzip
 import hashlib
-import io
 import os
 import re
 import tarfile
@@ -37,7 +36,7 @@ LOCAL = "local"
 SKIPPED_FOLDERS = {*GENERATED_FOLDERS, "__pycache__", ".git", ".venv", "venv", ".pytest_cache", ".ruff_cache",
                    ".mypy_cache", ".ipynb_checkpoints", ".idea", ".vscode", "node_modules"}
 SKIPPED_FILES = {".DS_Store", "Thumbs.db"}
-SKIPPED_SUFFIXES = (".pyc", ".pyo", *ARCHIVE_SUFFIXES)
+SKIPPED_SUFFIXES = (".pyc", ".pyo", *ARCHIVE_SUFFIXES, *(s + ".part" for s in ARCHIVE_SUFFIXES))
 
 
 MIN_COPY_CHARS = 16     # shorter content (an empty object, one number) is the same in many files by chance
@@ -60,6 +59,25 @@ def content_digest(data: bytes) -> str | None:
     if len(normal) < MIN_COPY_CHARS:
         return None
     return hashlib.sha256(normal.encode("utf-8")).hexdigest()
+
+
+# Above this size a file is digested as it is, read in chunks, so packing a multi-gigabyte data file never holds it
+# in memory (2026-12-01). An exact copy is still caught; a copy of a file this large that differs only in line
+# endings is not.
+LARGE_FILE_BYTES = 64 * 1024 * 1024
+
+
+def _raw_digest(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def file_digest(path: Path, size: int) -> str | None:
+    """`content_digest` of the file, or for a large file the digest of its bytes as they are."""
+    return _raw_digest(path) if size > LARGE_FILE_BYTES else content_digest(path.read_bytes())
 
 
 def is_private_name(name: str) -> bool:
@@ -183,23 +201,21 @@ def collect(folder) -> tuple[list, list]:
     for rel, path in private:
         try:
             st = path.stat()
-            data = path.read_bytes()
+            digest = file_digest(path, st.st_size)
         except OSError as e:
             raise PackError(f"`{rel}` cannot be read: {e.strerror or e}.") from None
         inodes[(st.st_dev, st.st_ino)] = rel
-        digest = content_digest(data)
         if digest is not None:
             digests[digest] = rel
     for rel, path in public:
         try:
             st = path.stat()
-            data = path.read_bytes()
+            digest = file_digest(path, st.st_size)
         except OSError as e:
             raise PackError(f"`{rel}` cannot be read: {e.strerror or e}.") from None
         if (st.st_dev, st.st_ino) in inodes:
             raise PackError(f"The public file `{rel}` is a hard link to `{inodes[(st.st_dev, st.st_ino)]}`, so "
                             "the public archive would carry a private file. Remove it.")
-        digest = content_digest(data)
         if digest is not None and digest in digests:
             raise PackError(f"The public file `{rel}` is a copy of `{digests[digest]}`, so the public archive "
                             "would carry a private file. Remove it.")
@@ -212,22 +228,29 @@ def _inside(path: Path, root: Path) -> bool:
 
 
 def write_archive(path: Path, files: list) -> Archive:
-    """A gzip-compressed tar archive of regular files only, with fixed times, owners and order."""
-    buffer = io.BytesIO()
-    with gzip.GzipFile(filename="", fileobj=buffer, mode="wb", mtime=0) as gz:
-        with tarfile.open(fileobj=gz, mode="w", format=tarfile.PAX_FORMAT) as tar:
-            for rel, source in files:
-                data = Path(source).read_bytes()
-                info = tarfile.TarInfo(rel)
-                info.size = len(data)
-                info.mtime = 0
-                info.mode = 0o755 if os.access(source, os.X_OK) else 0o644
-                info.uid = info.gid = 0
-                info.uname = info.gname = ""
-                tar.addfile(info, io.BytesIO(data))
-    data = buffer.getvalue()
-    path.write_bytes(data)
-    return Archive(path, "sha256:" + hashlib.sha256(data).hexdigest(), [rel for rel, _ in files], len(data))
+    """A gzip-compressed tar archive of regular files only, with fixed times, owners and order. Written to disk as
+    it is built, so its size is not limited by memory, and moved into place only when complete, so an earlier
+    archive of the same name survives a failed run."""
+    part = path.with_name(path.name + ".part")
+    try:
+        with open(part, "wb") as raw:
+            with gzip.GzipFile(filename="", fileobj=raw, mode="wb", mtime=0) as gz:
+                with tarfile.open(fileobj=gz, mode="w", format=tarfile.PAX_FORMAT) as tar:
+                    for rel, source in files:
+                        source = Path(source)
+                        info = tarfile.TarInfo(rel)
+                        info.size = source.stat().st_size
+                        info.mtime = 0
+                        info.mode = 0o755 if os.access(source, os.X_OK) else 0o644
+                        info.uid = info.gid = 0
+                        info.uname = info.gname = ""
+                        with open(source, "rb") as f:
+                            tar.addfile(info, f)
+        digest, size = _raw_digest(part), part.stat().st_size
+        os.replace(part, path)
+    finally:
+        part.unlink(missing_ok=True)
+    return Archive(path, "sha256:" + digest, [rel for rel, _ in files], size)
 
 
 def verify_public(archive: Archive) -> None:

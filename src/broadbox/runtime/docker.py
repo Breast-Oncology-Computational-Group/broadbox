@@ -281,8 +281,8 @@ class DockerBackend(WorkerBackend):
     name = "docker"
 
     def __init__(self, sandbox_dir, task="default", variant="default", *, image=None, variant_config=None,
-                 gpus=None, **_ignored):
-        super().__init__(sandbox_dir, task, variant, gpus=gpus)
+                 gpus=None, startup_seconds=None, **_ignored):
+        super().__init__(sandbox_dir, task, variant, gpus=gpus, startup_seconds=startup_seconds)
         self.image = image or image_tag(sandbox_dir)
         self._variant_config = variant_config
         self._staged: Path | None = None   # a folder only this user may open; the mounts are inside it

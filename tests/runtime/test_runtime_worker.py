@@ -228,3 +228,98 @@ def test_the_worker_flags_are_exclusive_and_hello_says_the_mode(make_sandbox):
             assert backend.hello("sandbox")["mode"] == mode
         finally:
             backend.close()
+
+
+# --- regressions from the code review of 2026-12-01 ----------------------------------------------------------------
+
+def test_with_a_gpu_calls_that_arrive_together_run_one_at_a_time_each_with_its_whole_limit(make_sandbox):
+    # The in-process worker runs one call at a time. Before the fix the calls waited inside the worker with their
+    # clocks running: the second passed its limit while running, the worker exited and the third was lost.
+    import threading
+
+    experiment = json.loads((NUTRIENT_FIXED / "sandbox.json").read_text())["experiment"]
+    folder = make_sandbox(SLEEPY, config={"experiment": {**experiment, "max_seconds": 1.6}})
+    rt = open_runtime(folder, backend="worker", gpus="all")
+    try:
+        world = rt.build_world()
+        rt.oracle(world, {"nutrients": []})
+        out = {}
+
+        def ask(n):
+            r = rt.oracle(world, {"nutrients": list("ABC"[:n])})
+            out[n] = r.reason if isinstance(r, Fault) else r.report
+
+        threads = [threading.Thread(target=ask, args=(n,)) for n in (1, 2, 3)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(30)
+        restarts = rt.backend.restarts
+    finally:
+        rt.close()
+    assert out == {1: {"growth": 1}, 2: {"growth": 2}, 3: {"growth": 3}}
+    assert restarts == 0
+
+
+SLOW_IMPORT = """
+import time
+time.sleep(2.5)   # a model loaded at import
+def oracle(request, hidden, context):
+    if "J" in request["nutrients"]:
+        while True:
+            time.sleep(0.05)
+    return {"growth": 3}
+def evaluate(hidden, submission, context):
+    return {"effect_error": 0.0}
+"""
+
+
+def test_a_replacement_gpu_worker_loads_the_sandbox_before_its_first_call_is_timed(make_sandbox, monkeypatch):
+    # Before the fix the replacement worker was started without `hello`, so loading the model counted against the
+    # next call's limit: every call after a timeout was answered `worker_lost`.
+    monkeypatch.setattr(WorkerBackend, "grace_seconds", 0.5)
+    rt = open_runtime(_with_limit(make_sandbox, SLOW_IMPORT), backend="worker", gpus="all")
+    try:
+        world = rt.build_world()
+        assert rt.oracle(world, {"nutrients": ["A"]}).report == {"growth": 3}
+        out = rt.oracle(world, {"nutrients": ["J"]})
+        assert isinstance(out, Fault) and out.reason == "timeout"
+        assert rt.oracle(world, {"nutrients": ["A"]}).report == {"growth": 3}
+        assert rt.oracle(world, {"nutrients": ["A"]}).report == {"growth": 3}
+        assert rt.backend.restarts == 1
+    finally:
+        rt.close()
+
+
+def test_the_worker_startup_time_is_configurable(tmp_path, monkeypatch):
+    monkeypatch.delenv("BROADBOX_STARTUP_SECONDS", raising=False)
+    assert WorkerBackend(tmp_path).startup_seconds == 60
+    assert WorkerBackend(tmp_path, startup_seconds=600).startup_seconds == 600
+    monkeypatch.setenv("BROADBOX_STARTUP_SECONDS", "900")
+    assert WorkerBackend(tmp_path).startup_seconds == 900
+
+
+AT_THE_DEADLINE = """
+import time
+def oracle(request, hidden, context):
+    time.sleep(0.5)
+    return {"growth": 3}
+def evaluate(hidden, submission, context):
+    return {"effect_error": 0.0}
+"""
+
+
+def test_an_in_process_call_that_ends_at_its_deadline_is_answered_once(make_sandbox):
+    # A call finishing just as its limit passes was answered twice before the fix (its report, then a timeout), and
+    # the worker exited under the next call, which came back `worker_lost`.
+    rt = open_runtime(_with_limit(make_sandbox, AT_THE_DEADLINE, seconds=0.5), backend="worker", gpus="all")
+    try:
+        world = rt.build_world()
+        outcomes = []
+        for _ in range(12):
+            r = rt.oracle(world, {"nutrients": ["A"]})
+            outcomes.append(r.reason if isinstance(r, Fault) else "report")
+    finally:
+        rt.close()
+    assert "worker_lost" not in outcomes
+    assert set(outcomes) <= {"report", "timeout"}

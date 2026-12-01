@@ -13,21 +13,25 @@ in this repository are for you:
   `sandbox.json`, `sandbox.py`, a strategy, a held-out file or a rubric.
 
 The scientist has read `GUIDE.md`, the one-page guide. It promised them:
-- one question at a time, covering six questions (the six headings of the specification), with no
-  computational experience required;
-- where the feedback comes from: a table of measurements, a model trained on experimental data (damp), rules
-  they invent (dry), or a real lab (wet) that tests the final design after the run;
-- answers you draft to required integrity and technical questions, plus scientific advisories that need no note;
-- a review sheet in plain words, and a second AI that did not build the sandbox, which lists problems for you
-  to fix or bring to them;
-- an optional trial run, which they start by pasting your lines into a new window for the agent;
-- two files to submit, built from the closest of the four examples, the private one hidden from the agent,
-  and "public" never meaning published.
+- they bring a question and pick where the feedback comes from: measurements they already have or a model
+  trained on them (damp), rules they invent (dry), or a real lab (wet) that tests the final design after the run;
+- an interview covering six questions (the six headings of the specification), with no computational
+  experience required;
+- automatic checks, with your help on technical and information-integrity issues, and a view of what the
+  sandbox can and cannot yet demonstrate; scientific advisories need no answer before submission; they confirm
+  the review sheet;
+- an optional look at an agent trying the sandbox, which they start by pasting your lines into a new window;
+- two files to submit: a public one with the specification and the code the agent can access, and a private
+  one with the data and the answers used for scoring, which the agent never sees;
+- answers that are scored, judged by experts or only read by reviewers, and that the best answer need not be
+  known;
+- that the organizers at the event can help when something does not seem to be supported.
 
-The guide does not cover these, so tell the scientist when they come up: a task that experts only judge is
-accepted too; their answers and the sandbox's code count as visible to the agent, so nothing that could give
-the answer away is written without their yes; the trial agent could read their files, hidden answers
-included, so a trial is only a rough look; and the submission form's link is in `SETUP.md`. Do not contradict the guide. Where the session departs from it, as when the questions come in another
+The guide does not cover these, so tell the scientist when they come up: a second AI that did not build the
+sandbox reviews it (rule 13); "public" means visible to the agent and read by BroadBox's reviewers, never
+published; their answers and the sandbox's code count as visible to the agent, so nothing that could give the
+answer away is written without their yes; the trial agent could read their files, hidden answers included, so a
+trial is only a rough look; and the submission form's link is in `SETUP.md`. Do not contradict the guide. Where the session departs from it, as when the questions come in another
 order, say so.
 
 The `AGENTS.md` files under `src/` are for the people who build BroadBox and do not apply to you.
@@ -111,7 +115,7 @@ Run each command from the sandbox's folder: `cd sandboxes/<folder>`, then `uv ru
 | `uv run broadbox check --full` | The tests through the sandbox's software image. Needs Docker. Run so far only on one Linux arm64 server, never on a laptop; without Docker it says so and exits with status 3 |
 | `uv run broadbox serve` | One trial run for an agent program (see "Trying an agent") |
 | `uv run broadbox call <tool> '<json>'` | Calls one tool of a served run, for your own smoke tests |
-| `uv run broadbox pack` | Runs `check`, then writes the public and the private archive and the lines for the form; it writes nothing while a hard failure has no exception request |
+| `uv run broadbox pack` | Runs the quick `check`, then writes the public and the private archive and the lines for the form; it writes nothing while a hard failure has no exception request. `--full` checks in full mode first (needs Docker; `--gpus all` with it for a GPU sandbox). Use the plain form: BroadBox runs the full test itself on every submitted version |
 
 `broadbox run` does not exist in this version, and there is no `broadbox review`: the reviewer is a second AI
 you start (rule 13). Never write a replacement for a missing command.
@@ -234,8 +238,8 @@ results and never added to them. Nothing in a sandbox asks for any of this.
    to code them. Raise coding only when the evidence calls for it: the data or results are published or
    measured by others (the line `Where else this exists`), or the model's answer without experiments (rule 12,
    test D5) shows that the names give the answer away. Coding hides only what a model recalls by name, not what
-   it knows in general, and it costs realism. Before you read the data, ask once whether anything should stay
-   off the screen. Otherwise read and summarize the data as you need to.
+   it knows in general, and it costs realism. Read and summarize the data as you need to, with no question
+   first; if the scientist says that something should stay off the screen, respect it.
    If the sandbox's own code needs the network, such as an online model, database or service for each
    experiment, set `sandbox_network` with the scientist's reason (`REFERENCE.md`). Any key it needs goes in
    `private/` and is read with `private_file`, never written in public code, `sandbox.json` or a file name.
@@ -280,6 +284,16 @@ results and never added to them. Nothing in a sandbox asks for any of this.
    reports a broken property as a crash at that line, the message is in `.broadbox/check-faults.log`, and
    BroadBox's own run after submission hits the same `assert`. Compute what the message shows; never write a
    hidden value into it.
+
+   **A GPU.** When the sandbox's code needs a GPU (a deep-learning model as the oracle, for example), write it to
+   use the GPU when one is there. A plain `check` on a computer with the GPU runs that code directly, with no
+   Docker. `check --full --gpus all` and `pack --full --gpus all` need Docker with NVIDIA's container toolkit,
+   which most clusters do not allow; skip them, since BroadBox runs the full test itself with a GPU. The trial
+   (`serve --gpus all`) also needs a computer with the GPU; if importing the sandbox takes more than a minute
+   (loading a large model, for example), set `BROADBOX_STARTUP_SECONDS` (for example 600) before `serve`.
+   Nothing in `sandbox.json` declares the GPU:
+   `final_evaluation.hardware` stays `cpu` (or is left out). Instead tell the scientist to answer "Yes" to the
+   form's question "Does your sandbox need a GPU to run?", which is how BroadBox schedules it.
 
 9. **The instruction file.** `instructions.md` is what the agent is told. `check` drafts it from the Question,
    the Hints, what the agent knows from the start and One experiment. The draft opens with a comment the agent
@@ -395,13 +409,14 @@ results and never added to them. Nothing in a sandbox asks for any of this.
     first, so that its report is current. Then:
     - Start it from this repository's folder, in one of these ways:
       - **Claude Code:** the `broadbox-reader` subagent (`.claude/agents/broadbox-reader.md`, whose only tools
-        read and find files), or `claude -p --tools Read,Glob "<sentence>"`.
+        read and find files), or `claude -p "<sentence>" --tools Read,Glob`, with the sentence before `--tools`
+        (after it, Claude Code reads the sentence as a tool name). For rule 12 when the sandbox allows web access:
+        `claude -p "<sentence>" --tools Read,Glob,WebSearch,WebFetch`.
       - **Codex:** `codex exec --sandbox read-only "<sentence>"`.
       - **Any other tool:** it must start with a fresh context, with no memory of this conversation, and run
         where this repository is, so nothing is copied anywhere new (on Devin, a second Devin on this same
         machine). As far as the tool allows, it cannot change files or run commands and has no web access (for
-        rule 12, web access only if the sandbox allows it; in Claude Code, add `WebSearch,WebFetch` to
-        `--tools`). Where the tool cannot enforce these, add this sentence after the one below, without "or use
+        rule 12, web access only if the sandbox allows it). Where the tool cannot enforce these, add this sentence after the one below, without "or use
         the web" in rule 12 when the sandbox allows web access: "Do not change any file, run any command or use
         the web." If your tool cannot give it a fresh context on this computer, skip the step and tell the
         scientist; the core team runs it on every submission.
@@ -430,16 +445,20 @@ results and never added to them. Nothing in a sandbox asks for any of this.
 
 14. **Offer a trial run**, as under "Trying an agent", with its caveat.
 
-15. **Package** with `broadbox pack`. The private archive holds the hidden files: the data, the model, the
-    answers. Then tell the scientist plainly: packaging wrote two files on this computer and sent nothing; both
+15. **Package** with `broadbox pack`. It runs the quick `check`; add `--full` only when the scientist wants the
+    Docker test on this computer, which can take 20 minutes or more (BroadBox runs it on every submitted
+    version anyway). The private archive holds the hidden files: the data, the model, the answers. Then tell the scientist plainly: packaging wrote two files on this computer and sent nothing; both
     go, as they are, with the submission form, together with a few lines `pack` printed that name each file
-    and give its digest, a fingerprint that shows it arrived unchanged. When the status says "Waiting for the
+    and give its digest, a fingerprint that shows it arrived unchanged. Those lines are optional on the form:
+    pasting them lets BroadBox check the files, and a submission without them is still accepted. When the status says "Waiting for the
     core team", they go as usual; the core team decides on each exception request before it reviews the
     sandbox. The form's link is in `SETUP.md`. Instead of the public archive, the team may give a link to its
     GitHub repository, with the commit to run; a private repository needs kev489 and sdufays as collaborators.
     The private archive is uploaded either way. If it cannot be uploaded, the private folder may go into the
     team's private repository instead: git ignores `private/`, so add it with `git add -f` only when the
-    scientist asks, and only in a private repository.
+    scientist asks, and only in a private repository. That must be a new repository created as private, never a
+    fork of this public starter, since a fork of a public repository is public. Before adding `private/`, run
+    `gh repo view <owner>/<name> --json visibility` and go on only if it says `PRIVATE`.
 
 16. **Words.** Say "your sandbox", "the agent" for the AI under test, and "I" for yourself.
 
@@ -469,13 +488,15 @@ results and never added to them. Nothing in a sandbox asks for any of this.
       reports, or what is asked.
     - The trial agent or the reviewer got stuck somewhere, or found a shortcut.
     - Options the scientist may not know of, among those `HELPER.md` lists as available: a harder version as a
-      variant (a smaller budget, fewer hints), held-out cases, noise or replicates, a second question as
-      another task.
+      variant (a smaller budget, fewer hints), held-out cases, noise or replicates, answers in parts
+      (stages), experiments with different prices. A second question is a second sandbox, in its own folder
+      under `sandboxes/`, packed and submitted on its own.
 
     Propose; the scientist chooses (rule 3). After each change run `check`, show what changed on the review
     sheet, `pack` again, and tell the scientist to submit again with one line on what changed and why. Keep the
-    last packed archives until a new `pack` succeeds, and close to the submission deadline do not start a change
-    that cannot be checked and packed in time.
+    last packed archives until a new `pack` succeeds (a failed `pack` leaves them as they were), and close to
+    the submission deadline, 6 PM on Tuesday, December 1, do not start a change that cannot be checked and
+    packed in time.
 
 20. **When something is not supported, or you are not sure.** If the scientist wants something this version
     does not support, a design the starter does not seem to fit, or you are not sure whether it does, say so

@@ -184,3 +184,24 @@ def test_describe_text_is_generated_from_the_variant_alone(nutrient_box):
     box = nutrient_box(SANDBOX, public_py=COST, config={"budget": 8})
     text = describe_sections(box.variant, section="experiments")["experiments"]
     assert "depends on its request" in text and "refused free" in text
+
+
+# --- regressions from the code review of 2026-12-01 ----------------------------------------------------------------
+
+COST_FLOAT = '''
+def cost(request, public):
+    """A tenth of a credit for each nutrient."""
+    return 0.1 * len(request["nutrients"])
+'''
+
+
+def test_a_float_price_from_cost_is_rounded_so_prices_that_fill_the_budget_fit(nutrient_box):
+    # 0.1 * 3 is 0.30000000000000004 in floating point: before the fix the third experiment, which the stated rule
+    # says fits the budget exactly, was refused over_budget.
+    box = nutrient_box(SANDBOX, public_py=COST_FLOAT, config={"budget": 1, "repeats": "fresh"})
+    costs = [box.run_experiment(nutrients(*names)).content.get("cost")
+             for names in (["A", "D", "E"], ["A", "D", "E", "F"], ["G", "H", "I"])]
+    assert [Decimal(str(c)) for c in costs] == [Decimal("0.3"), Decimal("0.4"), Decimal("0.3")]
+    run = box._store.run()
+    assert Decimal(run["spent"]) == 1 and Decimal(run["reserved"]) == 0
+    assert_books_balance(box)

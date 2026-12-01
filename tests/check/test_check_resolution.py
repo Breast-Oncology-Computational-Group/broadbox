@@ -34,15 +34,15 @@ def evaluate(hidden, submission, context):
 """
 
 
-def _sandbox(tmp_path: Path, oracle=LINEAR, resolution=None, name="box") -> Path:
+def _sandbox(tmp_path: Path, oracle=LINEAR, resolution=None, name="box", level=None, case=5) -> Path:
     folder = tmp_path / name
     shutil.copytree(SOURCES["nutrient-effects-fixed"], folder,
                     ignore=shutil.ignore_patterns("__pycache__", "strategies", "refused"))
     data = json.loads((folder / "sandbox.json").read_text(encoding="utf-8"))
     data["experiment"]["request_schema"] = {
         "type": "object", "required": ["level"], "additionalProperties": False,
-        "properties": {"level": {"type": "number", "minimum": 0, "maximum": 10,
-                                 "description": "The level of the inducer."}}}
+        "properties": {"level": level or {"type": "number", "minimum": 0, "maximum": 10,
+                                          "description": "The level of the inducer."}}}
     data["experiment"]["report_schema"] = {
         "type": "object", "required": ["curve"], "additionalProperties": False,
         "properties": {"curve": {"type": "array", "items": {"type": "number"}}}}
@@ -52,7 +52,7 @@ def _sandbox(tmp_path: Path, oracle=LINEAR, resolution=None, name="box") -> Path
     data["held_out"] = {"held": held}
     (folder / "sandbox.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
     (folder / "sandbox.py").write_text(oracle, encoding="utf-8")
-    (folder / "private" / "held.json").write_text(json.dumps([{"input": {"level": 5}, "truth": 1}]),
+    (folder / "private" / "held.json").write_text(json.dumps([{"input": {"level": case}, "truth": 1}]),
                                                   encoding="utf-8")
     (folder / "examples" / "request.json").write_text(json.dumps({"level": 2}), encoding="utf-8")
     (folder / "examples" / "report.json").write_text(json.dumps({"curve": [2, 4, 6, 8]}), encoding="utf-8")
@@ -147,3 +147,70 @@ def test_e7_passes_when_neighbours_give_a_different_report(tmp_path):
     e7 = by_id(result)["E7"]
     assert e7["status"] == "pass", e7
     assert e7["measured"]["near_requests_tried"] >= 4
+
+
+# --- regressions from the code review of 2026-12-01 ----------------------------------------------------------------
+
+SIGNED = {"type": "number", "minimum": -10, "maximum": 10, "description": "The level of the inducer."}
+GRID = {"type": "number", "minimum": 0, "maximum": 10, "multipleOf": 0.25, "description": "The level of the inducer."}
+
+
+def _runs(folder, tmp_path, levels, name="run"):
+    box = open_run(folder, run_dir=tmp_path / name, backend="inline")
+    try:
+        assert box.write_notebook({"entry": "Working theory: the curve grows with the level."}).content["ok"]
+        return {level: box.run_experiment({"request": {"level": level}, "rationale": "Near the case."}).content
+                for level in levels}
+    finally:
+        box.shutdown()
+
+
+def test_a_ratio_protects_a_negative_held_out_value(tmp_path):
+    # Before the fix a `ratio` rule fell back to an exact match for values at or below 0: -5.2 ran next to -5.
+    folder = _sandbox(tmp_path, resolution={"ratio": 1.1}, level=SIGNED, case=-5)
+    out = _runs(folder, tmp_path, (-5.2, -4.6, -6, 5))
+    assert out[-5.2]["code"] == "held_out" and out[-4.6]["code"] == "held_out"
+    assert out[-6]["ok"] and out[5]["ok"]
+    result = check(folder, mode="quick", only=frozenset({"E5", "E6"}))
+    assert by_id(result)["E5"]["status"] == "pass"
+    e6 = by_id(result)["E6"]
+    assert e6["status"] == "pass" and e6["measured"]["requests_refused"] >= 3
+
+
+def test_e5_fails_a_ratio_rule_with_a_held_out_case_at_0(tmp_path):
+    result = check(_sandbox(tmp_path, resolution={"ratio": 2}, level=SIGNED, case=0), mode="quick",
+                   only=frozenset({"E5"}))
+    e5 = by_id(result)["E5"]
+    assert e5["status"] == "hard_failure" and "at 0" in json.dumps(e5) and "`abs`" in json.dumps(e5)
+
+
+def test_a_resolution_applies_on_a_grid_too(tmp_path):
+    # Before the fix a field with a grid ignored its declared resolution: 5.25 ran next to a held-out 5.
+    folder = _sandbox(tmp_path, resolution={"abs": 1}, level=GRID)
+    out = _runs(folder, tmp_path, (5.25, 6, 4, 6.25, 3.75))
+    assert all(out[v]["code"] == "held_out" for v in (5.25, 6, 4))
+    assert out[6.25]["ok"] and out[3.75]["ok"]
+    result = check(folder, mode="quick", only=frozenset({"E6", "E7"}))
+    assert by_id(result)["E6"]["status"] == "pass"
+    e7 = by_id(result)["E7"]
+    assert e7["status"] in ("pass", "flag") and e7["measured"]["near_requests_tried"] >= 2
+
+
+def test_an_edit_resolution_matches_the_full_distance_and_is_fast_on_long_text():
+    import random
+    import time
+
+    from broadbox.runtime.heldout import _edit_distance, _within_edit
+
+    rng = random.Random(7)
+    for _ in range(400):
+        a = "".join(rng.choice("ACGT") for _ in range(rng.randint(0, 12)))
+        b = "".join(rng.choice("ACGT") for _ in range(rng.randint(0, 12)))
+        for k in (0, 1, 2, 3):
+            assert _within_edit(a, b, k) == (_edit_distance(a, b) <= k), (a, b, k)
+    long_a = "".join(rng.choice("ACGT") for _ in range(2000))
+    long_b = long_a[:1000] + "T" + long_a[1001:]
+    started = time.monotonic()
+    assert _within_edit(long_a, long_b, 2) and not _within_edit(long_a, long_a[::-1], 2)
+    assert not _within_edit(long_a, long_a[:1990], 2)
+    assert time.monotonic() - started < 0.2

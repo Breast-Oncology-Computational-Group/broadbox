@@ -1545,6 +1545,18 @@ def held_out(run: Run, vr: VariantRun) -> None:
             fs = props.get(f) or {}
             kind = next(iter(rule), None) if isinstance(rule, dict) else None
             ftype = fs.get("type")
+            if kind == "ratio":
+                # No factor reaches 0, so a `ratio` rule cannot keep a request near a held-out case at 0 out.
+                zeros = [cw.label for cw in vr.worlds
+                         for item in cw.world.public.get(name) or []
+                         if _case_value(item, f, decl) == 0]
+                if zeros:
+                    rec.fail("E5", f"The held-out set `{name}` gives `{f}` a `ratio` resolution, but a held-out "
+                             f"case has `{f}` at 0, which no factor can protect: a request a hair away from it "
+                             "would run.", f"Use an `abs` resolution for `{f}` (within an amount), or give it a "
+                             "grid.", where=f"sandbox.json: held_out.{name}.resolution.{f}",
+                             measured={"field": f, "worlds": sorted(set(zeros))}, **where)
+                    e5 = True
             if kind in ("ratio", "abs") and ftype not in (None, "number", "integer"):
                 wrong = "a number"
             elif kind in ("hamming", "edit") and ftype not in (None, "string"):
@@ -1647,7 +1659,7 @@ def _case_requests(example: dict, case: dict, schema: dict, decl) -> list[dict]:
         if "abs" in rule:
             half = float(rule["abs"]) / 2
             out += [{**base, name: value + half}, {**base, name: value - half}]
-        elif "ratio" in rule and value > 0:
+        elif "ratio" in rule and value != 0:
             half = float(rule["ratio"]) ** 0.5
             out += [{**base, name: value * half}, {**base, name: value / half}]
     for name, rule in resolution.items():
@@ -1659,6 +1671,20 @@ def _case_requests(example: dict, case: dict, schema: dict, decl) -> list[dict]:
         if changed is not None:
             out.append({**base, name: changed})
     return out
+
+
+def _case_value(item, field: str, decl):
+    """The value of `field` in one listed held-out case as the public list holds it (an input object, or the bare
+    value of a single same-case field); None when absent or not a number."""
+    if isinstance(item, dict) and "input" in item and isinstance(item["input"], dict):
+        value = item["input"].get(field)
+    elif decl.same_case and len(decl.same_case) == 1 and decl.same_case[0] == field:
+        value = item
+    else:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) and type(value).__name__ != "Decimal":
+        return None
+    return value
 
 
 def _within_text_resolution(value: str, k: int) -> str | None:
@@ -1909,20 +1935,31 @@ def _numeric_probes(value, fs: dict, rule, is_refused) -> list:
     same-case rule (`is_refused(v)`)."""
     out = []
     integer = fs.get("type") == "integer"
+    resolved = isinstance(rule, dict) and bool({"abs", "ratio"} & set(rule))
     if fs.get("enum"):
         grid = sorted({float(x) for x in fs["enum"] if isinstance(x, (int, float)) and not isinstance(x, bool)})
         lower = [g for g in grid if g < value]
         higher = [g for g in grid if g > value]
+        if resolved:
+            # A resolution applies on the grid too: the nearest grid values it allows, each way.
+            lower = [g for g in lower if not is_refused(g)]
+            higher = [g for g in higher if not is_refused(g)]
         out += ([lower[-1]] if lower else []) + ([higher[0]] if higher else [])
     elif fs.get("multipleOf"):
         step = float(fs["multipleOf"])
-        out += [value - step, value + step]
-    elif isinstance(rule, dict) and ("abs" in rule or "ratio" in rule):
+        for sign in (-1, 1):
+            v = value + sign * step
+            for _ in range(10_000 if resolved else 1):
+                if not resolved or not is_refused(v):
+                    break
+                v += sign * step
+            out.append(v)
+    elif resolved:
         if "abs" in rule:
             a = float(rule["abs"])
             fars = [value - 1.5 * a, value + 1.5 * a]
         else:
-            if value <= 0:
+            if value == 0:
                 return []
             r = float(rule["ratio"])
             fars = [value / r ** 1.5, value * r ** 1.5]
@@ -1932,7 +1969,10 @@ def _numeric_probes(value, fs: dict, rule, is_refused) -> list:
             out.append(far)
             lo, hi = value, far
             for _ in range(40):
-                mid = (lo * hi) ** 0.5 if "ratio" in rule and lo > 0 and hi > 0 else (lo + hi) / 2
+                if "ratio" in rule and lo * hi > 0:
+                    mid = math.copysign((lo * hi) ** 0.5, lo)
+                else:
+                    mid = (lo + hi) / 2
                 if is_refused(mid):
                     lo = mid
                 else:

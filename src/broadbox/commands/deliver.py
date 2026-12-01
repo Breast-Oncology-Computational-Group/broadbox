@@ -43,6 +43,14 @@ def write_delivery(run_folder, reference: str, *, report=None, fault: str | None
     else:
         item["report"] = report
     if cost is not None:
+        from decimal import Decimal, InvalidOperation
+
+        try:
+            value = Decimal(str(cost))
+        except (InvalidOperation, ValueError):
+            raise ValueError(f"The cost `{cost}` is not a number.") from None
+        if not value.is_finite() or value < 0:
+            raise ValueError(f"The cost `{cost}` must be a finite number, 0 or more.")
         item["cost"] = str(cost)
     name = f"{time.time_ns():020d}-{secrets.token_hex(4)}.json"
     tmp = inbox / f".{name}.tmp"

@@ -528,11 +528,11 @@ class ExperimentPath:
                                          state=state)
                     if self._closing:
                         return
-                    if not ordered and isinstance(out, Report) and self._world_changes and version != self._version:
-                        # Another experiment changed the world while this one was measured on the old state:
-                        # measure it again, in order, on the state it now finds.
+                    if not self._conclude(job, out, version):
+                        # Another experiment changed the world while this one was measured on the old state
+                        # (`_conclude` checks under the books lock): measure it again, in order, on the state it
+                        # now finds.
                         continue
-                    self._conclude(job, out, version)
                     return
         except Exception:  # noqa: BLE001 - a failure of the box server itself: give back, end as a free fault
             if self._closing:
@@ -561,14 +561,22 @@ class ExperimentPath:
         caches agree) and the job's own lock (so the call waiting on it sees one outcome)."""
         ended_by_fault = False
         with self._books:
+            if (version is not None and isinstance(out, Report) and self._world_changes
+                    and version != self._version):
+                # Another experiment changed the world while this one was measured on the old state. Checked
+                # here, under the books lock, so no change can land between the check and the charge: the
+                # caller measures it again, in order, on the state it now finds (code review, 2026-12-01).
+                return False
             with job.lock:
                 if isinstance(out, PendingReport):
-                    self._keep_pending(job, out)
-                    job.pending = True
-                    if job.answered:
-                        self._watch_inbox()
-                    job.done.set()
-                    return
+                    problem = self._keep_pending(job, out)
+                    if problem is None:
+                        job.pending = True
+                        if job.answered:
+                            self._watch_inbox()
+                        job.done.set()
+                        return True
+                    out = problem
                 ending = self._write_two(job, out, version)
                 job.ending = ending
                 if ending.kind == "charged":
@@ -582,21 +590,34 @@ class ExperimentPath:
         if ended_by_fault:
             # Enough sandbox faults in a row end the run (6.10); the end waits for the queue in its own thread.
             threading.Thread(target=self._end_outside, args=("sandbox_error",), daemon=True).start()
+        return True
 
-    def _keep_pending(self, job, out: PendingReport) -> None:
+    def _keep_pending(self, job, out: PendingReport):
         """`oracle` returned `Pending` (14.2): the row stays `running` with its reference, written before anything
-        is sent anywhere. The creator's reference when it gave a fresh one, otherwise one issued here."""
+        is sent anywhere, and listed with it under `pending` in `host/state.json`. `Pending()` with no reference
+        gets one issued here. A reference another experiment of the run already has, or one over 200 characters,
+        could never be delivered to this experiment: the experiment ends instead as a free fault, which this
+        returns (code review, 2026-12-01). None when the experiment is kept pending."""
         given = out.reference
         text = None
         if given is not None:
             text = given if isinstance(given, str) else dumps(plain(given))
+        if text is not None and len(text) > 200:
+            return Fault("bad_return", f"`oracle` returned Pending with a reference of {len(text)} characters; a "
+                                       "reference is at most 200", "oracle")
         with self._store.tx() as db:
-            taken = text is not None and db.execute(
-                "SELECT 1 FROM experiments WHERE reference = ?", (text,)).fetchone() is not None
-            if text is None or taken or len(text) > 200:
+            if text is not None:
+                other = db.execute("SELECT number, seq FROM experiments WHERE reference = ?", (text,)).fetchone()
+                if other is not None:
+                    holder = f"experiment {other['number']}" if other["number"] is not None else "another experiment"
+                    return Fault("bad_return", f"`oracle` returned Pending({text!r}), a reference {holder} of this "
+                                               "run already has; a report delivered under it could only reach one "
+                                               "of them", "oracle")
+            else:
                 text = "p_" + secrets.token_hex(8)
             db.execute("UPDATE experiments SET reference = ? WHERE seq = ?", (text, job.seq))
         job.reference = text
+        return None
 
     def _write_two(self, job, out, version):
         """Steps 11 and 12 for a measured (or delivered) experiment. Returns an `_Ending`. Call under the books

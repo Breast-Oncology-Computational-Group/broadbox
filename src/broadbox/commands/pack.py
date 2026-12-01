@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import sys
 
-from .check import NO_DOCKER  # noqa: F401 - one sentence about Docker, shared with `check`
+from .check import NO_DOCKER  # one sentence about Docker, shared with `check`
 
 
 def register(subparsers) -> None:
     parser = subparsers.add_parser(
         "pack", help="Check the sandbox, then write the public and the private archive to submit.",
-        description="Run `check` on the sandbox in FOLDER (full mode with Docker, quick mode without), then write "
+        description="Run `check` on the sandbox in FOLDER (quick mode; full mode with --full), then write "
                     "two archives: a public one with everything except private/ and local/, and a private one "
                     "with private/ only. local/ is for files that stay on this computer, such as the key from "
                     "coded names to real names, and goes into neither archive. Prints each archive's digest, the "
@@ -20,6 +20,13 @@ def register(subparsers) -> None:
                     "beside a test that failed inside BroadBox itself, 1 when not packed.")
     parser.add_argument("folder", nargs="?", default=".", help="the sandbox's folder (default: the current folder)")
     parser.add_argument("--out", default=None, help="where to write the archives (default: the sandbox's folder)")
+    parser.add_argument("--full", action="store_true",
+                        help="check in full mode first: build the sandbox's image and repeat the tests through it "
+                             "(needs Docker; it can take 20 minutes or more). Without it `pack` checks in quick mode, "
+                             "which is enough to submit: BroadBox runs the full test itself on every submitted version")
+    parser.add_argument("--gpus", default=None,
+                        help="with --full: GPUs the sandbox's code may use, as docker run --gpus names them (all, 1, "
+                             "device=0)")
     parser.set_defaults(func=run)
 
 
@@ -27,13 +34,20 @@ def run(args) -> int:
     from broadbox.check import docker_available, run_check
     from broadbox.pack import PackError, write_archives
 
-    full = docker_available()
-    if full:
-        print("Checking in full mode (Docker is available).")
-        result = run_check(args.folder, mode="full", backend="docker")
+    # Quick mode unless asked (2026-12-01): the full test was never run on a laptop, takes 20 minutes or more, and a
+    # hard failure only it finds would block packing, while BroadBox reruns it on every submitted version anyway.
+    if args.gpus and not args.full:
+        print("`--gpus` is used together with `--full`.", file=sys.stderr)
+        return 1
+    if args.full:
+        if not docker_available():
+            print(NO_DOCKER)
+            return 1
+        print("Checking in full mode, as asked with --full.")
+        result = run_check(args.folder, mode="full", backend="docker", gpus=args.gpus)
     else:
-        print("Checking in quick mode, since Docker, which the full test needs, is not on this computer. That is "
-              "fine: BroadBox runs the full test itself after you submit.")
+        print("Checking in quick mode. That is enough to submit: BroadBox runs the full test itself after you "
+              "submit.")
         result = run_check(args.folder, mode="quick", backend="inline")
     print(result.text)
     counts = result.counts
@@ -130,7 +144,9 @@ def what_to_do(readiness: dict, packed, *, errors: bool = False) -> str:
                 "Then run `broadbox pack` again, and upload only when its status starts with \"Ready for review\" "
                 f"or \"{WAITING}\".")
     where = "with the submission form"
-    paste = ", and paste the lines under \"Lines to paste into the form\" into it"
+    # The form's question for these lines is optional (2026-12-01): a submission without them is accepted.
+    paste = (", and paste the lines under \"Lines to paste into the form\" into it if you can: they let BroadBox "
+             "check that the files arrived unchanged, and a submission without them is still accepted")
     decides = ""
     if readiness["status"].startswith(WAITING):
         many = readiness.get("hard_failures", 0) != 1

@@ -104,7 +104,7 @@ Every call returns one of these and never raises for anything creator code did. 
 | `Refusal` | `refused` | `problems` | Refuse free, `invalid_request` (7.7) |
 | `PendingReport` | `pending` | `reference` | Keep the row `running` with its reference and the quote reserved; answer `state: "running"`; store and charge when the host delivers the report (`server/AGENTS.md`) |
 | `Fault` | `fault` | `reason`, `detail` (**operator only**), `function`, `fault_id`; `agent_view()` = `{"code": "server_fault", "fault_id"}` | Free `server_fault`; `detail` to the operator's log only |
-| `Quote` | `quote` | `price` (Decimal), `source` (`cost` \| `price`) | Budget test |
+| `Quote` | `quote` | `price` (Decimal), `source` (`cost` \| `price`); a float from `cost` is rounded to `COST_DECIMALS` (9) places, so `0.1 * 3` quotes 0.3 | Budget test |
 | `Problems` | `problems` | `problems` (sentences or `{field, message}`), `ok` | Refuse with `invalid_request` / `invalid_submission` when not `ok` |
 | `Evaluation` | `evaluation` | `results` (`{name: ResultValue(status, value, n, of, reason)}`), `per_case`, `problems` (operator) | Steps 5 to 9 of 10.5 |
 
@@ -207,9 +207,12 @@ kit's messages no longer end in that sentence, because it was printed to sandbox
 - `HeldOutMatcher(variant, public_description, request_schema).match(request) -> [Match]`. `Match`: `set`,
   `list_name`, `label` (the value, or the id), `case_id` (multi-field sets), `unit` (`request` or
   `request.conditions[2]`), `fields` (`[{field: "request.compound", got, about}]`: the material for a `held_out`
-  refusal). Rules: lists equal in canonical form (sorted when `unordered: true`); numbers on a schema grid
-  (`enum`, `multipleOf`) equal; other numbers within `resolution` (`ratio`, `abs`), equal without one; text
-  equal, or within `hamming` / `edit`. `new_world` and `new_rule` sets never match. Secret sets are not in it.
+  refusal). Rules: lists equal in canonical form (sorted when `unordered: true`); numbers within `resolution`
+  (`ratio`, `abs`) whether or not the field has a grid, equal without one; a `ratio` compares two negatives by
+  size and matches 0 only to 0 (check E5 fails a `ratio` rule with a held-out case at 0); text equal, or within
+  `hamming` / `edit` (`_within_edit`: lengths more than k apart stop at once, only the band of width k is
+  computed). `new_world` and `new_rule` sets never match. Secret sets are not in it. (Code review, 2026-12-01:
+  a grid used to override a declared resolution, and a `ratio` fell back to equality at or below 0.)
 - **Text is compared by spelling key** (`heldout.fold_text`): Unicode compatibility form (NFKC), case folded,
   whitespace trimmed and every run of whitespace collapsed to one space; also for text inside lists, and before
   `hamming` / `edit`. `"brca1"`, `" BRCA1"`, `"BRCA1\n"`, `"Brca1"` and `"ＢＲＣＡ１"` all match the case `BRCA1`;
@@ -392,6 +395,12 @@ a fresh process per call with the whole private upload).
     its limit the worker answers it `timeout` and every waiting call `worker_lost`, each reply marked
     `"exiting": true`, then exits; the backend drops it (`_retire`, counted in `restarts`) and the next call
     starts a fresh worker. A call that waited in line past its own limit is answered `timeout` without running.
+    The backend sends an in-process channel one call at a time (`WorkerBackend._serial`), so a call's limit
+    starts when it runs, not while it waits; and a worker it starts, a replacement included, answers `hello`
+    (imports the sandbox) within `startup_seconds` before its first call is timed. `startup_seconds`: the
+    backend's argument, else the environment variable `BROADBOX_STARTUP_SECONDS`, else 60; raise it for a model
+    that takes longer to load. (Code review, 2026-12-01: calls queued inside the worker timed out, and a slowly
+    loading replacement worker was answered `worker_lost` on every call.)
   The host waits limit + 5 s and treats silence as `worker_lost` (the worker is restarted on the next call).
   Creator output on standard output is redirected to standard error, which the backend drains to the
   `broadbox.runtime.worker` logger (host only).

@@ -102,7 +102,7 @@ run_strategy(sandbox, strategy, *, task="default", variant="default", world=None
 | `recover() -> int` | What `reopen_run` runs, under the run lock and in the queue: abandons `running` rows and releases their reservations, rebuilds the lab folder and the records. The only place a stale reservation is released |
 | `shutdown()` | Closes the database (and a runtime this object opened) and releases the run lock. The run's state is untouched; an experiment still measured stays `running` for `reopen_run` |
 | `deliver(reference, report=None, *, cost=None, fault=None) -> dict` | 14.2 step 5, host only: the report (or why the job failed) of a pending experiment. Returns `{ok, experiment, status, detail}`. Checked like any report; charged once |
-| `process_inbox() -> int` | Delivers every file in `host/inbox/` (written by `broadbox deliver`) and moves it to `host/inbox/done/` with its outcome. A thread calls it every second once a pending experiment exists |
+| `process_inbox() -> int` | Delivers every file in `host/inbox/` (written by `broadbox deliver`) and moves it to `host/inbox/done/` with its outcome; one that may still find its experiment (`retry`) stays and is tried again while the run is open. A thread calls it every second once a pending experiment exists |
 | `state_snapshot()`, `publish_state()`, `state_path` | The host's state file `host/state.json` (see "Slow and pending experiments") |
 | `rt`, `world`, `variant`, `run_dir`, `run_id`, `purpose` | What the run plays |
 
@@ -149,7 +149,12 @@ strategy, which plays in the agent's position, has no lab folder. What `describe
 - **Order.** Every job joins `MeasureLine` at reservation, in the call's own thread. With `repeats: fresh` or a
   world that changes, a job waits for its turn there and measures alone, reading the noise counts and the hidden
   state its predecessors left; otherwise it leaves the line and measures at once. A report measured in parallel
-  on a world state that another experiment changed meanwhile is measured again, in order.
+  on a world state that another experiment changed meanwhile is measured again, in order: `_conclude` checks the
+  state version under the books lock and returns False, so no change can land between the check and the charge
+  (code review, 2026-12-01: the check used to run outside the lock and could lose the world's first change).
+- **A retried stage lock.** `submit` repeating the stage just locked (the receipt never reached the agent) returns
+  that stage's stored receipt and `next` again, marked `replayed` (`_replay_stage_lock`), instead of a refusal
+  against the stage now open. Only an answer that the open stage refuses is tried this way.
 - **`finished` (7.1).** `_call` wraps every tool result with `_with_finished`: the slow rows that ended since the
   previous result (`announced = 0`, `status` charged, refused or faulted), inserted before `budget`, one line
   each appended to `message`. `_announce` counts them and wakes `status` waits (`_finished`, a Condition).
@@ -161,14 +166,18 @@ strategy, which plays in the agent's position, has no lab folder. What `describe
   or after the time limit for a row already answered `running`, is stored in `late_report` and never charged.
   `recover()` after a restart: a row with a pending reference and a number stays `running`; a row answered
   `running` becomes `faulted` (new fault id, `announced = 0`); any other is `abandoned`.
-- **Pending (14.2).** `oracle` returning `PendingReport` keeps the row `running` with `reference` (unique; one
-  issued as `p_<hex>` when missing or taken) and answers `running` at once. `deliver` builds the job again when
+- **Pending (14.2).** `oracle` returning `PendingReport` keeps the row `running` with `reference` (one issued as
+  `p_<hex>` when missing; a reference another experiment of the run already has, or one over 200 characters,
+  ends the experiment as a free `bad_return` fault, since no delivery could reach it) and answers `running` at
+  once. The state file lists each pending row with its reference. `deliver` answers `retry: true` when no row
+  has the reference yet or the call has not answered; `process_inbox` then leaves the file in the inbox and
+  tries it again while the run is open (code review, 2026-12-01). `deliver` builds the job again when
   the thread is gone (after a restart) and runs write 2 with the delivered report as a `Report`, or a `Fault`
   (`delivered_fault`, or `bad_return` for a report that is not one JSON object or a cost that is not finite).
 - **The state file** `host/state.json` (mode 600, written atomically by `publish_state` on every change a runner
-  acts on: a `running` reply, a finish, the lock, the end). Fields: `state_version` (1), `run_id`, `state`,
+  acts on: a `running` reply, a finish, the lock, the end). Fields: `state_version` (2), `run_id`, `state`,
   `closed`, `handed_in`, `submission_source`, `end_reason`, `started_at`, `ends_at`, `ended_at`, `time_is_up`,
-  `experiments_run`, `running` (numbers), `pending` (numbers), `finished` (`[{experiment, outcome, at}]` in
+  `experiments_run`, `running` (numbers), `pending` (`[{experiment, reference}]`, since version 2), `finished` (`[{experiment, outcome, at}]` in
   finishing order), `wake_message` (12.4's fixed text for the last one, or null), `serial`, `written_at`. It
   names no hidden value and is never in `lab/`.
 - **`status`.** `running`: `[{experiment, request (short form), since, quote}]`. `not_charged`: slow rows that

@@ -150,9 +150,9 @@ BroadBox organizers who review and accept sandboxes, reads the result.
    the evidence calls for it: the data or results are published or measured by others (the line `Where else
    this exists`), or the model's answer without experiments (rule 12 of `AGENTS.md`, test D5) shows that the
    names give the answer away. Coding hides only what a model recalls by name, not what it knows in general,
-   and it costs realism. Ask once whether anything should stay off the screen, and say that anything they want
-   kept on their computer, such as a raw export with notes, goes in a folder that is never packed or sent
-   (`local/`). When names are coded, the key from codes to real names goes there too, and files there and in
+   and it costs realism. Read the data as you need to, with no question first; if the scientist says that
+   something should stay off the screen, respect it. Say that anything they want kept on their computer, such
+   as a raw export with notes, goes in a folder that is never packed or sent (`local/`). When names are coded, the key from codes to real names goes there too, and files there and in
    `private/` get plain names, such as `raw_export.csv`, never a real name or a strain code (rule 5 of
    `AGENTS.md`).
 
@@ -367,6 +367,7 @@ support it.
 | C25 | A real lab | Which designs are allowed, and what does a results file from the lab look like? | A public list of designs, or none (free-form, judged only); a sample results file in the lab's format. No default |
 | C26 | Several hidden instances or versions | For a fair comparison, what must both agents have done? | **One run per version, on the same hidden instances** / another rule, stated. **Not available in this version** |
 | C27 | "online", "API", "web service", "server", "database" | Does your sandbox's own code need the network, for example to ask an online model or database for each experiment? | **No** / yes, with a reason. Any key it needs goes in `private/` |
+| C28 | "GPU", "CUDA", "deep learning model", "neural network" | Does your sandbox's code need a GPU to run? | **No** / yes. No setting records it: the scientist answers "Yes" to the form's GPU question, and `AGENTS.md` rule 8 ("A GPU") says how to test it |
 
 ## What the agent does in every sandbox
 

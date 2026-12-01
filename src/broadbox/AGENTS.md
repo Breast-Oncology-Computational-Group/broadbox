@@ -262,7 +262,11 @@ asks for.
   for the scientist's yes before the private archive is uploaded (contract 15.8's data-permission line is
   gone), and its closing line points to the form, whose link is now in `SETUP.md`. The form also takes a
   GitHub repository instead of the public archive; the creator's assistant pushes only when the scientist
-  asks (root `AGENTS.md`, rules 15 and 18).
+  asks (root `AGENTS.md`, rules 15 and 18). On 2026-12-01 the remaining up-front question, whether anything in the data should
+  stay off the screen, was removed too (root `AGENTS.md` rule 5, `HELPER.md`): the assistant reads and
+  summarizes the data as it needs to and respects what the scientist volunteers. Kevin: in a Devin walkthrough
+  that day the assistant opened by apologizing for printing rows before asking, friction with no benefit when
+  data are open by default.
 
 - **Slow and pending experiments (2026-12-01).** Built after contract 7.5 and 14.2 with these choices:
   - A number is given when the experiment is answered (its `running` reply, or its report), not at reservation

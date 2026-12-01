@@ -351,6 +351,10 @@ class HandIn:
             return self._submission_refusal(tool, "notebook_required", words.notebook_final_message(after), problems,
                                             now, client, candidate=candidate, collected=collected)
         if not checked.ok:
+            if tool == "submit":
+                replay = self._replay_stage_lock(answer, files, now, client)
+                if replay is not None:
+                    return replay
             return self._submission_refusal(tool, "invalid_submission",
                                             words.submission_refusal_message(len(checked.problems)), checked.problems,
                                             now, client, candidate=candidate, collected=collected)
@@ -521,6 +525,32 @@ class HandIn:
         message = words.stage_locked_message(n, self._stage_count, closes, stopped)
         return self._ok({"locked": True, "stage": n, "stages": self._stage_count, "message": message,
                          "receipt": receipt, "next": nxt}, now)
+
+    def _replay_stage_lock(self, answer, files, now, client) -> ToolResult | None:
+        """A `submit` that repeats the stage just locked, as a client does when the lock receipt never reached the
+        agent: the same content returns that stage's stored receipt and the next stage again, marked `replayed`,
+        as `submit` after the last lock does (8.3), instead of a refusal against the stage now open (code
+        review, 2026-12-01). None when it is not such a repeat."""
+        n = self._stage_number()
+        if not self._stages or n < 2 or answer is None:
+            return None
+        sub = self._store.one("SELECT * FROM submission WHERE stage = ?", (self._stage_row(n - 1),))
+        if sub is None:
+            return None
+        try:
+            earlier = answers.check_answer(answer, self._answer_variant(n - 1), self.world.public,
+                                           check_request=self._check_request_field, files=files)
+        except SandboxFault:
+            return None
+        if not earlier.ok or self._digest(earlier.canonical)[0] != sub["canonical"]:
+            return None
+        receipt = json.loads(sub["receipt"])
+        with self._store.tx() as db:
+            self._attempt(db, "submit", "replayed", now, digest=receipt.get("digest"), client=client)
+        closes = self._stages[n - 1].closes_experiments
+        message = words.stage_locked_message(n - 1, self._stage_count, closes, receipt.get("stopped_running", 0))
+        return self._ok({"locked": True, "stage": n - 1, "stages": self._stage_count, "message": message,
+                         "receipt": receipt, "next": self._next_stage(n), "replayed": True}, now)
 
     def _after_lock(self, answer, problems, now, client) -> ToolResult:
         """`submit` after the lock: the same content returns the stored receipt, marked `replayed`; different

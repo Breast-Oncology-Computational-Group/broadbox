@@ -15,6 +15,9 @@ from broadbox.pack import PackError, archive_name, collect, write_archives
 
 REPO = Path(__file__).resolve().parents[2]
 IGNORE = shutil.ignore_patterns("__pycache__", ".broadbox", "*.tar.gz", "runs")
+# The form's question for the lines is optional (2026-12-01).
+OPTIONAL_LINES = (" if you can: they let BroadBox check that the files arrived unchanged, and a submission without "
+                  "them is still accepted")
 
 
 @pytest.fixture
@@ -131,7 +134,8 @@ def test_pack_checks_then_writes_the_archives_and_prints_the_lines_for_the_form(
     code = cli.main(["pack", str(folder)])
     out = capsys.readouterr().out
     assert code == 0
-    assert out.startswith("Checking in quick mode, since Docker, which the full test needs, is not on this computer.")
+    assert out.startswith("Checking in quick mode. That is enough to submit: BroadBox runs the full test itself "
+                          "after you submit.")
     assert "Your sandbox as BroadBox understood it" in out       # the report, review sheet first
     public = folder / "nutrient-effects.public.tar.gz"
     private = folder / "nutrient-effects.private.tar.gz"
@@ -188,22 +192,46 @@ def test_pack_refuses_a_private_link_after_a_clean_check_would_have_missed_nothi
     assert not list(folder.glob("*.tar.gz"))
 
 
-def test_pack_says_when_it_checked_in_full_mode(folder, capsys, monkeypatch):
-    # Docker itself cannot run here: the full-mode run is replaced by a recorded quick one, to test what `pack`
-    # says and passes on.
+def _recorded_run_check(calls):
+    # Docker itself cannot run here: a full-mode run is replaced by a recorded quick one, to test what `pack` says
+    # and passes on.
     from broadbox.check import run_check
 
-    calls = []
-
-    def fake(target, *, mode, backend, **kw):
-        calls.append((mode, backend))
+    def fake(target, *, mode, backend, gpus=None, **kw):
+        calls.append((mode, backend, gpus))
         return run_check(target, mode="quick", backend="inline")
+    return fake
 
+
+def test_pack_checks_in_quick_mode_even_when_docker_is_running(folder, capsys, monkeypatch):
+    # 2026-12-01: the full test was never run on a laptop and takes 20 minutes or more; BroadBox runs it on intake.
+    calls = []
     monkeypatch.setattr("broadbox.check.docker_available", lambda: True)
-    monkeypatch.setattr("broadbox.check.run_check", fake)
+    monkeypatch.setattr("broadbox.check.run_check", _recorded_run_check(calls))
     assert cli.main(["pack", str(folder)]) == 0
-    assert capsys.readouterr().out.startswith("Checking in full mode (Docker is available).")
-    assert calls == [("full", "docker")]
+    assert capsys.readouterr().out.startswith("Checking in quick mode.")
+    assert calls == [("quick", "inline", None)]
+
+
+def test_pack_checks_in_full_mode_with_full_and_passes_gpus_on(folder, capsys, monkeypatch):
+    calls = []
+    monkeypatch.setattr("broadbox.check.docker_available", lambda: True)
+    monkeypatch.setattr("broadbox.check.run_check", _recorded_run_check(calls))
+    assert cli.main(["pack", str(folder), "--full", "--gpus", "all"]) == 0
+    assert capsys.readouterr().out.startswith("Checking in full mode, as asked with --full.")
+    assert calls == [("full", "docker", "all")]
+
+
+def test_pack_full_without_docker_says_so_and_packs_nothing(folder, capsys, monkeypatch):
+    monkeypatch.setattr("broadbox.check.docker_available", lambda: False)
+    assert cli.main(["pack", str(folder), "--full"]) == 1
+    assert "The full test needs Docker" in capsys.readouterr().out
+    assert not list(folder.glob("*.tar.gz"))
+
+
+def test_pack_gpus_needs_full(folder, capsys):
+    assert cli.main(["pack", str(folder), "--gpus", "all"]) == 1
+    assert "`--gpus` is used together with `--full`." in capsys.readouterr().err
 
 
 # --- found by an adversarial review ---------------------------------------------------------------------------
@@ -299,7 +327,8 @@ def test_pack_says_what_to_upload_and_asks_for_no_permission(tmp_path, capsys, m
     enzyme = packed(REPO / "tests" / "check" / "fixtures" / "enzyme-inhibitor", "enzyme")
     assert " ".join(enzyme.split()).endswith(
         "What to do now: nothing has been sent. Upload the two archives as they are with the submission form, and "
-        "paste the lines under \"Lines to paste into the form\" into it. The form's link is in `SETUP.md`.")
+        "paste the lines under \"Lines to paste into the form\" into it" + OPTIONAL_LINES + ". The form's link is in "
+        "`SETUP.md`.")
 
 
 def test_a_sandbox_with_no_private_folder_is_asked_nothing_about_a_private_archive(tmp_path):
@@ -368,13 +397,13 @@ def test_pack_says_to_upload_only_after_the_scientists_yes_when_the_sandbox_is_r
     for status in (ONCE_FULL, "Ready for review: 0 hard failures; 0 flags; 0 defaults taken without a decision."):
         closing, text = closing_of(tmp_path, status)
         assert closing == ("What to do now: nothing has been sent. Upload the two archives as they are with the "
-                           "submission form, and paste the lines under \"Lines to paste into the form\" into it. "
-                           "The form's link is in `SETUP.md`.")
+                           "submission form, and paste the lines under \"Lines to paste into the form\" into it"
+                           + OPTIONAL_LINES + ". The form's link is in `SETUP.md`.")
         assert "Before you upload" not in text
     closing, text = closing_of(tmp_path, ONCE_FULL, private=False)
     assert closing == ("What to do now: nothing has been sent. Upload the archive as it is with the submission form, "
-                       "and paste the lines under \"Lines to paste into the form\" into it. The form's link is in "
-                       "`SETUP.md`.")
+                       "and paste the lines under \"Lines to paste into the form\" into it" + OPTIONAL_LINES
+                       + ". The form's link is in `SETUP.md`.")
     assert "Before you upload" not in text
 
 
@@ -388,8 +417,8 @@ def test_pack_says_to_upload_as_usual_when_every_hard_failure_has_an_exception_r
     closing, text = closing_of(tmp_path, status, requested=1)
     assert closing == ("What to do now: nothing has been sent. Upload the two archives as they are with the "
                        "submission form, as usual, and paste the lines under \"Lines to paste into the form\" into "
-                       "it. The core team decides on the exception request before it reviews the sandbox. The form's "
-                       "link is in `SETUP.md`.")
+                       "it" + OPTIONAL_LINES + ". The core team decides on the exception request before it reviews "
+                       "the sandbox. The form's link is in `SETUP.md`.")
     assert f"  Status: {status}" in text
     assert ("Problems that block submission (hard failures): 1, with a request for an exception. Questions for you "
             "(flags): 0.") in " ".join(text.split())
@@ -397,9 +426,9 @@ def test_pack_says_to_upload_as_usual_when_every_hard_failure_has_an_exception_r
                                                         "2 hard failures, both with exception requests"),
                                requested=2, private=False)
     assert closing == ("What to do now: nothing has been sent. Upload the archive as it is with the submission form, "
-                       "as usual, and paste the lines under \"Lines to paste into the form\" into it. The core team "
-                       "decides on each exception request before it reviews the sandbox. The form's link is in "
-                       "`SETUP.md`.")
+                       "as usual, and paste the lines under \"Lines to paste into the form\" into it" + OPTIONAL_LINES
+                       + ". The core team decides on each exception request before it reviews the sandbox. The "
+                       "form's link is in `SETUP.md`.")
 
 
 def _request(folder, note) -> None:
@@ -519,3 +548,60 @@ def test_the_sandbox_image_leaves_local_out(folder, tmp_path):
     tag = docker.image_tag(folder)
     (folder / "local" / "more.txt").write_text("x")
     assert docker.image_tag(folder) == tag
+
+
+# --- archives are written to disk as they are built (2026-12-01) ----------------------------------------------------
+
+def test_archives_written_to_disk_are_byte_for_byte_what_an_in_memory_build_gives(folder, tmp_path):
+    # The archive used to be built in memory; streaming it to disk must not change one byte (or its digest).
+    import gzip
+    import hashlib
+    import io
+
+    packed = write_archives(folder, "nutrient-effects", tmp_path / "out")
+    files = collect(folder)[0]
+    buffer = io.BytesIO()
+    with gzip.GzipFile(filename="", fileobj=buffer, mode="wb", mtime=0) as gz:
+        with tarfile.open(fileobj=gz, mode="w", format=tarfile.PAX_FORMAT) as tar:
+            for rel, source in files:
+                data = Path(source).read_bytes()
+                info = tarfile.TarInfo(rel)
+                info.size, info.mtime = len(data), 0
+                info.mode = 0o755 if os.access(source, os.X_OK) else 0o644
+                info.uid = info.gid = 0
+                info.uname = info.gname = ""
+                tar.addfile(info, io.BytesIO(data))
+    assert packed.public.digest == "sha256:" + hashlib.sha256(buffer.getvalue()).hexdigest()
+    assert packed.public.size == len(buffer.getvalue())
+    assert not list((tmp_path / "out").glob("*.part"))
+
+
+def test_a_failed_pack_leaves_the_earlier_archive_in_place(folder, tmp_path, monkeypatch):
+    import broadbox.pack as pack
+
+    out = tmp_path / "out"
+    first = write_archives(folder, "nutrient-effects", out)
+    before = first.public.path.read_bytes()
+
+    def broken(*a, **kw):
+        raise OSError("disk full")
+    monkeypatch.setattr(pack.tarfile.TarFile, "addfile", broken)
+    with pytest.raises(OSError):
+        write_archives(folder, "nutrient-effects", out)
+    assert first.public.path.read_bytes() == before
+    assert not list(out.glob("*.part"))
+
+
+def test_a_large_private_file_copied_into_public_is_still_refused(folder, monkeypatch):
+    # Large files are digested as they are, in chunks; an exact copy is still caught.
+    import broadbox.pack as pack
+
+    monkeypatch.setattr(pack, "LARGE_FILE_BYTES", 8)
+    shutil.copy(folder / "private" / "world.json", folder / "world_copy.json")
+    with pytest.raises(PackError, match="is a copy of `private/world.json`"):
+        write_archives(folder, "nutrient-effects")
+
+
+def test_a_partial_archive_left_in_the_folder_is_never_packed(folder):
+    (folder / "nutrient-effects.public.tar.gz.part").write_bytes(b"left over from a stopped run")
+    assert "nutrient-effects.public.tar.gz.part" not in [rel for rel, _ in collect(folder)[0]]

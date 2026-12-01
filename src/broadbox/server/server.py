@@ -51,7 +51,7 @@ __all__ = ["BoxServer", "RunStateError", "new_run_id"]
 
 INBOX = "inbox"     # under `host/`: deliveries of pending experiments (14.2), one JSON file each
 STATE_FILE = "state.json"   # under `host/`: what a runner polls (12.4 waking, 12.1); never in the lab folder
-STATE_VERSION = 1
+STATE_VERSION = 2
 
 
 class MeasureLine:
@@ -290,7 +290,10 @@ class BoxServer(ExperimentPath, HandIn):
             "ended_at": run["ended_at"], "time_is_up": self._time_is_up(),
             "experiments_run": run["experiments_run"],
             "running": [r["number"] for r in running],
-            "pending": [r["number"] for r in running if r["reference"] is not None],
+            # Each pending experiment with the reference its report is delivered under (`broadbox deliver`):
+            # the issued `p_...` one too, which nothing else shows (state version 2, code review 2026-12-01).
+            "pending": [{"experiment": r["number"], "reference": r["reference"]}
+                        for r in running if r["reference"] is not None],
             "finished": [{"experiment": r["number"], "outcome": r["status"], "at": r["finished_at"]}
                          for r in finished],
             "wake_message": words.wake_message(last["number"], len(running)) if last is not None else None,
@@ -399,8 +402,10 @@ class BoxServer(ExperimentPath, HandIn):
         with self._books:
             r = self._store.one("SELECT * FROM experiments WHERE reference = ?", (str(reference),))
             if r is None:
-                return {"ok": False, "experiment": None, "status": None,
-                        "detail": f"no experiment of this run has the reference `{reference}`"}
+                # Possibly not yet: an outside job may finish before `oracle` has returned its Pending. `retry`
+                # keeps the delivery in the inbox while the run is open.
+                return {"ok": False, "experiment": None, "status": None, "retry": True,
+                        "detail": f"no experiment of this run has the reference `{reference}` (yet)"}
             job = self._jobs.get(r["seq"])
             if job is None:
                 noise = json.loads(r["noise"]) if r["noise"] else {}
@@ -423,7 +428,7 @@ class BoxServer(ExperimentPath, HandIn):
                     out = RuntimeFault("bad_return", f"the delivered report is not usable: {e}", "delivery")
             with job.lock:
                 if not job.answered:
-                    return {"ok": False, "experiment": None, "status": "running",
+                    return {"ok": False, "experiment": None, "status": "running", "retry": True,
                             "detail": "the experiment's call has not answered yet; deliver again in a moment"}
                 ending = self._write_two(job, out, None)
                 job.ending = ending
@@ -441,7 +446,9 @@ class BoxServer(ExperimentPath, HandIn):
 
     def process_inbox(self) -> int:
         """Deliver every report waiting in `host/inbox/` (written by `broadbox deliver`). Each file is moved to
-        `host/inbox/done/` with what happened. Returns how many were processed."""
+        `host/inbox/done/` with what happened, except one that may still find its experiment (its reference is not
+        stored yet, or its call has not answered): that stays in the inbox and is tried again while the run is
+        open (code review, 2026-12-01). Returns how many were processed."""
         folder = self.run_dir / "host" / INBOX
         if not folder.is_dir():
             return 0
@@ -457,6 +464,8 @@ class BoxServer(ExperimentPath, HandIn):
             else:
                 outcome = self.deliver(item["reference"], item.get("report"), cost=item.get("cost"),
                                        fault=item.get("fault"))
+                if outcome.get("retry") and self._store.run()["state"] == "open":
+                    continue
             done.mkdir(parents=True, exist_ok=True)
             try:
                 (done / path.name).write_text(dumps({**item, "outcome": outcome}), encoding="utf-8")

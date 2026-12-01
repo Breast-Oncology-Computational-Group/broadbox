@@ -61,6 +61,9 @@ from .worlds import (
     verify,
 )
 
+# Decimal places a float returned by `cost` is rounded to (an int or a Decimal price stays exact).
+COST_DECIMALS = 9
+
 PUBLIC_LIMIT_SECONDS = 2.0
 # A sandbox with a recorded table and its own `evaluate` whose answer the kit cannot form a reference answer for.
 REFERENCE_FILE_FIX = ("`sandbox.py` already defines `evaluate`, so write the reference answer yourself in "
@@ -770,7 +773,15 @@ class Runtime:
         value = out
         if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
             return Fault("bad_return", "`cost` returned something other than a number", "cost")
-        price = Decimal(repr(value)) if isinstance(value, float) else Decimal(value)
+        if isinstance(value, float):
+            if value != value or value in (float("inf"), float("-inf")):
+                return Fault("bad_return", "`cost` returned a number that is not finite", "cost")
+            # A float price is rounded to COST_DECIMALS places, so 0.1 * 3 quotes 0.3, not 0.30000000000000004,
+            # and prices that add up to the budget fit it (code review, 2026-12-01).
+            price = Decimal(f"{value:.{COST_DECIMALS}f}")
+            price = price.quantize(Decimal(1)) if price == price.to_integral_value() else price.normalize()
+        else:
+            price = Decimal(value)
         if not price.is_finite():
             return Fault("bad_return", "`cost` returned a number that is not finite", "cost")
         if price < 0:
