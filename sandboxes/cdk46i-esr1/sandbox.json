@@ -81,7 +81,9 @@
   },
   "check_notes": [
     {"test": "B10", "variant": null, "by": "assistant",
-     "note": "The request format enumerates all 562 patient codes so the box can refuse an unknown code free and so the agent picks from the measured set. The replay kit derives this enum from the table and cannot be shortened; the names themselves also appear in the public patient list.", "measured": {"request_schema_bytes": 8236, "long_descriptions": {}}}
+     "note": "The request format enumerates all 562 patient codes so the box can refuse an unknown code free and so the agent picks from the measured set. The replay kit derives this enum from the table and cannot be shortened; the names themselves also appear in the public patient list.", "measured": {"request_schema_bytes": 8236, "long_descriptions": {}}},
+    {"test": "V16", "variant": null,
+     "note": "The five source cohorts differ in platform and processing, so cross-cohort expression values carry batch effects; this is a known limitation. The measurements are published, and coded names only hide the mapping: a model that memorized the GEO data could in principle recall held-out values, although the model we tested scored no better than guessing. The 10 held-out patients were chosen as treated patients who have both a pre-treatment sample (left open to measure) and a later sample, so the scored task is to predict each patient's on-treatment expression from their own baseline."}
   ],
   "results": [
     {"name": "expression_error", "direction": "lower", "range": [0, null],
