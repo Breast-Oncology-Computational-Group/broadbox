@@ -1,0 +1,9 @@
+{
+  "genes": [
+    "ESR1", "PGR", "FOXA1", "GATA3", "XBP1", "TFF1", "AR",
+    "CDK4", "CDK6", "CDK2", "CCND1", "CCNE1", "CCNE2", "CCNB1",
+    "RB1", "E2F1", "E2F3", "CDKN1A", "CDKN1B", "CDKN2A", "MKI67",
+    "PLK1", "AURKA", "AURKB", "BUB1", "TTK",
+    "MYC", "PIK3CA", "AKT1", "FGFR1", "ERBB2", "TP53", "EZH2", "MYBL2"
+  ]
+}

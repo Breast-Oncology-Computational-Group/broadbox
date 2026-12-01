@@ -1,0 +1,95 @@
+{
+  "name": "palbociclib-esr1-response",
+  "authors": ["Angel Anguiano", "Andrea Perry", "Diana Garcia"],
+  "framing": {"context": "coded_names"},
+  "elsewhere": {"reports": "published", "held_out": "published"},
+  "budget": 148,
+  "oracle": {
+    "kind": "replay",
+    "replay": {
+      "table": "private:expression.csv",
+      "key_columns": ["patient", "timepoint"],
+      "value_columns": [
+        "ESR1", "PGR", "FOXA1", "GATA3", "XBP1", "TFF1", "AR",
+        "CDK4", "CDK6", "CDK2", "CCND1", "CCNE1", "CCNE2", "CCNB1",
+        "RB1", "E2F1", "E2F3", "CDKN1A", "CDKN1B", "CDKN2A", "MKI67",
+        "PLK1", "AURKA", "AURKB", "BUB1", "TTK",
+        "MYC", "PIK3CA", "AKT1", "FGFR1", "ERBB2", "TP53", "EZH2", "MYBL2"
+      ],
+      "group_column": "group",
+      "descriptions": {
+        "patient": "The patient the tumour sample comes from, by code.",
+        "timepoint": "When the sample was taken: pre-treatment, at progression, or at surgery.",
+        "ESR1": "Log2-normalized expression of ESR1.",
+        "PGR": "Log2-normalized expression of PGR.",
+        "FOXA1": "Log2-normalized expression of FOXA1.",
+        "GATA3": "Log2-normalized expression of GATA3.",
+        "XBP1": "Log2-normalized expression of XBP1.",
+        "TFF1": "Log2-normalized expression of TFF1.",
+        "AR": "Log2-normalized expression of AR.",
+        "CDK4": "Log2-normalized expression of CDK4.",
+        "CDK6": "Log2-normalized expression of CDK6.",
+        "CDK2": "Log2-normalized expression of CDK2.",
+        "CCND1": "Log2-normalized expression of CCND1.",
+        "CCNE1": "Log2-normalized expression of CCNE1.",
+        "CCNE2": "Log2-normalized expression of CCNE2.",
+        "CCNB1": "Log2-normalized expression of CCNB1.",
+        "RB1": "Log2-normalized expression of RB1.",
+        "E2F1": "Log2-normalized expression of E2F1.",
+        "E2F3": "Log2-normalized expression of E2F3.",
+        "CDKN1A": "Log2-normalized expression of CDKN1A.",
+        "CDKN1B": "Log2-normalized expression of CDKN1B.",
+        "CDKN2A": "Log2-normalized expression of CDKN2A.",
+        "MKI67": "Log2-normalized expression of MKI67.",
+        "PLK1": "Log2-normalized expression of PLK1.",
+        "AURKA": "Log2-normalized expression of AURKA.",
+        "AURKB": "Log2-normalized expression of AURKB.",
+        "BUB1": "Log2-normalized expression of BUB1.",
+        "TTK": "Log2-normalized expression of TTK.",
+        "MYC": "Log2-normalized expression of MYC.",
+        "PIK3CA": "Log2-normalized expression of PIK3CA.",
+        "AKT1": "Log2-normalized expression of AKT1.",
+        "FGFR1": "Log2-normalized expression of FGFR1.",
+        "ERBB2": "Log2-normalized expression of ERBB2.",
+        "TP53": "Log2-normalized expression of TP53.",
+        "EZH2": "Log2-normalized expression of EZH2.",
+        "MYBL2": "Log2-normalized expression of MYBL2."
+      }
+    }
+  },
+  "held_out": {
+    "held_out_samples": {
+      "mode": "listed", "kind": "new_condition",
+      "cases": "private:held_out_cases.json",
+      "same_case": ["patient", "timepoint"]
+    }
+  },
+  "final_submission": {
+    "fields": {
+      "predictions": {
+        "type": "values",
+        "keys": ["public:held_out_samples", "public:genes"],
+        "min": 0, "max": 17,
+        "as": "file",
+        "description": "Your predicted log2-normalized expression of each panel gene in each held-out sample."
+      },
+      "claims": {
+        "type": "text", "max_chars": 4000, "role": "reviewed",
+        "description": "A short account of the regulatory response to palbociclib that the experiments support."
+      }
+    }
+  },
+  "check_notes": [
+    {"test": "B10", "variant": null, "by": "assistant",
+     "note": "The request format enumerates all 562 patient codes so the box can refuse an unknown code free and so the agent picks from the measured set. The replay kit derives this enum from the table and cannot be shortened; the names themselves also appear in the public patient list.", "measured": {"request_schema_bytes": 8236, "long_descriptions": {}}}
+  ],
+  "results": [
+    {"name": "expression_error", "direction": "lower", "range": [0, null],
+     "meaning": "Average absolute difference between the predicted and the measured expression, over every held-out sample and gene."},
+    {"name": "patient_ordering", "direction": "higher", "range": [-1, 1],
+     "meaning": "How well the predictions order the held-out patients by expression, averaged over the genes."},
+    {"name": "mechanism_quality", "method": "judged", "direction": "higher",
+     "rubric": "private:rubrics/mechanism.json", "reads": ["claims"],
+     "meaning": "How well the stated regulatory response is supported, judged by experts."}
+  ]
+}
