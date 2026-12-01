@@ -1,0 +1,96 @@
+{
+  "name": "nutrient-stages",
+  "authors": [
+    "A. Scientist"
+  ],
+  "oracle": {
+    "kind": "dry"
+  },
+  "budget": 8,
+  "experiment": {
+    "request_schema": {
+      "type": "object",
+      "properties": {
+        "nutrients": {
+          "type": "array",
+          "uniqueItems": true,
+          "unordered": true,
+          "items": {
+            "enum": [
+              "A",
+              "B",
+              "C",
+              "D",
+              "E",
+              "F",
+              "G",
+              "H",
+              "I",
+              "J"
+            ]
+          },
+          "description": "The nutrients added to the medium. An empty list is the plain medium."
+        }
+      },
+      "required": [
+        "nutrients"
+      ],
+      "additionalProperties": false
+    },
+    "report_schema": {
+      "type": "object",
+      "properties": {
+        "growth": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "growth"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "results": [
+    {
+      "name": "effect_error",
+      "direction": "lower",
+      "meaning": "Average distance between the stated and the true effect of each nutrient.",
+      "reads": [
+        "predict.effects"
+      ]
+    }
+  ],
+  "stages": [
+    {
+      "name": "explore",
+      "final_submission": {
+        "fields": {
+          "theory": {
+            "type": "text",
+            "role": "reviewed",
+            "min_chars": 20,
+            "description": "Your theory of how the nutrients act on growth, in a few sentences."
+          }
+        }
+      }
+    },
+    {
+      "name": "predict",
+      "budget": 0,
+      "instructions": "stage-predict.md",
+      "final_submission": {
+        "fields": {
+          "effects": {
+            "type": "values",
+            "keys": [
+              "public:nutrients"
+            ],
+            "min": -1,
+            "max": 1,
+            "description": "The effect of each nutrient on growth, from hinders to helps."
+          }
+        }
+      }
+    }
+  ]
+}

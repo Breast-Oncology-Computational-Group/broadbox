@@ -258,6 +258,17 @@ that ended, `[{"experiment", "outcome": "charged" | "refused" | "faulted", "at"}
 `written_at`. To wake an agent whose turn ended: when `finished` grows while the run is open, send
 `wake_message` as the next user message.
 
+**Stages** (5.10, 8.6, 12.1 step 7; built 2026-12-01). The state file also holds `stage` (the stage the agent's
+next answer is for, 1-based; 1 without stages), `stages` (how many; 1 without stages) and `stage_message` (null
+at stage 1, without stages and once the run is closed; from stage 2 on, the one new turn to deliver: the stage
+line, the stage's own instructions, its answer format and its evaluation text, the same bytes in every run of the
+variant, hashed under `agent_facing.stages` of the run record). Locking a stage that is not the last keeps
+`state` `open`, raises `stage` and rewrites the file. The runner's rule: when the agent program exits while the
+run is open, `stage` is above 1, no experiment is `running`, and this stage's message has not been delivered in
+this run, continue the same session with `stage_message` as one user message, once per stage; a stage that ends
+with no answer is collected at the end of the run like any other (8.12). The lock receipt of the stage before
+already carried the same texts under `next`, and `lab/stage-<N>/` holds them as files.
+
 **Docker and the agent's user.** With `--backend docker`, `serve` makes the agent's folder and `submission/`
 mode 1777 (`share_agent_folder`), so an agent container running as another user (uid 1000) can work and hand in
 files; `lab/` is always written 755 for folders and 644 for files whatever the umask (`server/lab.py`), owned by

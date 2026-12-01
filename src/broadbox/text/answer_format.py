@@ -7,6 +7,8 @@ from __future__ import annotations
 import json
 from decimal import Decimal
 
+from broadbox.config import first_stage_view
+
 from ..spec.statement import final_evaluation_statement, questions_for, rubric_view
 from ..spec.words import format_number, join_and
 from .creator import fill_creator_text, filled_variant
@@ -265,8 +267,9 @@ def _example_value(field, public_lists):
 
 def answer_format_text(variant, public_lists: dict | None = None, example_requests=None) -> str:
     """The generated "Answer format" part for the variant's final submission (one stage). `example_requests`:
-    the requests a program answer's run check uses (8.7)."""
-    variant = filled_variant(variant)
+    the requests a program answer's run check uses (8.7). With stages, the first stage's unless `variant` is a
+    view at a later stage (`broadbox.config.stage_view`)."""
+    variant = filled_variant(first_stage_view(variant))
     fields = variant.final_submission.fields
     lines = ["Hand in your final submission with the tool submit. Its argument `answer` is one object with the "
              "fields below. check_submission tests an answer the same way without handing it in. Once submit "
@@ -322,6 +325,7 @@ def evaluation_text(variant, *, rubrics: dict | None = None) -> str:
     """The generated "How your final submission is evaluated" part: the ten-line final-evaluation statement,
     plus, for each judged result whose rubric is shown to the agent, the questions that count toward that result
     (10.9). `rubrics` maps a result's name to a `broadbox.config.Rubric` or the parsed rubric dict."""
+    variant = first_stage_view(variant)
     agent = fill_creator_text(variant, rubrics=rubrics)
     variant, rubrics = agent.variant, (agent.rubrics or rubrics)
     lines = final_evaluation_statement(variant, rubrics=rubrics)

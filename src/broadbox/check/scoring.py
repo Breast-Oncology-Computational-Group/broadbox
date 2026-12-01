@@ -11,6 +11,8 @@ submission checks (contract 6.4).
 
 from __future__ import annotations
 
+from broadbox.config import flatten_by_stage
+
 import math
 import re
 import statistics
@@ -226,6 +228,7 @@ class Scorer:
         `predictions` when given (a locked run's own), else on what `programs` returns for the answer.
         """
         fields = self.variant.final_submission.fields
+        answer = flatten_by_stage(self.variant, answer)       # a whole staged answer keyed by stage name
         scored = {n: v for n, v in answer.items() if n in fields and fields[n].scored}
         programs = [n for n, v in scored.items() if fields[n].type == "program" and v is not None]
         if programs and predictions is None:

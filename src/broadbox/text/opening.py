@@ -10,6 +10,8 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass, field
 
+from broadbox.config import first_stage_view
+
 from ..spec.words import format_number
 from .answer_format import answer_format_text, evaluation_text
 from .creator import fill_creator_text
@@ -18,6 +20,7 @@ from .instructions import (
 )
 from .platform import RUN_RULES_VERSION, TOOLS
 from .problems import HARD_FAILURE, TextProblem
+from .results import stage_line
 from .variables import fill_runner_values, fill_variables
 
 NO_SPEND_CAP = "none"
@@ -262,6 +265,8 @@ def compose_opening_message(variant, *, instructions: Instructions | str | None 
     """
     if isinstance(instructions, str):
         instructions = read_instructions(instructions, "instructions.md")
+    staged = len(variant.stages)
+    variant = first_stage_view(variant)          # with stages the run opens at stage 1 (8.6)
     agent = fill_creator_text(variant, rubrics=rubrics)
     variant, rubrics = agent.variant, (agent.rubrics or rubrics)
     problems: list[TextProblem] = list(agent.problems)
@@ -272,6 +277,8 @@ def compose_opening_message(variant, *, instructions: Instructions | str | None 
         problems += p
     else:
         answer = answer_format_text(variant, public_lists, example_requests)
+    if staged:
+        answer = stage_line(1, staged) + "\n\n" + answer
     if instructions is not None and instructions.evaluation:
         evaluation, p = fill_variables(instructions.evaluation, variant, where=f"instructions.md#{EVALUATION}")
         problems += p

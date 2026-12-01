@@ -115,7 +115,8 @@ def _compute(server, canonical: dict, *, result_set, held_back: set, decided: di
     # The secret is the host's, or one drawn for this run and kept under `host/`: never a value an agent knows.
     seeds = evaluation_seeds(server._host_secret, server.world.record["world_set"],
                              settings["scoring_version"], int(variant.final_evaluation.seeds))
-    scored = server._for_creator({n: v for n, v in canonical.items() if variant.final_submission.fields[n].scored})
+    scored = server._for_creator({n: v for n, v in canonical.items() if variant.final_submission.fields[n].scored},
+                                 variant.final_submission.file_fields)
     scored.update({n: v for n, v in (programs or {}).items() if n in scored})
     per_seed = {name: [] for name in names}
     failed = None
@@ -161,7 +162,7 @@ def _programs(server, canonical: dict, entry: dict, *, retry: bool):
     frozen: dict = {}
     computed = [r for r in server.variant.results if r.method == "computed"]
     locked = (entry.get("run_checks") or {})
-    for name, f in server._program_fields.items():
+    for name, f in server.variant.final_submission.program_fields.items():
         readers = [r for r in computed if name in r.reads]
         if name not in canonical or not readers:
             continue
@@ -254,6 +255,10 @@ def evaluate(server, *, result_set=None, sample: bool = False, retry: bool = Fal
             # What BroadBox knows itself (10.5 step 6): a result whose `reads` names an absent field is
             # `missing`, whatever creator code returned.
             absent = [f for f in r.reads if canonical.get(f) is None]
+            if not r.reads and variant.stages:
+                # A result left at the default `reads` reads every scored field, so every stage (8.6 rule 7).
+                absent = [f"stage {s.name}" for s in variant.stages
+                          if not any(k.startswith(s.name + ".") for k in canonical)]
             if absent:
                 results[r.name] = {"status": "missing", "reason": "no answer in " + ", ".join(absent)}
     for name, r in declared.items():

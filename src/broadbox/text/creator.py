@@ -87,7 +87,11 @@ def fill_creator_text(variant, *, rubrics: dict | None = None, runner: dict | No
     for key in _SCHEMAS:
         if exp.get(key) is not None:
             exp[key] = _fill_schema(exp[key], original, runner, f"experiment.{key}", problems)
-    fields = (eff.get("final_submission") or {}).get("fields") or {}
+    fields = dict((eff.get("final_submission") or {}).get("fields") or {})
+    for stage in eff.get("stages") or []:       # with stages each stage's fields (5.10)
+        if isinstance(stage, dict) and isinstance(stage.get("final_submission"), dict):
+            for fname, decl in (stage["final_submission"].get("fields") or {}).items():
+                fields[f"{stage.get('name')}.{fname}"] = decl
     for name, decl in fields.items():
         if not isinstance(decl, dict):
             continue
@@ -124,6 +128,13 @@ def fill_creator_text(variant, *, rubrics: dict | None = None, runner: dict | No
 
     rebuilt = build_variant(original.task, original.name, eff, original.written, original.public_lists)
     filled = replace(rebuilt, config_digest=original.config_digest, _effective=original.effective)
+    if original.stages and not any("." in n for n in original.final_submission.fields):
+        # `original` was the view at one stage: keep that view (`broadbox.config.stage_view`).
+        from ..config.model import stage_view
+
+        names = list(original.final_submission.fields)
+        number = next((s.number for s in filled.stages if list(s.final_submission.fields) == names), 1)
+        filled = stage_view(filled, number)
     unique, keys = [], set()
     for p in problems:
         k = (p.where, p.value)

@@ -286,6 +286,9 @@ class ExperimentPath:
             gates.append(("run_closed", words.run_closed_message(why), words.run_closed_problem(why)))
         if not self._has_experiments:
             gates.append(("experiments_closed", words.NO_EXPERIMENTS, words.no_experiments_problem()))
+        elif self._experiments_closed_by_stage(row):
+            gates.append(("experiments_closed", words.EXPERIMENTS_CLOSED_BY_STAGE,
+                          words.experiments_closed_problem(self._stage_number(row))))
         running = [r["number"] for r in self._store.all(
             "SELECT number FROM experiments WHERE status = 'running' ORDER BY seq")]
         limit = self.variant.experiment.limit

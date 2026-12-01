@@ -20,7 +20,7 @@ from contextlib import contextmanager
 from decimal import Decimal
 from pathlib import Path
 
-from broadbox.config import parse_json, read_rubric
+from broadbox.config import parse_json, read_rubric, stage_view
 from broadbox.runtime import wire
 from broadbox.runtime.examples import example_path
 from broadbox.spec import read_specification
@@ -34,7 +34,7 @@ from .clock import parse_stamp, stamp
 from .collect import FileStore, FolderCollector
 from .envelope import ToolResult, compact, failure, plain, success
 from .experiments import ExperimentPath
-from .handin import STAGE, STAGES, HandIn
+from .handin import HandIn
 from .platform import (
     INBOX_POLL_SECONDS,
     INLINE_LIMIT,
@@ -129,13 +129,14 @@ class BoxServer(ExperimentPath, HandIn):
         # File answers (8.5): the agent's `submission/` sits beside `lab/` in its working folder, and frozen copies
         # of what was collected sit in the run folder's `files/`.
         self.submission_dir = Path(lab_dir).parent / SUBMISSION_FOLDER
-        self._file_fields = self.variant.final_submission.file_fields
         self._files = FileStore(self.run_dir / "files")
         self._collector = FolderCollector(self.submission_dir)
-        self._program_fields = self.variant.final_submission.program_fields
         self._executor_obj = None
         self._example_program_digests = None
-        if self._file_fields or self._program_fields:
+        # Stages (5.10, 8.6): the answer fields, the answer format and the evaluation text are the current stage's.
+        self._stages = tuple(self.variant.stages)
+        self._stage_cache: tuple | None = None
+        if self.variant.final_submission.file_fields or self.variant.final_submission.program_fields:
             self.submission_dir.mkdir(parents=True, exist_ok=True)
         self._description = self._describe_sections()
         self._charged: list = []
@@ -293,6 +294,11 @@ class BoxServer(ExperimentPath, HandIn):
             "finished": [{"experiment": r["number"], "outcome": r["status"], "at": r["finished_at"]}
                          for r in finished],
             "wake_message": words.wake_message(last["number"], len(running)) if last is not None else None,
+            # Stages (8.6, 12.1 step 7): the stage the agent's next answer is for, of how many, and, from stage 2
+            # on, the one message a runner delivers when the agent program stops while that stage is open.
+            "stage": self._stage_number(run), "stages": self._stage_count,
+            "stage_message": (self.stage_message(self._stage_number(run))
+                              if self._stages and self._stage_number(run) > 1 and run["state"] == "open" else None),
         }
 
     def publish_state(self) -> None:
@@ -527,7 +533,7 @@ class BoxServer(ExperimentPath, HandIn):
     def _stamp(self, now, row=None) -> dict:
         row = row or self._store.run()
         return {"at": stamp(now), "experiments_run": row["experiments_run"], "spent": plain(dec(row["spent"])),
-                "stage": STAGE}
+                "stage": self._stage_number(row)}
 
     def _note_call(self, tool, ok, code=None, *, client=None, ref=None, db=None, at=None) -> int:
         at = at or stamp(self._now())
@@ -662,13 +668,75 @@ class BoxServer(ExperimentPath, HandIn):
             except ValueError:
                 example_report = None
         limits = self._settings["limits"]
-        return describe_sections(
-            self.variant, instructions=read_instructions_file(folder, self.variant), spec=spec,
+        view = self._answer_variant()
+        sections = describe_sections(
+            view, instructions=read_instructions_file(folder, self.variant), spec=spec,
             public_lists=self.world.public, request_schema=self._request_schema, report_schema=self._report_schema,
             example_request=self._example_request if example_report is not None else None,
             example_report=example_report, limits=RunLimits(**limits),
             rubrics={name: dict(r.raw) for name, r in self._rubrics().items()},
             example_requests=self.rt.example_requests() if self._program_fields else None)
+        if self._stages:
+            n = self._stage_number()
+            sections["task"] = sections.get("task", "") + "\n\n" + self._stage_line(n) + (
+                "\n\n" + self._stage_instructions(n) if n > 1 and self._stage_instructions(n) else "")
+        return sections
+
+    # --- stages (5.10, 8.6) -------------------------------------------------------------------------------
+
+    @property
+    def _stage_count(self) -> int:
+        return len(self._stages) or 1
+
+    def _stage_number(self, row=None) -> int:
+        """The current stage, 1-based: the stage the agent's next answer is for."""
+        if not self._stages:
+            return 1
+        row = row or self._store.run()
+        try:
+            return int(row["stage"] or 1)
+        except (IndexError, KeyError):
+            return 1
+
+    def _answer_variant(self, number: int | None = None):
+        """The variant as the agent sees it at a stage: that stage's answer fields and the results shown so far."""
+        n = number or self._stage_number()
+        if self._stage_cache is None or self._stage_cache[0] != n:
+            self._stage_cache = (n, stage_view(self.variant, n))
+        return self._stage_cache[1]
+
+    @property
+    def _file_fields(self) -> dict:
+        return self._answer_variant().final_submission.file_fields
+
+    @property
+    def _program_fields(self) -> dict:
+        return self._answer_variant().final_submission.program_fields
+
+    def _stage_line(self, n: int) -> str:
+        return words.stage_line(n, self._stage_count)
+
+    def _stage_instructions(self, n: int) -> str:
+        """The instruction text of stage `n` (its own file), with its variables filled; "" for the first stage."""
+        stage = self._stages[n - 1]
+        if n == 1 or not stage.instructions:
+            return ""
+        path = self.rt.folder / stage.instructions
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            return ""
+        from broadbox.text import fill_variables
+
+        filled, _ = fill_variables(text, self._answer_variant(n), where=stage.instructions)
+        return filled.strip()
+
+    def _experiments_closed_by_stage(self, row=None) -> bool:
+        """A stage with a budget of 0 closes experiments from that stage to the end of the run (8.6 rule 2)."""
+        if not self._stages:
+            return False
+        n = self._stage_number(row)
+        return any(s.closes_experiments for s in self._stages[:n])
 
     def description(self) -> dict:
         """What `describe` returns with no argument, without the budget and time: the four sections and the
@@ -732,7 +800,7 @@ class BoxServer(ExperimentPath, HandIn):
         made = row["experiments_run"]
         entries = self._store.value("SELECT COUNT(*) FROM notebook")
         body = {
-            "stage": STAGE, "stages": STAGES, "stage_locked": row["state"] != "open",
+            "stage": self._stage_number(row), "stages": self._stage_count, "stage_locked": row["state"] != "open",
             "refused_calls": self._store.value("SELECT COUNT(*) FROM experiments WHERE status = 'refused'"),
             "checks": self._store.value("SELECT COUNT(*) FROM attempts WHERE tool = 'check_submission'"),
             "refused_submits": self._store.value(

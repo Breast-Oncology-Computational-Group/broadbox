@@ -262,7 +262,12 @@ def _fill_defaults(eff: dict, ctx: Ctx, written: dict) -> dict:
     elsewhere.setdefault("rule", "secret")
     eff.setdefault("giveaway_words", [])
 
-    fields = eff.get("final_submission", {}).get("fields", {})
+    fields = dict(eff.get("final_submission", {}).get("fields", {}))
+    # With stages each stage holds its own fields; elsewhere they are named `<stage>.<field>`, as `reads` does.
+    for stage in eff.get("stages") or []:
+        if isinstance(stage, dict) and isinstance(stage.get("final_submission"), dict):
+            for fname, decl in (stage["final_submission"].get("fields") or {}).items():
+                fields[f"{stage.get('name')}.{fname}"] = decl
     for decl in fields.values():
         for key, value in FIELD_DEFAULTS.items():
             decl.setdefault(key, value)
@@ -357,10 +362,14 @@ def _check_variant(eff: dict, written: dict, emit):
     replay = oracle.get("replay") if isinstance(oracle.get("replay"), dict) else None
     budget = _num(eff.get("budget"))
     exp = eff.get("experiment", {})
-    fields = eff.get("final_submission", {}).get("fields", {})
+    fields = dict(eff.get("final_submission", {}).get("fields", {}))
     results = eff.get("results", [])
     held = eff.get("held_out", {})
     stages = eff.get("stages")
+    for stage in stages or []:
+        if isinstance(stage, dict) and isinstance(stage.get("final_submission"), dict):
+            for fname, decl in (stage["final_submission"].get("fields") or {}).items():
+                fields[f"{stage.get('name')}.{fname}"] = decl
 
     # Required entries.
     if not kind:
@@ -517,9 +526,10 @@ def _check_variant(eff: dict, written: dict, emit):
                           "evaluation, that is when the final submission's scored field has the type `request`. "
                           "Remove it")
         for read in r.get("reads", []):
-            if read not in fields and not stages:
+            if read not in fields:
                 emit(INVALID_VALUE, join(r_at, "reads"), f"`reads` names `{read}`, which is not a "
-                     "final-submission field. Use one of: " + ", ".join(f"`{f}`" for f in fields))
+                     "final-submission field" + (" (with stages a field is named `<stage>.<field>`)" if stages
+                                                 else "") + ". Use one of: " + ", ".join(f"`{f}`" for f in fields))
         if r.get("role") != "completion" and r.get("truth") != "none" and "over" not in r and len(held) > 1:
             missing(join(r_at, "over"), f"`{join(r_at, 'over')}` is required: the task declares several held-out "
                     "sets, so say which one the result is computed over")
@@ -622,8 +632,19 @@ def _check_variant(eff: dict, written: dict, emit):
                  "compared on the whole set, and how many cases its experiments touched is not counted")
 
     # Stages.
+    seen_stage_names: set = set()
     for i, stage in enumerate(stages or []):
         s_at = join(at("stages"), i)
+        sname = stage.get("name")
+        if isinstance(sname, str) and not RESULT_NAME.match(sname):
+            emit(INVALID_VALUE, join(s_at, "name"), f"A stage name holds only letters, digits and `_`, because a "
+                 f"field is named `<stage>.<field>`; `{sname}` does not")
+        if sname in seen_stage_names:
+            contradiction(join(s_at, "name"), f"Two stages are named `{sname}`. Give each its own name")
+        seen_stage_names.add(sname)
+        if i == 0 and "instructions" in stage:
+            contradiction(join(s_at, "instructions"), "The first stage opens with the run and uses the variant's "
+                          "instruction file. Remove `instructions` from it")
         if "budget" in stage and stage["budget"] != 0:
             contradiction(join(s_at, "budget"), "A stage `budget` is absent or 0: experiments close and never "
                           "reopen. Remove it or write 0")

@@ -918,8 +918,10 @@ STAGE = Obj({
     "budget": Number(),
     "instructions": SandboxFile(),
     "final_submission": Obj({"fields": FieldsSpec(FieldSpec(), min_items=1)}, required=("fields",)),
-    "reveals": ListOf(Text()),
-    "results_to_agent": Enum(["after_lock"]),
+    # Built 2026-12-01 without these two: the per-stage give-away list (E10) and the stage evaluation shown
+    # between stages (8.6 rule 6) are not built (package AGENTS.md).
+    "reveals": ListOf(Text(), available=False),
+    "results_to_agent": Enum(["after_lock"], available=False),
 }, required=("name", "final_submission"))
 
 
@@ -1193,7 +1195,7 @@ CATALOGUE = Obj({
                              default="after_lock"),
     "variants": VariantList(),
     "tasks": TaskList(),
-    "stages": ListOf(STAGE, min_items=1, available=False),
+    "stages": ListOf(STAGE, min_items=1),
     "check_notes": ListOf(Obj({"test": Text(), "variant": TextOrNull(), "note": Text(), "by": NoteBy(),
                                "measured": AnyValue()}, required=("test", "note"))),
     "lab_batch": AnyObject(available=False),

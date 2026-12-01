@@ -81,6 +81,20 @@ class LabFolder:
     def write_description(self, description: dict) -> None:
         _write(self.folder / "description.json", compact(plain(description)) + "\n")
 
+    def write_stage(self, number: int, opened: dict) -> list[str]:
+        """What opens with a later stage (8.6 rule 3), as files under `lab/stage-<number>/`: its instructions,
+        answer format and evaluation text. Returns the paths as the agent sees them."""
+        folder = self.folder / f"stage-{number}"
+        folder.mkdir(parents=True, exist_ok=True)
+        out = []
+        for key, name in (("instructions", "instructions.md"), ("answer_format", "answer-format.md"),
+                          ("evaluation", "evaluation.md")):
+            text = opened.get(key) or ""
+            if text:
+                _write(folder / name, text.rstrip() + "\n")
+                out.append(f"{MOUNT}/stage-{number}/{name}")
+        return out
+
     def write_public(self, public: dict) -> None:
         """One file per part of the public description (`lab/public/dose.json`), and the whole of it."""
         _write(self.folder / "public" / "public.json", compact(plain(public)) + "\n")

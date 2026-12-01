@@ -59,8 +59,10 @@ def test_the_sentence_is_exact():
     (lambda d: d.update(variants=[{"name": "a", "withholds": "the hint"}]), "variants[0].withholds"),
     (lambda d: d.update(variants=[{"name": "a"}, {"name": "b", "after": "a", "carries": "notebook"}]),
      "variants[1].after"),
-    (lambda d: d.update(stages=[{"name": "s", "final_submission": {"fields": {
-        "f": {"type": "text", "description": "d"}}}}]), "stages"),
+    (lambda d: d.update(stages=[{"name": "s", "reveals": ["w"], "final_submission": {"fields": {
+        "f": {"type": "text", "description": "d"}}}}]), "stages[0].reveals"),
+    (lambda d: d.update(stages=[{"name": "s", "results_to_agent": "after_lock", "final_submission": {"fields": {
+        "f": {"type": "text", "description": "d"}}}}]), "stages[0].results_to_agent"),
 ])
 def test_entry_not_built_is_reported_with_the_exact_sentence(mutate, path):
     data = nutrient()
@@ -177,7 +179,8 @@ def test_every_entry_has_a_built_mark():
     marks = availability()
     assert set(marks) == set(entry_paths())
     assert marks["oracle.replay"] and marks["oracle.model"] and marks["variants"] and marks["tasks"]
-    assert not marks["stages"] and not marks["lab_batch"]
+    assert marks["stages"] and not marks["lab_batch"]                     # stages built on 2026-12-01
+    # `reveals` and `results_to_agent` inside a stage stay not available (the cases above).
     assert marks["experiment.price"] and marks["sandbox_network"]          # both built on 2026-12-01
 
 

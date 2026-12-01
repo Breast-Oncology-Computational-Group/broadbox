@@ -391,7 +391,7 @@ support it.
 | C16 | "internet", "look up", "literature" | Does the agent need the internet? | **No** / yes, with a reason |
 | C17 | "undetermined", "cannot tell" | May the agent answer "undetermined"? | **No** / yes: which part, and what a wrong guess costs. **Not available in this version** |
 | C18 | The agent's answer is itself a program that predicts | What does the agent hand in? | **Predictions**, for cases shown at the end / a program, which must predict cases it never sees (`REFERENCE.md`, "An answer that is a program") |
-| C19 | "in parts", "in two steps", "then" | Does the agent answer in parts? | **No** / yes, with the parts listed. **Not available in this version** |
+| C19 | "in parts", "in two steps", "then" | Does the agent answer in parts, each locked before the next is shown? | **No** / yes: the parts in order, what each asks for, and whether experiments close at a part (`stages`) |
 | C20 | "two versions", "with and without" | Are there versions that differ only in settings or in what the agent is told? | **No** / yes, each listed with what differs |
 | C21 | "would give it away", "the name tells" | Are there words that would give the answer away? | **None** / a list |
 | C22 | "training", "random", "the score varies" | Could scoring the same answer twice change the number? | **No** / yes, with how many repeats one score averages (**3**) |

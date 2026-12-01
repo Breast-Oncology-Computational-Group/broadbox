@@ -112,7 +112,7 @@ def test_review_sheet_without_measured_facts_says_not_measured_yet():
     assert "a well-read agent could guess" in text
     assert "Web access: off." not in text
     assert "Options you changed from BroadBox's standard settings (your answers above are not counted here): none." in text
-    assert ("Options BroadBox has that your sandbox does not use: versions, judged parts, prices, an experiment "
+    assert ("Options BroadBox has that your sandbox does not use: stages, versions, judged parts, prices, an experiment "
             "limit, new measurements on a repeat, give-away words, repeated scoring, a program as the answer, "
             "network for your code.") in text
     assert 'You did not answer "not sure" anywhere.' in text
@@ -250,7 +250,8 @@ def test_review_sheet_is_short_lines_under_the_six_headings():
 # Options the configuration reader refuses as "not available in this version" (REFERENCE.md, the list after the
 # settings table): the review sheet must never offer them to a scientist.
 # Prices are built since 2026-12-01.
-NOT_BUILT_OPTIONS = ("stages", "notes on experiments", "a minimum",
+# Stages are built since 2026-12-01 too.
+NOT_BUILT_OPTIONS = ("notes on experiments", "a minimum",
                      "estimates for combinations never measured", "undetermined answers")
 NOT_USED = "Options BroadBox has that your sandbox does not use: "
 
@@ -280,7 +281,7 @@ def test_options_not_used_line_lists_only_the_options_left_unused():
     sandbox = sandbox_of(GENE_NETWORK, raw)
     sheet = review_sheet(None, sandbox, sandbox.variants[0])
     assert [ln for ln in sheet.lines if ln.startswith(NOT_USED)] == \
-        [NOT_USED + "prices, a program as the answer, network for your code."]
+        [NOT_USED + "stages, prices, a program as the answer, network for your code."]
     assert sheet.closing[0].startswith("Options you changed from BroadBox's standard settings")
     assert 'You did not answer "not sure" anywhere.' in sheet.closing
 

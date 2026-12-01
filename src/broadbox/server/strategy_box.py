@@ -103,12 +103,26 @@ class StrategyBox:
                 "files": view.get("files", []), "budget": budget}
 
     def check_submission(self, answer: dict) -> dict:
+        parts = self._server.stage_parts(answer)
+        if parts is not None:
+            answer = parts.get(self._server.remaining_stages()[0], {})
         return self._see(self._server.check_submission({"answer": self._staged(answer)}).content)
 
     def submit(self, answer: dict) -> dict:
+        """Hand in the answer. With stages a strategy may hand in each stage's answer in turn, or the whole answer
+        at once (keyed by stage name or `<stage>.<field>`), which locks every remaining stage in order and stops
+        at the first that is refused."""
         if self._entry_at != self._experiments_run:
             self.write_notebook(words.strategy_final_entry(self.name))
-        return self._see(self._server.submit({"answer": self._staged(answer)}).content)
+        parts = self._server.stage_parts(answer)
+        if parts is None:
+            return self._see(self._server.submit({"answer": self._staged(answer)}).content)
+        out = {}
+        for stage in self._server.remaining_stages():
+            out = self._see(self._server.submit({"answer": self._staged(parts.get(stage, {}))}).content)
+            if not out.get("locked"):
+                break
+        return out
 
     def _staged(self, answer):
         """A strategy hands in the whole answer as one value. A field the declaration hands in as a file is

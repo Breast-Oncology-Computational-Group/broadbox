@@ -137,7 +137,7 @@ def test_the_review_sheet_holds_what_check_measured(recorded):
     assert "40 compound values, 8 dose values, 3 replicates per condition, every combination measured" in sheet
     # The options it says the sandbox does not use are only ones this version builds (no stages, prices, minimum,
     # undetermined answers), in the readable report and in both JSON copies of the sheet.
-    offered = ("Options BroadBox has that your sandbox does not use: versions, judged parts, prices, an experiment limit, "
+    offered = ("Options BroadBox has that your sandbox does not use: stages, versions, judged parts, prices, an experiment limit, "
                "new measurements on a repeat, give-away words, repeated scoring, a program as the answer, "
                    "network for your code.")
     for copy in (sheet, result.report["variants"][0]["review_sheet"], " ".join(result.text.split())):

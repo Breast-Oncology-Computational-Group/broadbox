@@ -14,7 +14,9 @@ from broadbox.config import (
     Problem,
     canonical_json,
     derive,
+    flatten_by_stage,
     function_problems,
+    nest_by_stage,
     parse_json,
     read_sandbox,
     resolve_private,
@@ -715,8 +717,12 @@ class Runtime:
         if "evaluate" not in self.functions:
             return Fault("not_defined", "this sandbox has no `evaluate`", "evaluate")
         scored_names = {n for n, f in self.variant.final_submission.fields.items() if f.scored}
+        submission = flatten_by_stage(self.variant, submission)
         if isinstance(submission, dict) and self.variant.final_submission.fields:
             submission = {k: v for k, v in submission.items() if k in scored_names}
+            # With stages the answer is keyed by stage name, each holding its own fields (8.6 rule 7); a stage
+            # that was never locked is absent.
+            submission = nest_by_stage(self.variant, submission)
         hidden = self._hidden_for(world, "evaluate", "final", call)
         try:
             args = {"hidden": wire.hidden_to_plain(hidden), "submission": wire.to_plain(submission)}

@@ -13,7 +13,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from broadbox.config import canonical_json, parse_json
+from broadbox.config import canonical_json, flatten_by_stage, parse_json
 from broadbox.config.pointers import PublicPointer, parse_pointer
 from broadbox.replay.table import as_decimal, number_text
 from broadbox.text import results as words
@@ -138,6 +138,7 @@ def check_answer(answer, variant, public: dict, *, check_request=None, files: di
     inline one. `check_request(name, value) -> (problems, canonical)` checks a `request` field like an experiment
     request (steps 5 and 6 of 7.5); the box server supplies it.
     """
+    answer = flatten_by_stage(variant, answer)   # a whole staged answer keyed by stage name
     out = Checked()
     files = files or {}
     fields = variant.final_submission.fields

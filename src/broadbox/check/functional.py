@@ -46,8 +46,18 @@ def tool(server, name: str, arguments: dict | None = None) -> dict:
     Raises `formats.Unwritable` for a value the field's file format cannot express."""
     arguments = arguments or {}
     if name in ("check_submission", "submit") and isinstance(arguments.get("answer"), dict):
+        parts = server.stage_parts(arguments["answer"])
+        if parts is not None:
+            # With stages a whole answer locks each remaining stage in order (check), or checks the current one.
+            stages = server.remaining_stages()
+            out = {}
+            for stage in (stages[:1] if name == "check_submission" else stages):
+                out = tool(server, name, {**arguments, "answer": parts.get(stage, {})})
+                if name == "submit" and not out.get("locked"):
+                    break
+            return out
         answer = dict(arguments["answer"])
-        for field_name in server.variant.final_submission.program_fields:
+        for field_name in server._program_fields:
             value = answer.get(field_name)
             if value is not None and not (isinstance(value, (str, Path)) and Path(value).is_dir()):
                 answer[field_name] = None

@@ -147,7 +147,7 @@ Not available in this version (a hard failure if written): `budget_advisory`,
 `repeatability`, `report.granularity`, `notebook.*`, `limits.report_bytes`, `executor.isolation: per_batch`,
 `never_shown`, `bought`, `withholds`, `after`, `carries`, `final_evaluation.max_minutes`,
 `final_evaluation.check_settings`, `final_evaluation.alternatives`, `final_evaluation.failed_request:
-uninformed`, `evaluation_unit`, `summary`, `stages`, `lab_batch`. `executor` applies only with a `program` field
+uninformed`, `evaluation_unit`, `summary`, `stages[].reveals`, `stages[].results_to_agent`, `lab_batch`. `executor` applies only with a `program` field
 ("An answer that is a program").
 
 ### The request format
@@ -806,6 +806,42 @@ left (`over_budget`), keeps the quote reserved while the experiment runs, and ch
 request is free. With prices from `cost` and no `experiment.limit`, the agent's `experiments_left` is `null`:
 only the credits tell it how much is left.
 
+## Stages
+
+A task may ask for its answer in parts, each handed in and locked before the next part is shown, inside one run.
+`stages` replaces the top-level `final_submission`: each stage holds its own.
+
+```json
+"stages": [
+  {"name": "explore", "final_submission": {"fields": {"theory": {"type": "text", "role": "reviewed",
+     "description": "Your theory of how the nutrients act on growth."}}}},
+  {"name": "predict", "budget": 0, "instructions": "stage-predict.md",
+   "final_submission": {"fields": {"effects": {"type": "values", "keys": ["public:nutrients"], "min": -1,
+     "max": 1, "description": "The effect of each nutrient on growth."}}}}
+],
+"results": [{"name": "effect_error", "direction": "lower", "reads": ["predict.effects"],
+             "meaning": "Average distance between the stated and the true effect of each nutrient."}]
+```
+
+- **Order.** Stages run in the order listed; each locks with `submit`. The agent sees them by number: the lock
+  receipt of a stage carries the next stage's instructions, answer format and evaluation text under `next`,
+  `describe` and `status` show the current stage, and `lab/stage-<N>/` holds the same texts as files.
+- **`name`**: letters, digits and `_`. A field is then named `<stage>.<field>` wherever the whole answer is
+  meant: in `reads`, and in `private/reference.json` and `examples/submission.json`, which hold the whole answer
+  keyed by stage name, `{"explore": {...}, "predict": {...}}`.
+- **`budget`**: absent (the stage goes on with the run's budget) or 0, which closes experiments from that stage
+  to the end of the run; a request is then refused free with `experiments_closed`. Experiments never reopen.
+- **`instructions`**: a file shown when the stage opens. The first stage uses the variant's instruction file and
+  takes none.
+- **`evaluate`** is called once, after the last stage locks or the run ends, with the answer keyed by stage name
+  (`submission["predict"]["effects"]`). A stage that was never locked is absent, and the results that read it
+  are `missing`. The evaluation text of each stage lists only the results whose `reads` lie in that stage and
+  earlier ones; a result with no `reads` is shown at the last stage.
+- **Gates.** The notebook gate holds for the first `submit` only.
+- **Not available in this version:** a stage's `reveals` (words the give-away list allows from that stage on) and
+  `results_to_agent` (a stage evaluation shown between stages); `stage_inputs`; and a variant may not add or remove
+  stages.
+
 ## Variants
 
 `variants` lists versions of one task. Each has a `name` and may set only: `settings` (public values the agent
@@ -1040,7 +1076,7 @@ default, and `not sure` is not accepted for them.
 | C16 | Internet access | `web_access`: `{"reason": "..."}` |
 | C17 | Answering "undetermined" | Not available in this version |
 | C18 | An answer that is itself a program | A `program` field and a `mode: secret` held-out set ("An answer that is a program") |
-| C19 | An answer in parts | Not available in this version |
+| C19 | An answer in parts | `stages` ("Stages") |
 | C20 | Versions | `variants` |
 | C21 | Words that would give the answer away | `giveaway_words` |
 | C22 | Scoring that can change on a second try | `final_evaluation.seeds` |

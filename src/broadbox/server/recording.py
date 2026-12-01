@@ -147,7 +147,11 @@ def run_record(server) -> dict:
                       "opening_message_digest": opening.get("opening_message_digest"),
                       "run_rules_version": opening.get("run_rules_version"),
                       "tools_digest": digest(plain(server.tool_definitions())),
-                      "public_description_digest": digest(server.description()), "stages": {}},
+                      "public_description_digest": digest(server.description()),
+                      # 12.4: each later stage's text, hashed as delivered (the lock receipt's `next`, and the
+                      # runner's new turn).
+                      "stages": {s.name: {"stage": s.number, "text_digest": digest(server.stage_message(s.number))}
+                                 for s in server.variant.stages[1:]}},
         world=records.world_part(world.shareable(), purpose=server.purpose),
         environment={"box_server_version": BOX_SERVER_VERSION,
                      "platform_numbers_digest": platform_numbers_digest(),

@@ -264,6 +264,25 @@ def _plain_number(value: Decimal):
 
 
 @dataclass(frozen=True)
+class Stage:
+    """One stage of a task (5.10, 8.6): a part of the answer handed in and locked before the next is shown. Its
+    `final_submission` holds the stage's own field names; the variant's combined `final_submission` names each
+    field `<stage>.<field>`, as `reads` does."""
+    name: str
+    number: int
+    budget: Decimal | None
+    instructions: str | None
+    final_submission: "FinalSubmission"
+    reveals: tuple[str, ...]
+    results_to_agent: str | None
+    declaration: dict
+
+    @property
+    def closes_experiments(self) -> bool:
+        return self.budget is not None and self.budget == 0
+
+
+@dataclass(frozen=True)
 class Variant:
     name: str
     task: str
@@ -286,6 +305,7 @@ class Variant:
     results_to_agent: str
     config_digest: str
     written: Mapping[str, str]  # entry path -> JSON path where the file wrote it
+    stages: tuple = ()  # Stage, in order; empty without `stages`
     public_lists: Mapping[str, object] = field(default_factory=dict)
     _effective: dict = field(default_factory=dict, repr=False, compare=False)
 
@@ -408,11 +428,16 @@ def build_variant(task: str, name: str, effective: dict, written: Mapping[str, s
         report_schema=exp_d.get("report_schema"), limit=exp_d.get("limit"), minimum=exp_d.get("minimum", 0),
         max_seconds=_dec(exp_d.get("max_seconds")), one_at_a_time=bool(exp_d.get("one_at_a_time", False)),
     )
-    fields = {}
-    for fname, decl in eff.get("final_submission", {}).get("fields", {}).items():
-        fields[fname] = Field(name=fname, type=decl.get("type"), description=decl.get("description"),
-                              role=decl.get("role", "scored"), required=decl.get("required", True),
-                              declaration=decl)
+    fields = _fields(eff.get("final_submission", {}).get("fields", {}))
+    stages = []
+    for i, sd in enumerate(eff.get("stages") or [], 1):
+        local = _fields((sd.get("final_submission") or {}).get("fields", {}))
+        stages.append(Stage(name=sd.get("name"), number=i, budget=_dec(sd.get("budget")),
+                            instructions=sd.get("instructions"), final_submission=FinalSubmission(fields=local),
+                            reveals=tuple(sd.get("reveals") or ()), results_to_agent=sd.get("results_to_agent"),
+                            declaration=sd))
+        for fname, f in local.items():
+            fields[f"{sd.get('name')}.{fname}"] = replace(f, name=f"{sd.get('name')}.{fname}")
     results = []
     for decl in eff.get("results", []):
         per = decl.get("per")
@@ -450,7 +475,8 @@ def build_variant(task: str, name: str, effective: dict, written: Mapping[str, s
             reference_replicates=ref.get("replicates", "mean"),
         ),
         results_to_agent=eff.get("results_to_agent", "after_lock"), config_digest=digest(eff),
-        written=dict(written), public_lists=dict(public_lists or {}), _effective=copy.deepcopy(eff),
+        written=dict(written), stages=tuple(stages), public_lists=dict(public_lists or {}),
+        _effective=copy.deepcopy(eff),
     )
 
 
@@ -478,3 +504,66 @@ def derive(variant: Variant, *, request_schema=None, report_schema=None, public_
     if public_lists:
         lists.update(public_lists)
     return build_variant(variant.task, variant.name, eff, variant.written, lists)
+
+
+def _fields(declared: Mapping) -> dict:
+    return {fname: Field(name=fname, type=decl.get("type"), description=decl.get("description"),
+                         role=decl.get("role", "scored"), required=decl.get("required", True), declaration=decl)
+            for fname, decl in declared.items()}
+
+
+def stage_of_field(name: str) -> str | None:
+    """The stage a qualified field name (`<stage>.<field>`) belongs to, or None for a plain name."""
+    return name.split(".", 1)[0] if "." in name else None
+
+
+def results_shown_at(variant: Variant, number: int) -> tuple:
+    """The results whose `reads` all lie in stages 1 to `number` (8.6 rule 4). A result with no `reads` reads every
+    scored field, so it is shown at the last stage only."""
+    if not variant.stages:
+        return variant.results
+    open_names = {s.name for s in variant.stages[:number]}
+    last = number >= len(variant.stages)
+    return tuple(r for r in variant.results
+                 if (r.reads and all(stage_of_field(x) in open_names for x in r.reads)) or (not r.reads and last))
+
+
+def stage_view(variant: Variant, number: int) -> Variant:
+    """The variant as the agent sees it at stage `number` (1-based): that stage's own answer fields, and the
+    results shown so far. A variant without stages is returned as it is."""
+    if not variant.stages:
+        return variant
+    stage = variant.stages[number - 1]
+    return replace(variant, final_submission=stage.final_submission, results=results_shown_at(variant, number))
+
+
+def first_stage_view(variant: Variant) -> Variant:
+    """A variant whose answer fields are the combined `<stage>.<field>` ones, as the agent sees it when the run
+    opens: stage 1. A variant without stages, or one already viewed at a stage, is returned as it is."""
+    if variant.stages and any("." in name for name in variant.final_submission.fields):
+        return stage_view(variant, 1)
+    return variant
+
+
+def flatten_by_stage(variant: Variant, answer):
+    """A whole answer keyed by stage name ({stage: {field: value}}) as one answer keyed `<stage>.<field>`, the form
+    the combined fields take. Any other answer, or a variant without stages, is returned as it is."""
+    if not variant.stages or not isinstance(answer, Mapping) or not answer:
+        return answer
+    names = {s.name for s in variant.stages}
+    if not all(k in names and isinstance(v, Mapping) for k, v in answer.items()):
+        return answer
+    return {f"{k}.{n}": v for k, part in answer.items() for n, v in part.items()}
+
+
+def nest_by_stage(variant: Variant, flat: Mapping) -> dict:
+    """A combined answer keyed `<stage>.<field>` as `evaluate` receives it with stages: keyed by stage name, each
+    holding that stage's fields (8.6 rule 7). A stage with no field present is left out. Without stages the
+    answer is returned as it is."""
+    if not variant.stages:
+        return dict(flat)
+    out: dict = {}
+    for key, value in flat.items():
+        stage, _, name = key.partition(".")
+        out.setdefault(stage, {})[name] = value
+    return out

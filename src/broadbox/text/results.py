@@ -132,6 +132,36 @@ def no_experiments_problem() -> dict:
     return problem("run_experiment", "a run with an experiment budget", "a budget of 0")
 
 
+# --- stages (5.10, 8.6) ---------------------------------------------------------------------------------------
+
+EXPERIMENTS_CLOSED_BY_STAGE = f"{REFUSED} Experiments are closed from this stage to the end of the run."
+
+
+def experiments_closed_problem(stage: int) -> dict:
+    return problem("run_experiment", "a stage in which experiments are open", f"stage {stage}, which has none")
+
+
+def stage_line(stage: int, stages: int) -> str:
+    """What `describe` says of the stages: the agent sees them by number only (8.6 rule 1)."""
+    return (f"This task is handed in in {stages} stages. This is stage {stage} of {stages}. Each stage locks with "
+            "submit, and the next stage's instructions and answer format arrive in the lock receipt.")
+
+
+def stage_locked_message(stage: int, stages: int, closes_experiments: bool, stopped: int = 0) -> str:
+    """The lock receipt's message for a stage that is not the last (8.6, the worked example)."""
+    text = (f"Locked. Your answer for stage {stage} of {stages} is recorded and cannot be changed. "
+            + ("Experiments are closed. " if closes_experiments else "")
+            + f"Stage {stage + 1} follows: its instructions and answer format are under next.")
+    if stopped:
+        text += " " + stopped_running_note(stopped)
+    return text
+
+
+def final_stage_locked_message(stages: int, has_experiments: bool) -> str:
+    return (f"Locked. Your answer for stage {stages} of {stages} is recorded and cannot be changed. "
+            + ("Experiments are closed. " if has_experiments else "") + "Your run is complete.")
+
+
 def notebook_first_message() -> str:
     return (f"{REFUSED} Your notebook has no entry yet. Write your initial working theory with write_notebook, "
             "then send this experiment again.")

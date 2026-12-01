@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from ..config import canonical_json, substitute_public
+from ..config import canonical_json, first_stage_view, substitute_public
 from ..spec.words import format_number, join_and
 from .answer_format import answer_format_text, evaluation_text
 from .creator import fill_creator_text, fill_schema
@@ -173,6 +173,7 @@ def describe_sections(variant, *, instructions: Instructions | str | None = None
     With `section`, only that one. The runner's values in `limits` fill `{{run_minutes}}`; a value not
     supplied stays as its placeholder.
     """
+    variant = first_stage_view(variant)          # with stages, stage 1 unless a later stage's view
     if isinstance(instructions, str):
         instructions = read_instructions(instructions, "instructions.md")
     agent = fill_creator_text(variant, rubrics=rubrics)

@@ -36,7 +36,7 @@ from .reading import (
 )
 from .store import dumps
 
-STAGE, STAGES = 1, 1
+FINAL = "final"   # the submission row of the whole answer; with stages each stage also has a `stage:<name>` row
 
 
 class RunChecks:
@@ -56,6 +56,8 @@ class HandIn:
     def _gate_unmet(self, row) -> dict | None:
         """The hand-in gate (change 2 of 2026-11-18): an entry written after the last charged experiment; with a
         budget of 0, at least one entry. Returns the gate's problem, or None when it is met."""
+        if self._stage_number(row) > 1:
+            return None          # a gate on the first submit is met for every later stage (8.6 rule 8)
         entries = self._notebook_entries()
         made = row["experiments_run"]
         if any(e["stamp"]["experiments_run"] == made for e in entries):
@@ -258,10 +260,11 @@ class HandIn:
                 target.unlink()
         return {k: v for k, v in answer.items() if k not in self._file_fields and k not in self._program_fields}
 
-    def _for_creator(self, canonical: dict) -> dict:
-        """The submission as creator code receives it: a `file` field becomes its frozen copy (6.6)."""
+    def _for_creator(self, canonical: dict, fields: dict | None = None) -> dict:
+        """The submission as creator code receives it: a `file` field becomes its frozen copy (6.6). `fields`: the
+        file fields the names of `canonical` follow (the current stage's by default)."""
         out = dict(canonical)
-        for name, f in self._file_fields.items():
+        for name, f in (self._file_fields if fields is None else fields).items():
             if f.type == "file" and isinstance(out.get(name), dict):
                 ref = out[name]
                 out[name] = wire.Upload(ref["file"], ref["sha256"], ref["bytes"], self._files.read(ref["sha256"]))
@@ -270,7 +273,8 @@ class HandIn:
     def _check_answer(self, answer, files=None) -> answers.Checked:
         """Steps 2 and 3 of the pipeline (8.2): the built-in checks, then `validate_submission` on an answer
         that passed them. Raises `SandboxFault` when a validator crashes or runs out of time."""
-        checked = answers.check_answer(answer, self.variant, self.world.public,
+        view = self._answer_variant()
+        checked = answers.check_answer(answer, view, self.world.public,
                                        check_request=self._check_request_field, files=files)
         if checked.ok:
             verdict = self.rt.validate_submission(self._for_creator(checked.canonical), self._public, self._history())
@@ -278,7 +282,7 @@ class HandIn:
                 raise SandboxFault(verdict)
             checked.problems.extend(words.validator_problem(p, "answer") for p in verdict.problems)
             checked.placeholder, checked.placeholder_fields = answers.placeholder_tag(
-                checked.canonical, self.variant, self.world.public, self._example_request, self._example_programs())
+                checked.canonical, view, self.world.public, self._example_request, self._example_programs())
         return checked
 
     @staticmethod
@@ -373,40 +377,161 @@ class HandIn:
                 db.execute("UPDATE run SET candidate = ?, candidate_at = ? WHERE id = 1", (candidate, stamp(now)))
             return self._ok({"locked": False, "message": words.VALID, "notes": notes}, now)
 
+        if self._stages and self._stage_number(row) < self._stage_count:
+            return self._lock_stage(tool, checked, verdict, text, digest, notes, collected, now, client)
+
         # Step 8: the lock. Validation, the lock and the official submission are one database write (8.3). An
         # experiment still running is stopped first and never charged; the receipt counts them (14.2).
         stopped = self._abandon_rows()
+        stage_text = text
+        if self._stages:
+            # The last stage: the official submission is the whole answer, every stage's fields named
+            # `<stage>.<field>` (8.6 rule 7); this stage's own answer keeps its `stage:<name>` row.
+            combined = self._combined_answer(checked.canonical)
+            text, digest_all = self._digest(combined)
+        else:
+            digest_all = digest
         with self._store.tx() as db:
             run = db.execute("SELECT * FROM run WHERE id = 1").fetchone()
             entry = self._submission_entry(db, source="agent_submitted", before_end=True, locked_at=stamp(now),
-                                           digest=digest, validity="valid", checked=checked, run=run,
+                                           digest=digest_all, validity="valid", checked=checked, run=run,
                                            notes=notes, checks_extra=0, files=collected, run_checks=verdict.records)
-            receipt = {"digest": digest, "fields": answers.summary(self.variant, checked.canonical,
+            receipt = {"digest": digest, "fields": answers.summary(self._answer_variant(), checked.canonical,
                                                                    {c.field: c.size for c in collected}),
                        "experiments_at_lock": run["experiments_run"]}
             if stopped:
                 receipt["stopped_running"] = stopped
+            if self._stages:
+                db.execute("INSERT INTO submission (stage, canonical, entry, receipt) VALUES (?,?,?,?)",
+                           (self._stage_row(self._stage_count), stage_text, dumps(entry), dumps(receipt)))
             db.execute("INSERT INTO submission (stage, canonical, entry, receipt) VALUES ('final',?,?,?)",
                        (text, dumps(entry), dumps(receipt)))
             db.execute("UPDATE run SET state = 'locked', end_reason = 'agent_finished', ended_at = ?, "
                        "faults_in_a_row = 0 WHERE id = 1", (stamp(now),))
             self._attempt(db, tool, "locked", now, digest=digest, client=client)
         self._write_records_safely()
-        message = words.LOCKED if self._has_experiments else words.LOCKED_NO_EXPERIMENTS
+        if self._stages:
+            message = words.final_stage_locked_message(self._stage_count, self._has_experiments)
+        else:
+            message = words.LOCKED if self._has_experiments else words.LOCKED_NO_EXPERIMENTS
         if stopped:
             message += " " + words.stopped_running_note(stopped)
-        return self._ok({"locked": True, "stage": STAGE, "stages": STAGES, "message": message, "receipt": receipt},
-                        now)
+        return self._ok({"locked": True, "stage": self._stage_count, "stages": self._stage_count, "message": message,
+                         "receipt": receipt}, now)
+
+    # --- stages (5.10, 8.6) -------------------------------------------------------------------------------
+
+    def stage_parts(self, answer) -> dict | None:
+        """For BroadBox's own callers that hold a whole answer in memory (`check`, a scripted strategy): with stages,
+        the answer split into each stage's own answer, {stage name: {field: value}}. The whole answer is keyed by
+        stage name, or `<stage>.<field>`. None without stages, or when `answer` is one stage's own answer."""
+        if not self._stages or not isinstance(answer, dict) or not answer:
+            return None
+        names = {s.name for s in self._stages}
+        if all(k in names and isinstance(v, dict) for k, v in answer.items()):
+            return {k: dict(v) for k, v in answer.items()}
+        if all(isinstance(k, str) and k.partition(".")[0] in names and "." in k for k in answer):
+            out: dict = {}
+            for k, v in answer.items():
+                stage, _, name = k.partition(".")
+                out.setdefault(stage, {})[name] = v
+            return out
+        return None
+
+    def remaining_stages(self) -> list:
+        """The names of the current stage and every later one, in order."""
+        return [s.name for s in self._stages[self._stage_number() - 1:]]
+
+    def _stage_row(self, number: int) -> str:
+        return f"stage:{self._stages[number - 1].name}"
+
+    def _combined_answer(self, current: dict | None = None) -> dict:
+        """Every locked stage's answer, and `current` for the current stage, as one answer keyed
+        `<stage>.<field>`. A stage with no row is absent."""
+        out: dict = {}
+        n = self._stage_number()
+        for i, stage in enumerate(self._stages, 1):
+            if i == n:
+                part = current
+            else:
+                row = self._store.one("SELECT canonical FROM submission WHERE stage = ?", (self._stage_row(i),))
+                part = json.loads(row["canonical"]) if row is not None and row["canonical"] else None
+            for name, value in (part or {}).items():
+                out[f"{stage.name}.{name}"] = value
+        return out
+
+    def _stage_texts(self, number: int) -> dict:
+        """What opens with stage `number` (8.6 rule 3): its instructions, answer format and evaluation text."""
+        cached = getattr(self, "_stage_text_cache", {})
+        if number not in cached:
+            from broadbox.text import answer_format_text, evaluation_text
+
+            view = self._answer_variant(number)
+            cached[number] = {"stage": number, "instructions": self._stage_instructions(number),
+                              "answer_format": answer_format_text(view, self.world.public, None),
+                              "evaluation": evaluation_text(view, rubrics={n: dict(r.raw)
+                                                                           for n, r in self._rubrics().items()})}
+            self._stage_text_cache = cached
+        return dict(cached[number])
+
+    def stage_message(self, number: int) -> str:
+        """The one new turn a runner delivers when the agent program stops while stage `number` (after the first)
+        is open (8.6 rule 3, 12.4): the same bytes in every run of the variant."""
+        t = self._stage_texts(number)
+        parts = [words.stage_line(number, self._stage_count), t["instructions"],
+                 "Answer format\n\n" + t["answer_format"], t["evaluation"]]
+        return "\n\n".join(p.strip() for p in parts if p and p.strip())
+
+    def _next_stage(self, number: int) -> dict:
+        """The lock receipt's `next`, with the stage's texts also written under `lab/stage-<number>/`."""
+        out = self._stage_texts(number)
+        out["files"] = self._lab.write_stage(number, out)
+        return out
+
+    def _lock_stage(self, tool, checked, verdict, text, digest, notes, collected, now, client) -> ToolResult:
+        """Lock a stage that is not the last: record its answer, open the next stage, deliver it (8.6)."""
+        row = self._store.run()
+        n = self._stage_number(row)
+        closes = self._stages[n].closes_experiments and not self._experiments_closed_by_stage(row)
+        stopped = self._abandon_rows() if closes else 0
+        with self._store.tx() as db:
+            run = db.execute("SELECT * FROM run WHERE id = 1").fetchone()
+            entry = self._submission_entry(db, source="agent_submitted", before_end=True, locked_at=stamp(now),
+                                           digest=digest, validity="valid", checked=checked, run=run,
+                                           notes=notes, checks_extra=0, files=collected, run_checks=verdict.records)
+            receipt = {"digest": digest, "fields": answers.summary(self._answer_variant(n), checked.canonical,
+                                                                   {c.field: c.size for c in collected}),
+                       "experiments_at_lock": run["experiments_run"]}
+            if stopped:
+                receipt["stopped_running"] = stopped
+            db.execute("INSERT INTO submission (stage, canonical, entry, receipt) VALUES (?,?,?,?)",
+                       (self._stage_row(n), text, dumps(entry), dumps(receipt)))
+            db.execute("UPDATE run SET stage = ?, candidate = NULL, candidate_at = NULL, faults_in_a_row = 0 "
+                       "WHERE id = 1", (n + 1,))
+            self._attempt(db, tool, "locked", now, digest=digest, client=client)
+        self._stage_cache = None
+        shutil.rmtree(self._checked_files_dir(), ignore_errors=True)
+        nxt = self._next_stage(n + 1)
+        self._description = self._describe_sections()
+        try:
+            self._lab.write_description(self.description())
+        except OSError:
+            pass
+        self._write_records_safely()
+        message = words.stage_locked_message(n, self._stage_count, closes, stopped)
+        return self._ok({"locked": True, "stage": n, "stages": self._stage_count, "message": message,
+                         "receipt": receipt, "next": nxt}, now)
 
     def _after_lock(self, answer, problems, now, client) -> ToolResult:
         """`submit` after the lock: the same content returns the stored receipt, marked `replayed`; different
         content is refused with `run_closed` (8.3)."""
-        sub = self._store.one("SELECT * FROM submission WHERE stage = 'final'")
+        sub = self._store.one("SELECT * FROM submission WHERE stage = ?",
+                              (self._stage_row(self._stage_count) if self._stages else FINAL,))
         same = False
-        if answer is not None and not problems:
+        if answer is not None and not problems and sub is not None:
             try:
                 files = self._collect_files()[0]
-                checked = answers.check_answer(answer, self.variant, self.world.public,
+                checked = answers.check_answer(answer, self._answer_variant(), self.world.public,
                                                check_request=self._check_request_field, files=files)
                 same = checked.ok and self._digest(checked.canonical)[0] == sub["canonical"]
             except SandboxFault:
@@ -417,8 +542,12 @@ class HandIn:
                                             [words.run_closed_problem("locked")], now, client)
         with self._store.tx() as db:
             self._attempt(db, "submit", "replayed", now, digest=json.loads(sub["entry"])["digest"], client=client)
-        return self._ok({"locked": True, "stage": STAGE, "stages": STAGES,
-                         "message": words.LOCKED if self._has_experiments else words.LOCKED_NO_EXPERIMENTS,
+        if self._stages:
+            message = words.final_stage_locked_message(self._stage_count, self._has_experiments)
+        else:
+            message = words.LOCKED if self._has_experiments else words.LOCKED_NO_EXPERIMENTS
+        return self._ok({"locked": True, "stage": self._stage_count, "stages": self._stage_count,
+                         "message": message,
                          "receipt": json.loads(sub["receipt"]), "replayed": True}, now)
 
     def _submission_entry(self, db, *, source, before_end, locked_at, digest, validity, checked, run, notes,
@@ -480,7 +609,7 @@ class HandIn:
                     self._operator({"fault_id": e.fault.fault_id, "tool": "collection", "function": e.fault.function,
                                     "reason": e.fault.reason, "detail": e.fault.detail})
                     notes.append("the sandbox's validator failed at collection; only the built-in checks were run")
-                    checked = answers.check_answer(answer, self.variant, self.world.public,
+                    checked = answers.check_answer(answer, self._answer_variant(), self.world.public,
                                                    check_request=lambda n, v: ([], v), files=files)
             except Exception:  # noqa: BLE001 - a candidate that cannot be checked is recorded as invalid
                 self._operator({"tool": "collection", "reason": "platform", "detail": traceback.format_exc()})
@@ -500,17 +629,25 @@ class HandIn:
                     run_checks = verdict.records
                     notes += verdict.notes
             if checked.ok:
-                canonical_text, digest = self._digest(checked.canonical)
+                canonical_text, digest = self._digest(self._combined_answer(checked.canonical) if self._stages
+                                                      else checked.canonical)
                 validity = "valid"
             else:
                 validity, problems = "invalid", checked.problems
+        if self._stages and self._stage_number(row) > 1 and validity != "valid":
+            # Earlier stages were locked: the whole answer holds them; the stage that was not locked is absent and
+            # the results that read it are `missing` (8.6 rule 7).
+            canonical_text, digest = self._digest(self._combined_answer(None))
+            validity, problems = "valid", []
+            notes.append(f"stages 1 to {self._stage_number(row) - 1} of {self._stage_count} were locked; "
+                         f"stage {self._stage_number(row)} was not")
         # Experiments still running end with the run, uncharged (14.2).
         self._abandon_rows()
         with self._store.tx() as db:
             run = db.execute("SELECT * FROM run WHERE id = 1").fetchone()
             if run["state"] != "open":
                 return
-            if candidate is None and not files:
+            if candidate is None and not files and canonical_text is None:
                 entry = self._submission_entry(db, source="none", reason=reason, before_end=False, locked_at=None,
                                                digest=None, validity=None, checked=None, run=run, notes=notes)
             else:

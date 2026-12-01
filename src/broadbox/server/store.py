@@ -41,7 +41,8 @@ CREATE TABLE IF NOT EXISTS run (
     ended_at TEXT,
     next_ord INTEGER NOT NULL DEFAULT 1,
     candidate TEXT,                      -- the last answer sent to check_submission or to a refused submit
-    candidate_at TEXT
+    candidate_at TEXT,
+    stage INTEGER NOT NULL DEFAULT 1     -- with stages (8.6): the stage the next answer is for, 1-based
 );
 CREATE TABLE IF NOT EXISTS calls (       -- every tool call, in the order processed (7.14)
     ord INTEGER PRIMARY KEY,
@@ -114,7 +115,7 @@ CREATE TABLE IF NOT EXISTS attempts (    -- every check_submission and submit (8
     digest TEXT,
     stamp TEXT
 );
-CREATE TABLE IF NOT EXISTS submission (  -- the lock (8.3), one row per stage; this version has one, `final`
+CREATE TABLE IF NOT EXISTS submission (  -- the lock (8.3): `final`, and with stages one `stage:<name>` row each
     stage TEXT PRIMARY KEY,
     canonical TEXT,                      -- RFC 8785 text of the whole submission; NULL when nothing was collected
     entry TEXT NOT NULL,                 -- JSON: the outcome.submission entry of 8.14
@@ -169,6 +170,8 @@ class Store:
             self._db.executescript(SCHEMA)
             # A run opened before files inside reports (2026-11-26) or slow experiments (2026-12-01) were built
             # lacks their columns.
+            if "stage" not in {r[1] for r in self._db.execute("PRAGMA table_info(run)").fetchall()}:
+                self._db.execute("ALTER TABLE run ADD COLUMN stage INTEGER NOT NULL DEFAULT 1")
             columns = {r[1] for r in self._db.execute("PRAGMA table_info(experiments)").fetchall()}
             for name, kind in (("files", "TEXT"), ("slow", "INTEGER NOT NULL DEFAULT 0"), ("reference", "TEXT"),
                                ("announced", "INTEGER NOT NULL DEFAULT 0"), ("finish_ord", "INTEGER"),

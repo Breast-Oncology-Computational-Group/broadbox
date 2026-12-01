@@ -321,4 +321,24 @@ asks for.
   the secret sets' `nearest` audit (there is no overlap audit yet). E6 tests a text rule with a copy that
   changes up to `k` characters, using characters of the value itself so a `pattern` still admits it.
 
+- **Stages (2026-12-01).** Built as 5.10 and 8.6 give them, with Kevin's go on 2026-12-01: contract 18.6 has
+  Arya's PR #62 pilot come before the mechanism is called settled, and that pilot has not run. Choices the
+  contract leaves open or that differ:
+  - A whole answer is keyed `<stage>.<field>` wherever BroadBox holds it at once (the combined
+    `final_submission`, the official `final` submission row, `check`'s scoring, `reads`); `evaluate` receives it
+    nested by stage name (8.6 rule 7). `private/reference.json` and `examples/submission.json` hold it nested by
+    stage name; both forms are accepted (`flatten_by_stage`).
+  - Each locked stage keeps a `stage:<name>` submission row; the run table's `stage` column is the current stage.
+  - Locking a stage that is not the last stops running experiments only when the next stage closes
+    experiments (budget 0); otherwise they go on. The last stage's lock stops them, as the lock always did.
+  - The notebook gate holds for the first `submit` only (8.6 rule 8).
+  - The next stage is delivered in the receipt's `next` (`stage`, `instructions`, `answer_format`,
+    `evaluation`, `files`), in `describe`, and in `lab/stage-<N>/`; `host/state.json` gives a runner `stage`,
+    `stages` and `stage_message` (`mcp_server/AGENTS.md`, "For a runner").
+  - BroadBox's own callers (`check`, scripted strategies) may hand in the whole answer at once:
+    `BoxServer.stage_parts` splits it and each remaining stage is locked in turn.
+  - Not built: `stages[].reveals` (the per-stage give-away list of E10), `stages[].results_to_agent` (the stage
+    evaluation shown between stages), `stage_inputs`, and tests G5 and E9's stage parts. F2 counts later stages'
+    generated texts as shown.
+
 Record each further one here with its reason.

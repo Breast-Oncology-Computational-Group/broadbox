@@ -769,6 +769,16 @@ def text_tests(run: Run, vr: VariantRun, public: dict, opening, describe: dict |
     shown += [str(t) for t in (describe or {}).values() if isinstance(t, str)]
     request = vr.rt.request_schema() if vr.rt is not None else None
     shown += [t["description"] for t in tool_definitions(v, request)]
+    # With stages, each later stage's answer format and evaluation text reach the agent when that stage opens
+    # (8.6 rule 3), so they count as shown.
+    if v.stages:
+        from broadbox.config import stage_view
+        from broadbox.text import answer_format_text, evaluation_text
+
+        for stage in v.stages[1:]:
+            view = stage_view(v, stage.number)
+            shown += [answer_format_text(view, vr.rt.public_lists() if hasattr(vr.rt, "public_lists") else None),
+                      evaluation_text(view)]
     f2 = False
     if opening is not None:
         for p in limits_not_shown(v, shown):
