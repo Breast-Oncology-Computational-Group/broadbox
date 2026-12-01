@@ -211,7 +211,6 @@ def agreement_problems(spec: Specification, sandbox, *, task: str | None = None,
         ctx.compare_held_out(kind, specimens)
         ctx.compare_framing(kind)
         out.extend(ctx.problems)
-    out.extend(_compare_release(spec, sandbox))
     out.extend(_compare_elsewhere(spec, sandbox, variants, several))
     seen, unique = set(), []
     for p in out:
@@ -421,21 +420,6 @@ def _held_out_words(sets) -> str:
     for s in sets.values():
         parts.append(f"`{s.name}` (mode `{s.mode}`, kind `{s.kind}`, cases `{s.cases}`)")
     return "; ".join(parts)
-
-
-def _compare_release(spec, sandbox) -> list[SpecProblem]:
-    ln = spec.line("B5")
-    want = ln.option_value if ln is not None and ln.option_value is not None else False
-    cfg = sandbox.release_public_review
-    if cfg == want:
-        return []
-    sl = T.BY_ID["B5"]
-    said = f"\"{ln.option}\"" if ln is not None and ln.option else "not written, which means \"not without my consent\""
-    return [SpecProblem("H1", HARD_FAILURE, "B5", sl.label, ln.line_number if ln else None,
-                        f"`Public release` says {said}, but `release.public_review` in sandbox.json is "
-                        f"{str(cfg).lower()}. Set it to {str(want).lower()}" + (" or leave it out" if not want else "")
-                        + ".", entry="release.public_review", spec_value=said,
-                        config_value=str(cfg).lower(), expected=sl.expected)]
 
 
 def _compare_elsewhere(spec, sandbox, variants, several) -> list[SpecProblem]:

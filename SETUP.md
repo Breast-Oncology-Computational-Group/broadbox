@@ -7,8 +7,8 @@ commands for you. The one exception is trying an agent on your sandbox, describe
 ## What you need
 
 - A laptop running macOS or Linux, or Windows with WSL2 (explained in step 1).
-- A coding assistant: an AI tool that writes and runs software for you. [TO BE SET BY THE CORE TEAM: which
-  coding assistants BroadBox provides]
+- A coding assistant: an AI tool that writes and runs software for you. Use any one you like. BroadBox
+  provides credits for Claude and Devin.
 - Docker is optional, and most teams do not need it. See "Docker" below.
 
 You do not need to install Python yourself. The installer below, `uv`, downloads its own copy of Python, so the
@@ -40,7 +40,7 @@ Close the terminal and open a new one, so that it finds `uv`.
 ## 2. Get this repository
 
 ```
-git clone [TO BE SET BY THE CORE TEAM: repository URL]
+git clone https://github.com/kev489/broadbox-starter.git
 ```
 
 Then move into the folder it created, for example `cd broadbox-starter`.
@@ -67,8 +67,8 @@ worked.
 
 ## 5. Set up your coding assistant
 
-[TO BE SET BY THE CORE TEAM: how to get access to the coding assistant BroadBox provides, install it and
-sign in]
+Install the coding assistant you chose and sign in, following its own instructions. To use BroadBox's credits
+for Claude or Devin, ask the organizers.
 
 You can turn on auto-approve, so your coding assistant runs commands and edits files without asking you each
 time.
@@ -91,10 +91,14 @@ exactly as given, one at a time to start an agent program there (Claude Code, Co
 it the first message your assistant points you to. No Docker is needed. When the agent hands in its answer, your
 coding assistant shows you what happened.
 
+If an experiment in your sandbox takes longer than 30 seconds, the agent is told it is still running and gets
+the report when it finishes. The lines you paste let the agent program wait up to 5 minutes for one answer, so
+keep them exactly as given. If your sandbox's code needs a GPU, ask your coding assistant to start the trial on a
+computer that has one.
+
 Your coding assistant never plays the agent itself, because it has seen your hidden data. The trial agent runs
-on your computer and could read your files, so a trial is your own test and never an official score. With
-unpublished data it is reasonable to skip the trial. When BroadBox runs agents itself, they will not see your
-files.
+on your computer and could read your files, so a trial is your own test and never an official score. When
+BroadBox runs agents itself, they will not see your files.
 
 ## Docker (optional)
 
@@ -109,13 +113,20 @@ to configure it. On a laptop that your institute manages, installing Docker may 
 
 ## Submitting
 
-Your coding assistant prepares two files on your computer, each an archive: a public archive, and a private
-archive with your hidden files. It also gives you a few lines to paste into the submission form, naming each
-archive with its digest, a fingerprint that shows the file arrived unchanged. Preparing the files doesn't send
-anything. [TO BE SET BY THE CORE TEAM: link to the submission form.]
+Your coding assistant prepares two files on your computer: a public archive, and a private archive with your
+hidden files. It also gives you a few lines to paste into the form, naming each archive with its fingerprint,
+which shows the file arrived unchanged. Preparing the files doesn't send anything.
 
-Hidden files can total at most 2 GB (this limit may change). Your hidden files go to BroadBox's core team only
-with your permission, which your coding assistant asks for. "Not yet" is a fine answer while you build. When
-BroadBox runs agents on your sandbox, they see only the results of the experiments they ask for.
-[TO BE SET BY THE CORE TEAM: who at BroadBox can read a private archive, how long it is kept, and how to have it
-deleted.]
+Submit with this form: https://docs.google.com/forms/d/11EG7PvhreI0KJtYmBo60a9e8YBN0tnorykAFQIG7Zps/viewform.
+You will need:
+
+- your team's Google Doc, shared with kchafloq@broadinstitute.org and sdufays@broadinstitute.org as **editors**,
+  so we can add your overnight results;
+- the public archive, or a link to your GitHub repository instead. If the repository is private, add kev489
+  and sdufays as collaborators;
+- the private archive and the lines your coding assistant gave you.
+
+Your hidden files go to BroadBox with your submission. Agents never see them, only the results of the
+experiments they ask for. Each archive can be up to 10 GB. If you can't upload the private archive, put the
+private folder in your private GitHub repository instead (your coding assistant can add it), or ask us at the
+event. To change anything, submit the form again.

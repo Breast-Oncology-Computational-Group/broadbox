@@ -6,9 +6,10 @@ import json
 
 from broadbox.check import POLICY_FILE, load_policy
 
-# Every test id of contract 13.7. C6 is retired and has no entry.
+# Every test id of contract 13.7. C6 is retired and has no entry. A15 (`sandbox_network`, 2026-12-01) is the
+# starter's own addition (the policy's `additions`).
 ALL_TESTS = (
-    [f"A{i}" for i in (*range(1, 12), 13, 14)] + [f"B{i}" for i in range(1, 12)]
+    [f"A{i}" for i in (*range(1, 12), 13, 14, 15)] + [f"B{i}" for i in range(1, 12)]
     + [f"C{i}" for i in (1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12)] + [f"D{i}" for i in range(1, 8)]
     + [f"E{i}" for i in range(1, 20)] + [f"F{i}" for i in range(1, 6)] + [f"G{i}" for i in range(1, 7)]
     + [f"H{i}" for i in range(1, 6)])
@@ -17,12 +18,12 @@ FIRST_WORKFLOW = ("A1 A2 A3 A4 A5 A6 A7 A8 A11 B1 B2 B4 B5 B6 C1 C2 C3 C4 C7 D1 
                   "H5").split()
 # D4 since 2026-11-21: its `reach` part was removed (raw scores are the record) and `unreached_part` is not built.
 # B11 and E8 (its part `runs_like_any_other`) since 2026-11-24, with program answers.
-NOT_BUILT = "A9 A14 B3 B7 B9 D4 E4 E9 E11 E13 E14 E19 F5 G1 G2 G5 G6".split()
+NOT_BUILT = "A9 B3 B7 B9 D4 E4 E9 E11 E13 E14 E19 F5 G1 G2 G5 G6".split()
 
 
 def test_the_policy_file_has_one_entry_for_every_test_of_13_7():
     raw = json.loads(POLICY_FILE.read_text(encoding="utf-8"))
-    assert sorted(raw["checks"]) == sorted(ALL_TESTS) and len(ALL_TESTS) == 77
+    assert sorted(raw["checks"]) == sorted(ALL_TESTS) and len(ALL_TESTS) == 78
     assert raw["policy"] == "check-policy" and raw["version"] == "1.0" and raw["profile"] == "hackathon"
     levels = {"static", "functional", "semantic", "leak", "statistical"}
     for test_id, entry in raw["checks"].items():
@@ -128,24 +129,25 @@ def test_a_question_is_filled_in_with_the_words_of_its_finding():
     assert rec.question("C12", "slow") != rec.question("C12", "repeats_report") != rec.question("C12", "cannot_separate")
 
 
-def test_a14_is_recognised_as_13_7_gives_it_and_is_not_run_in_this_version():
-    # Decision D24 of 2026-11-19 (slow experiments) added test A14. All of D24 is a build-step-6 extension.
+def test_a14_is_held_as_13_7_gives_it_and_runs_in_full_mode():
+    # Decision D24 of 2026-11-19 (slow experiments) added test A14; built 2026-12-01.
     raw = json.loads(POLICY_FILE.read_text(encoding="utf-8"))["checks"]
     assert list(raw)[list(raw).index("A13") + 1] == "A14"          # in the order of the contract's table
     assert raw["A14"] == {
         "name": "With `experiment.one_at_a_time`, a second example request sent while a slow first one runs is "
                 "refused, free, with `experiment_running`, and accepted once the first is stored",
-        "level": "functional", "mode": ["full"], "severity": "hard_failure", "built": False}
+        "level": "functional", "mode": ["full"], "severity": "hard_failure", "built": True}
     a14 = load_policy().test("A14")
-    assert not a14.built and a14.modes == ("full",) and a14.severity_for() == "hard_failure"
-    assert len(load_policy().tests) == 77
+    assert a14.built and a14.modes == ("full",) and a14.severity_for() == "hard_failure"
+    assert len(load_policy().tests) == 78
 
 
 def test_e7_runs_its_spelling_half_as_a_hard_failure_and_says_its_numeric_half_is_not_built():
     raw = json.loads(POLICY_FILE.read_text(encoding="utf-8"))["checks"]["E7"]
     e7 = load_policy().test("E7")
     assert e7.built and e7.severity_for("spelling_variant") == "hard_failure"
-    assert e7.severity_for("near_copy") == "flag" and raw["parts_not_built"] == ["near_copy"]
+    # The numeric half, part `near_copy`, is built since 2026-12-01 (resolutions).
+    assert e7.severity_for("near_copy") == "flag" and "parts_not_built" not in raw
 
 
 # --- who answers a flag (2026-11-21) ---------------------------------------------------------------------------
@@ -153,7 +155,10 @@ def test_e7_runs_its_spelling_half_as_a_hard_failure_and_says_its_numeric_half_i
 # The routing of 2026-11-21: these parts turn on the science; every other flag is technical.
 FOR_THE_SCIENTIST = {("C3", "best_known"), ("C4", None), ("C12", "cannot_separate"), ("D2", None),
                      ("D4", "unreached_part"), ("D5", "shortcut"), ("D5", "model_prior"), ("D6", "true_answer"),
-                     ("D6", "best_known"), ("E10", "empty_list"), ("E16", None), ("E17", None), ("H3", "not_sure")}
+                     ("D6", "best_known"), ("E10", "empty_list"), ("E16", None), ("E17", None), ("H3", "not_sure"),
+                     # A15 (2026-12-01): letting the sandbox's code reach the network is a design choice, as web
+                     # access is for E16 and E17.
+                     ("A15", None)}
 
 
 def test_every_flag_says_who_answers_it_as_the_routing_table_gives():

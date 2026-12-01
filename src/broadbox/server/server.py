@@ -8,11 +8,15 @@ else's: this object is plain Python and safe to call from several threads.
 
 from __future__ import annotations
 
+import bisect
 import json
 import math
+import os
 import secrets
 import threading
+import time as clock_time
 import traceback
+from contextlib import contextmanager
 from decimal import Decimal
 from pathlib import Path
 
@@ -31,12 +35,61 @@ from .collect import FileStore, FolderCollector
 from .envelope import ToolResult, compact, failure, plain, success
 from .experiments import ExperimentPath
 from .handin import STAGE, STAGES, HandIn
-from .platform import INLINE_LIMIT, QUEUE_LIMIT, RECENT_EXPERIMENTS, REFUSED_REQUEST_BYTES
+from .platform import (
+    INBOX_POLL_SECONDS,
+    INLINE_LIMIT,
+    QUEUE_LIMIT,
+    RECENT_EXPERIMENTS,
+    REFUSED_REQUEST_BYTES,
+    SLOW_REPLY_SECONDS,
+)
 from .queue import RunQueue
-from .reading import RunStateError, Unreadable, check_bounds, load, make_fault, preview, without_nulls
+from .reading import RunStateError, Unreadable, check_bounds, exact, load, make_fault, preview, without_nulls
 from .store import dec, dtext, dumps, next_ord
 
 __all__ = ["BoxServer", "RunStateError", "new_run_id"]
+
+INBOX = "inbox"     # under `host/`: deliveries of pending experiments (14.2), one JSON file each
+STATE_FILE = "state.json"   # under `host/`: what a runner polls (12.4 waking, 12.1); never in the lab folder
+STATE_VERSION = 1
+
+
+class MeasureLine:
+    """Measurements one at a time, in the order their experiments were reserved (the log's `seq`). Every
+    experiment joins the line when it is reserved, in the call's own thread, so the order cannot depend on which
+    measuring thread starts first; one measured out of order (a world that does not depend on order) leaves it."""
+
+    def __init__(self):
+        self._cond = threading.Condition()
+        self._waiting: list = []
+        self._busy = False
+
+    def join(self, seq: int) -> None:
+        with self._cond:
+            if seq not in self._waiting:
+                bisect.insort(self._waiting, seq)
+
+    def leave(self, seq: int) -> None:
+        with self._cond:
+            if seq in self._waiting:
+                self._waiting.remove(seq)
+                self._cond.notify_all()
+
+    @contextmanager
+    def turn(self, seq: int):
+        with self._cond:
+            if seq not in self._waiting:
+                bisect.insort(self._waiting, seq)
+            while self._busy or self._waiting[0] != seq:
+                self._cond.wait()
+            self._waiting.pop(0)
+            self._busy = True
+        try:
+            yield
+        finally:
+            with self._cond:
+                self._busy = False
+                self._cond.notify_all()
 
 
 class BoxServer(ExperimentPath, HandIn):
@@ -88,6 +141,24 @@ class BoxServer(ExperimentPath, HandIn):
         self._charged: list = []
         self._counts: dict = {}
         self._hidden_state = None
+        # Slow and pending experiments (7.5, 14.2): each measurement runs in its own thread. `_books` keeps the
+        # charges, the numbers, the caches and the lab log in one order; `_line` measures experiments one at a
+        # time where their order matters; `_finished` wakes a `status` that waits.
+        reply = self._settings.get("reply_seconds", SLOW_REPLY_SECONDS)
+        self._reply_seconds = None if reply is None else float(reply)
+        self._books = threading.RLock()
+        self._line = MeasureLine()
+        self._jobs: dict = {}
+        self._closing = False
+        self._measure_gate: threading.Event | None = None   # a test hook: a measurement waits on it when set
+        self._finished = threading.Condition()
+        self._unannounced = 0
+        self._version = 0
+        self._world_changes = False
+        self._inbox_thread: threading.Thread | None = None
+        self._inbox_stop = threading.Event()
+        self._state_lock = threading.Lock()
+        self._state_serial = 0
         self._load_caches()
 
     # --- what the transport needs -----------------------------------------------------------------------------
@@ -101,10 +172,11 @@ class BoxServer(ExperimentPath, HandIn):
         return tool_definitions(self.variant, self._request_schema)
 
     def mark_undelivered(self, experiment: int) -> None:
-        """Record that the reply of a charged experiment could not be sent (7.5 step 13). The next call with the
-        identical request then gets the stored result, marked `replayed`, at no new charge (7.8)."""
+        """Record that the reply of a charged experiment, or the `running` reply of a slow one, could not be sent
+        (7.5 step 13). The next call with the identical request then gets the stored result, or the running
+        experiment's number, marked `replayed`, at no new charge (7.8)."""
         with self._store.tx() as db:
-            db.execute("UPDATE experiments SET delivered = 0 WHERE number = ? AND status = 'charged'",
+            db.execute("UPDATE experiments SET delivered = 0 WHERE number = ? AND status IN ('charged', 'running')",
                        (int(experiment),))
 
     @property
@@ -152,6 +224,9 @@ class BoxServer(ExperimentPath, HandIn):
     # --- shared machinery -------------------------------------------------------------------------------------
 
     def _call(self, tool, arguments, client, handler, *, queued) -> ToolResult:
+        return self._with_finished(self._handle(tool, arguments, client, handler, queued=queued))
+
+    def _handle(self, tool, arguments, client, handler, *, queued) -> ToolResult:
         entered = False
         try:
             # Before anything reads them: arguments of any size or shape are answered in bounded time (7.2).
@@ -173,6 +248,234 @@ class BoxServer(ExperimentPath, HandIn):
         finally:
             if entered:
                 self._queue.leave()
+
+    # --- finished experiments (7.1) -------------------------------------------------------------------------------
+
+    def _announce(self, count: int) -> None:
+        """`count` slow experiments have finished (stored or faulted): wake every `status` that waits. With 0,
+        something else changed what is running (the lock, the end of the run)."""
+        with self._finished:
+            self._unannounced += count
+            self._finished.notify_all()
+        self.publish_state()
+
+    # --- the host's state file (12.1, 12.4) -------------------------------------------------------------------
+
+    @property
+    def state_path(self) -> Path:
+        return self.run_dir / "host" / STATE_FILE
+
+    def state_snapshot(self) -> dict:
+        """What a runner needs to decide whether to wake a sleeping agent or end the run (12.4, decision D24),
+        read from the database. Host only: it names no hidden value, and it is never in the lab folder."""
+        run = self._store.run()
+        running = self._store.all("SELECT number, reference FROM experiments WHERE status = 'running' AND "
+                                  "number IS NOT NULL ORDER BY number")
+        finished = self._store.all("SELECT number, status, finished_at FROM experiments WHERE slow = 1 AND "
+                                   "finish_ord IS NOT NULL ORDER BY finish_ord")
+        ends_at = None
+        if self._run_minutes is not None:
+            from datetime import timedelta
+
+            ends_at = stamp(self._started + timedelta(minutes=float(self._run_minutes)))
+        sub = self._store.one("SELECT entry FROM submission WHERE stage = 'final'")
+        handed_in = run["state"] == "locked"
+        last = finished[-1] if finished else None
+        return {
+            "state_version": STATE_VERSION, "run_id": self.run_id, "state": run["state"],
+            "closed": run["state"] != "open", "handed_in": handed_in,
+            "submission_source": json.loads(sub["entry"]).get("source") if sub is not None else None,
+            "end_reason": run["end_reason"], "started_at": run["started_at"], "ends_at": ends_at,
+            "ended_at": run["ended_at"], "time_is_up": self._time_is_up(),
+            "experiments_run": run["experiments_run"],
+            "running": [r["number"] for r in running],
+            "pending": [r["number"] for r in running if r["reference"] is not None],
+            "finished": [{"experiment": r["number"], "outcome": r["status"], "at": r["finished_at"]}
+                         for r in finished],
+            "wake_message": words.wake_message(last["number"], len(running)) if last is not None else None,
+        }
+
+    def publish_state(self) -> None:
+        """Write `host/state.json` again, atomically (a reader never sees half a file), readable by the host user
+        only. Called on every change a runner acts on: an experiment answered `running`, finished, stopped; the
+        lock; the end of the run. Best effort: a failure is logged for the operator and changes nothing else."""
+        if self._closing:
+            return
+        try:
+            with self._state_lock:
+                self._state_serial += 1
+                data = {**self.state_snapshot(), "serial": self._state_serial, "written_at": stamp(self._now())}
+                path = self.state_path
+                tmp = path.with_name(f".{STATE_FILE}.{os.getpid()}.{threading.get_ident()}.tmp")
+                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    f.write(dumps(plain(data)) + "\n")
+                os.replace(tmp, path)
+        except Exception:  # noqa: BLE001
+            if not self._closing:
+                self._operator({"tool": "state_file", "reason": "platform", "detail": traceback.format_exc()})
+
+    def _claim_finished(self) -> list:
+        """The slow experiments that finished since the run's previous tool result, each listed once (7.1)."""
+        with self._finished:
+            if self._unannounced <= 0:
+                return []
+            with self._store.tx() as db:
+                rows = db.execute("SELECT seq, number, status, code, fault_id FROM experiments WHERE slow = 1 AND "
+                                  "announced = 0 AND status IN ('charged', 'faulted', 'refused') "
+                                  "ORDER BY finish_ord, seq").fetchall()
+                for r in rows:
+                    db.execute("UPDATE experiments SET announced = 1 WHERE seq = ?", (r["seq"],))
+            self._unannounced = 0
+        return rows
+
+    def _with_finished(self, result: ToolResult) -> ToolResult:
+        """Every tool result carries `finished`: the experiments that finished since the previous one, with one
+        line each in `message`. An empty list is left out (7.1)."""
+        try:
+            rows = self._claim_finished()
+        except Exception:  # noqa: BLE001 - announcing is best effort; `status` still lists every experiment
+            self._operator({"tool": "finished", "reason": "platform", "detail": traceback.format_exc()})
+            return result
+        if not rows:
+            return result
+        content = {}
+        for key, value in result.content.items():
+            if key == "budget":
+                content["finished"] = [r["number"] for r in rows]
+            content[key] = value
+        content.setdefault("finished", [r["number"] for r in rows])
+        lines = " ".join(words.finished_line(r["number"], r["status"], labfiles.experiment_folder(r["number"]))
+                         for r in rows)
+        content["message"] = (content["message"] + " " + lines) if content.get("message") else lines
+        return ToolResult(content, result.is_error)
+
+    def _wait_for_finish(self, seconds: float) -> None:
+        """`status` with `wait_seconds`: return as soon as a running experiment of this run is stored or
+        faulted, or when the time is up; at once when nothing is running or an experiment already finished
+        since the previous result (7.11). Holds no queue: the run's other calls go on."""
+        deadline = clock_time.monotonic() + seconds
+        with self._finished:
+            while True:
+                if self._unannounced > 0:
+                    return
+                running = self._store.value("SELECT COUNT(*) FROM experiments WHERE status = 'running'")
+                if not running or self._closing:
+                    return
+                left = deadline - clock_time.monotonic()
+                if left <= 0:
+                    return
+                self._finished.wait(left)
+
+    def _end_outside(self, reason: str) -> None:
+        """End the run from a measuring thread: wait for the queue like any host call, then end it."""
+        try:
+            self._queue.enter(wait=True)
+            try:
+                self._end(reason)
+            finally:
+                self._queue.leave()
+        except Exception:  # noqa: BLE001
+            if not self._closing:
+                self._operator({"tool": "end", "reason": "platform", "detail": traceback.format_exc()})
+
+    # --- pending experiments delivered from outside (14.2) -----------------------------------------------------
+
+    def deliver(self, reference: str, report=None, *, cost=None, fault: str | None = None) -> dict:
+        """Hand the report of a pending experiment to the box server (14.2, step 5). Host only: no agent tool
+        reaches it. `report` is a JSON object; `cost`, the actual cost (at most the quote); `fault`, why the job
+        failed instead (then nothing is charged). Returns `{"ok", "experiment", "status", "detail"}`."""
+        from broadbox.runtime import Fault as RuntimeFault
+        from broadbox.runtime import Report as RuntimeReport
+
+        from .experiments import _Job
+
+        with self._books:
+            r = self._store.one("SELECT * FROM experiments WHERE reference = ?", (str(reference),))
+            if r is None:
+                return {"ok": False, "experiment": None, "status": None,
+                        "detail": f"no experiment of this run has the reference `{reference}`"}
+            job = self._jobs.get(r["seq"])
+            if job is None:
+                noise = json.loads(r["noise"]) if r["noise"] else {}
+                job = _Job(r["seq"], parse_json(r["request"]) if r["request"] else None, dec(r["quote"] or "0"),
+                           noise.get("request_key"), json.loads(r["stamp"])["at"] if r["stamp"] else None,
+                           r["rationale"], r["request"])
+                job.answered, job.number = True, r["number"]
+            if fault is not None:
+                out = RuntimeFault("delivered_fault", str(fault), "delivery")
+            elif not isinstance(report, dict):
+                out = RuntimeFault("bad_return", "a delivered report is one JSON object, got "
+                                                 f"{type(report).__name__}", "delivery")
+            else:
+                try:
+                    actual = None if cost is None else Decimal(str(cost))
+                    if actual is not None and not actual.is_finite():
+                        raise ValueError(f"the cost {cost} is not a finite number")
+                    out = RuntimeReport(report=exact(report), cost=actual)
+                except (TypeError, ValueError, ArithmeticError) as e:
+                    out = RuntimeFault("bad_return", f"the delivered report is not usable: {e}", "delivery")
+            with job.lock:
+                if not job.answered:
+                    return {"ok": False, "experiment": None, "status": "running",
+                            "detail": "the experiment's call has not answered yet; deliver again in a moment"}
+                ending = self._write_two(job, out, None)
+                job.ending = ending
+                if ending.kind == "charged":
+                    self._write_lab_experiment(ending)
+        if ending.kind != "late":
+            self._announce(1)
+        if ending.ended:
+            threading.Thread(target=self._end_outside, args=("sandbox_error",), daemon=True).start()
+        status = self._store.value("SELECT status FROM experiments WHERE seq = ?", (r["seq"],))
+        detail = {"charged": "stored and charged", "late": "the experiment had already ended; the report is kept "
+                  "for the record and never charged", "refused": "refused", "fault": "ended in a fault; nothing "
+                  "was charged"}[ending.kind]
+        return {"ok": ending.kind == "charged", "experiment": r["number"], "status": status, "detail": detail}
+
+    def process_inbox(self) -> int:
+        """Deliver every report waiting in `host/inbox/` (written by `broadbox deliver`). Each file is moved to
+        `host/inbox/done/` with what happened. Returns how many were processed."""
+        folder = self.run_dir / "host" / INBOX
+        if not folder.is_dir():
+            return 0
+        done = folder / "done"
+        n = 0
+        for path in sorted(folder.glob("*.json")):
+            try:
+                item = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(item, dict) or "reference" not in item:
+                outcome = {"ok": False, "detail": "a delivery names its `reference`"}
+            else:
+                outcome = self.deliver(item["reference"], item.get("report"), cost=item.get("cost"),
+                                       fault=item.get("fault"))
+            done.mkdir(parents=True, exist_ok=True)
+            try:
+                (done / path.name).write_text(dumps({**item, "outcome": outcome}), encoding="utf-8")
+                path.unlink()
+            except OSError:
+                pass
+            n += 1
+        return n
+
+    def _watch_inbox(self) -> None:
+        """Start looking for deliveries, once a pending experiment exists. Stops with `shutdown`."""
+        if self._inbox_thread is not None:
+            return
+
+        def watch():
+            while not self._inbox_stop.wait(INBOX_POLL_SECONDS):
+                try:
+                    self.process_inbox()
+                except Exception:  # noqa: BLE001
+                    if self._closing:
+                        return
+                    self._operator({"tool": "inbox", "reason": "platform", "detail": traceback.format_exc()})
+
+        self._inbox_thread = threading.Thread(target=watch, name="broadbox-inbox", daemon=True)
+        self._inbox_thread.start()
 
     def _now(self):
         return self._clock.now()
@@ -271,12 +574,19 @@ class BoxServer(ExperimentPath, HandIn):
                            extra={"fault_id": fault.fault_id}, locked=False if submission else None)
 
     def _load_caches(self) -> None:
-        self._charged = []
-        for r in self._store.all("SELECT * FROM experiments WHERE status = 'charged' ORDER BY number"):
-            self._charged.append(self._log_item(r))
-        self._counts = {r["key_id"]: r["draws"] for r in self._store.all("SELECT * FROM noise_counts")}
-        row = self._store.one("SELECT state FROM hidden_states ORDER BY version DESC LIMIT 1")
-        self._hidden_state = wire.restore(json.loads(row["state"])) if row is not None else None
+        with self._books:
+            # In the order they were charged: a slow experiment is charged when its report arrives.
+            self._charged = [self._log_item(r) for r in self._store.all(
+                "SELECT * FROM experiments WHERE status = 'charged' ORDER BY COALESCE(finish_ord, ord)")]
+            self._counts = {r["key_id"]: r["draws"] for r in self._store.all("SELECT * FROM noise_counts")}
+            row = self._store.one("SELECT state FROM hidden_states ORDER BY version DESC LIMIT 1")
+            self._hidden_state = wire.restore(json.loads(row["state"])) if row is not None else None
+            self._version = int(self._store.run()["hidden_version"])
+            self._world_changes = self._version > 0
+        with self._finished:
+            self._unannounced = self._store.value(
+                "SELECT COUNT(*) FROM experiments WHERE slow = 1 AND announced = 0 AND "
+                "status IN ('charged', 'faulted', 'refused')") or 0
 
     @staticmethod
     def _log_item(r) -> dict:
@@ -290,25 +600,44 @@ class BoxServer(ExperimentPath, HandIn):
                 for i in self._charged]
 
     def _release_stale(self) -> int:
-        """Mark every `running` row `abandoned` and release its reservation (7.5). Only for a run that has just
-        been reopened under the run lock: no other box server is alive, and this one has run nothing yet, so a
-        `running` row is one whose box server stopped between the two writes. No result was sent for it. Never
-        called while the run is being served: a `running` row then belongs to a live call."""
+        """Settle every `running` row of a run that has just been reopened under the run lock (7.5, 14.2): no
+        other box server is alive and this one has run nothing yet. A row with a pending reference stays
+        `running`: its job is out and can still be delivered. A row already answered with `state: running`, whose
+        oracle call died with the old box server, becomes `faulted` (not the agent's fault; listed in the next
+        `finished`). Any other row is one whose box server stopped between the two writes and sent no result: it
+        is marked `abandoned`. Reservations are released for both. Returns the rows marked `abandoned`. Never
+        called while the run is being served: a `running` row then belongs to a live call. A pending row whose
+        call never answered (the box server stopped right after `oracle` returned `Pending`) has no number the
+        agent knows of: it is abandoned too, and a report delivered for it later is kept for the record only."""
         with self._store.tx() as db:
-            rows = db.execute("SELECT seq, quote FROM experiments WHERE status = 'running'").fetchall()
+            rows = db.execute("SELECT seq, quote, slow FROM experiments WHERE status = 'running' AND "
+                              "(reference IS NULL OR number IS NULL)").fetchall()
             if not rows:
                 return 0
             run = db.execute("SELECT reserved FROM run WHERE id = 1").fetchone()
             reserved = dec(run["reserved"])
             now = stamp(self._now())
+            abandoned = 0
             for r in rows:
                 reserved -= dec(r["quote"] or "0")
-                db.execute("UPDATE experiments SET status = 'abandoned', finished_at = ?, reserved_after = ? "
-                           "WHERE seq = ?", (now, dtext(max(reserved, Decimal(0))), r["seq"]))
-                db.execute("UPDATE calls SET ok = 0, code = 'abandoned' WHERE tool = 'run_experiment' AND ref = ? "
-                           "AND code = 'running'", (r["seq"],))
+                kept = dtext(max(reserved, Decimal(0)))
+                if r["slow"]:
+                    fault = make_fault("worker_lost", "the box server restarted while this experiment was measured",
+                                       "oracle")
+                    db.execute("UPDATE experiments SET status = 'faulted', code = 'server_fault', fault_id = ?, "
+                               "fault_detail = ?, problems = '[]', finished_at = ?, reserved_after = ?, "
+                               "finish_ord = ?, announced = 0 WHERE seq = ?",
+                               (fault.fault_id, fault.detail, now, kept, next_ord(db), r["seq"]))
+                    db.execute("UPDATE calls SET ok = 0, code = 'server_fault' WHERE tool = 'run_experiment' AND "
+                               "ref = ?", (r["seq"],))
+                else:
+                    abandoned += 1
+                    db.execute("UPDATE experiments SET status = 'abandoned', finished_at = ?, reserved_after = ? "
+                               "WHERE seq = ?", (now, kept, r["seq"]))
+                    db.execute("UPDATE calls SET ok = 0, code = 'abandoned' WHERE tool = 'run_experiment' AND "
+                               "ref = ? AND code = 'running'", (r["seq"],))
             db.execute("UPDATE run SET reserved = ? WHERE id = 1", (dtext(max(reserved, Decimal(0))),))
-            return len(rows)
+            return abandoned
 
     # --- describe (7.11) --------------------------------------------------------------------------------------
 
@@ -396,6 +725,8 @@ class BoxServer(ExperimentPath, HandIn):
         if problems:
             self._note_call("status", False, "invalid_request", client=client)
             return self._fail("invalid_request", refusal_message(len(problems), "call"), problems, time=True)
+        if arguments.get("wait_seconds"):
+            self._wait_for_finish(float(arguments["wait_seconds"]))
         self._note_call("status", True, client=client)
         row = self._store.run()
         made = row["experiments_run"]
@@ -407,9 +738,13 @@ class BoxServer(ExperimentPath, HandIn):
             "refused_submits": self._store.value(
                 "SELECT COUNT(*) FROM attempts WHERE tool = 'submit' AND verdict IN ('refused', 'fault')"),
             "notebook_entries": entries,
-            "running": [{"experiment": r["number"], "quote": dec(r["quote"])} for r in self._store.all(
-                "SELECT number, quote FROM experiments WHERE status = 'running' AND number IS NOT NULL")],
+            "running": [self._running_view(r) for r in self._store.all(
+                "SELECT * FROM experiments WHERE status = 'running' AND number IS NOT NULL ORDER BY number")],
         }
+        not_charged = [self._not_charged_view(r) for r in self._store.all(
+            "SELECT * FROM experiments WHERE slow = 1 AND status IN ('faulted', 'refused') ORDER BY number")]
+        if not_charged:
+            body["not_charged"] = not_charged
         recent = self._store.all("SELECT * FROM experiments WHERE status = 'charged' ORDER BY number DESC LIMIT ?",
                                  (RECENT_EXPERIMENTS,))[::-1]
         body["recent"] = [self._experiment_view(r) for r in recent]
@@ -436,10 +771,46 @@ class BoxServer(ExperimentPath, HandIn):
             body["message"] = " ".join(notes)
         return self._ok(body, time=True)
 
+    @staticmethod
+    def _short_request(text):
+        """A request in short form (14.2): whole when short, else cut."""
+        if text is None:
+            return None
+        return parse_json(text) if len(text) <= 400 else text[:397] + "..."
+
+    def _running_view(self, r) -> dict:
+        """One experiment still running, in `status` (7.11, 14.2): its number, the request in short form, when it
+        was asked and the quote reserved for it."""
+        return {"experiment": r["number"], "request": self._short_request(r["request"]), "since": r["arrived_at"],
+                "quote": dec(r["quote"])}
+
+    def _not_charged_view(self, r) -> dict:
+        """A slow experiment that ended without a report: a fault that was not the agent's, or refused by the
+        sandbox. Nothing was charged (14.2)."""
+        out = {"experiment": r["number"], "request": self._short_request(r["request"]), "code": r["code"]}
+        if r["status"] == "faulted":
+            out["fault_id"] = r["fault_id"]
+        else:
+            out["problems"] = json.loads(r["problems"] or "[]")
+        return out
+
     def _one_experiment(self, body, number, offset) -> None:
         r = self._store.one("SELECT * FROM experiments WHERE status = 'charged' AND number = ?", (number,))
         if r is None:
-            body["experiment"] = None
+            other = self._store.one("SELECT * FROM experiments WHERE number = ? AND status IN ('running', 'faulted', "
+                                    "'refused', 'abandoned') ORDER BY seq LIMIT 1", (number,))
+            if other is None:
+                body["experiment"] = None
+            elif other["status"] == "running":
+                body["experiment"] = {**self._running_view(other), "state": "running"}
+                body["recent"] = []
+            elif other["status"] == "abandoned":
+                body["experiment"] = {"experiment": number, "state": "stopped",
+                                      "request": self._short_request(other["request"])}
+                body["recent"] = []
+            else:
+                body["experiment"] = {**self._not_charged_view(other), "state": other["status"]}
+                body["recent"] = []
             return
         view = {"experiment": r["number"], "request": parse_json(r["request"]), "rationale": r["rationale"],
                 "cost": dec(r["cost"]), "files": [labfiles.report_path(r["number"]), *self._file_paths(r["number"])]}
@@ -567,6 +938,7 @@ class BoxServer(ExperimentPath, HandIn):
             self.write_records()
         except Exception:  # noqa: BLE001 - records are rebuilt from the database; a failed write loses nothing
             self._operator({"tool": "records", "reason": "platform", "detail": traceback.format_exc()})
+        self.publish_state()
 
     def write_records(self) -> None:
         from . import recording
@@ -613,7 +985,7 @@ class BoxServer(ExperimentPath, HandIn):
         lab.write_description(self.description())
         lab.write_public(plain(self._agent_public))
         lines = []
-        for r in self._store.all("SELECT * FROM experiments WHERE status = 'charged' ORDER BY number"):
+        for r in self._store.all("SELECT * FROM experiments WHERE status = 'charged' ORDER BY COALESCE(finish_ord, ord)"):
             request = parse_json(r["request"])
             if not lab.has_experiment(r["number"]):
                 lab.write_experiment(r["number"], request, json.loads(r["report"]), self._file_bytes(r["number"]))
@@ -645,13 +1017,24 @@ class BoxServer(ExperimentPath, HandIn):
             self._sync_lab()
         finally:
             self._queue.leave()
+        # Deliveries that arrived while no box server was serving the run, then the watch for later ones.
+        if self._store.value("SELECT COUNT(*) FROM experiments WHERE status = 'running' AND reference IS NOT NULL"):
+            self.process_inbox()
+            self._watch_inbox()
         self._write_records_safely()
         return released
 
     def shutdown(self) -> None:
         """Let go of the database, and of the runtime when this object opened it. The run's state is untouched;
-        `reopen_run` picks it up again."""
-        self._store.close()
+        `reopen_run` picks it up again. An experiment still being measured is left as it is: its row stays
+        `running` and `reopen_run` settles it (7.5)."""
+        self._closing = True
+        self._inbox_stop.set()
+        self._announce(0)
+        if self._measure_gate is not None:
+            self._measure_gate.set()
+        with self._books:
+            self._store.close()
         if self._lock is not None:
             self._lock.release()
         if self._owns_runtime:

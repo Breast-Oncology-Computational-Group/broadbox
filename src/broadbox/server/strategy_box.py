@@ -9,6 +9,7 @@ charged experiment before `submit` (unless the strategy wrote one there itself).
 
 from __future__ import annotations
 
+import json
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -66,10 +67,40 @@ class StrategyBox:
         return content
 
     def run_experiment(self, request: dict, rationale: str | None = None) -> dict:
+        """The result of one experiment. A slow one (`state: running`, 7.5) is waited for with `status` and
+        `wait_seconds`, so a strategy always gets the report, or the refusal or fault the experiment ended in."""
         if self._entries == 0 and "run_experiment" in self._server.tools:
             self.write_notebook(words.strategy_first_entry(self.name))
         arguments = {"request": request, "rationale": rationale or words.strategy_rationale(self.name)}
-        return self._see(self._server.run_experiment(arguments).content)
+        content = self._see(self._server.run_experiment(arguments).content)
+        if content.get("ok") and content.get("state") == "running":
+            return self._await(content["experiment"])
+        return content
+
+    def _await(self, number: int) -> dict:
+        from broadbox.text.platform import STATUS_WAIT_SECONDS
+
+        while True:
+            status = self._see(self._server.status({"experiment": number,
+                                                    "wait_seconds": STATUS_WAIT_SECONDS}).content)
+            view = status.get("experiment") or {}
+            if view.get("state") != "running":
+                break
+        budget = status.get("budget")
+        if view.get("state") in ("faulted", "refused", "stopped") or not view:
+            code = view.get("code") or "run_closed"
+            return {"ok": False, "charged": False, "code": code, "experiment": number,
+                    "problems": view.get("problems") or [], "fault_id": view.get("fault_id"), "budget": budget}
+        report = view.get("report")
+        if report is None and "report_text" in view:
+            text, offset = view["report_text"], view.get("next_offset")
+            while offset is not None:
+                page = self._server.status({"experiment": number, "offset": offset}).content.get("experiment") or {}
+                text += page.get("report_text", "")
+                offset = page.get("next_offset")
+            report = json.loads(text)
+        return {"ok": True, "experiment": number, "cost": view.get("cost"), "report": report,
+                "files": view.get("files", []), "budget": budget}
 
     def check_submission(self, answer: dict) -> dict:
         return self._see(self._server.check_submission({"answer": self._staged(answer)}).content)

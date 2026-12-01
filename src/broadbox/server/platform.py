@@ -6,7 +6,14 @@ from __future__ import annotations
 
 from broadbox import __version__
 from broadbox.config import digest
-from broadbox.text.platform import GOT_CHARS, NOTEBOOK_ENTRY_CHARS, RATIONALE_MAX_CHARS, RUN_RULES_VERSION
+from broadbox.text.platform import (
+    GOT_CHARS,
+    NOTEBOOK_ENTRY_CHARS,
+    RATIONALE_MAX_CHARS,
+    RUN_RULES_VERSION,
+    SLOW_REPLY_SECONDS,
+    STATUS_WAIT_SECONDS,
+)
 from broadbox.text.tools import REQUEST_ID_CHARS
 
 BOX_SERVER_VERSION = __version__
@@ -22,6 +29,7 @@ TYPED_LIMIT_BYTES = 8_000        # inline part of one check_submission or submit
 RECENT_EXPERIMENTS = 5           # `recent` in `status` (7.11)
 SUMMARY_ITEMS = 3                # first items of a list in a report summary (7.15)
 FAULT_LIMIT = 5                  # sandbox faults in a row that end a run with `sandbox_error` (not in 7.16)
+INBOX_POLL_SECONDS = 1.0         # how often deliveries of pending experiments are looked for (14.2; not in 7.16)
 AGGREGATE_MIN_CASES = 10         # a result over fewer cases is held until its key closes (9.7)
 SIGNIFICANT_FIGURES = 3          # an aggregate result as shown (9.7)
 # What one call may hold (7.2: any argument at all is answered, and in bounded time). Not in 7.16.
@@ -47,6 +55,7 @@ def platform_numbers() -> dict:
         "fault_limit": FAULT_LIMIT, "max_digits": MAX_DIGITS, "max_exponent": MAX_EXPONENT, "max_depth": MAX_DEPTH,
         "max_values": MAX_VALUES, "max_characters": MAX_CHARACTERS, "aggregate_min_cases": AGGREGATE_MIN_CASES,
         "significant_figures": SIGNIFICANT_FIGURES, "run_rules_version": RUN_RULES_VERSION,
+        "slow_reply_seconds": SLOW_REPLY_SECONDS, "status_wait_seconds": STATUS_WAIT_SECONDS,
     }
 
 

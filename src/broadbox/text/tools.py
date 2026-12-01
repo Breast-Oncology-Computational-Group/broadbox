@@ -11,7 +11,7 @@ from __future__ import annotations
 from ..spec.words import join_and
 from .creator import fill_schema
 from .opening import budget_line, has_experiments, repeat_sentence
-from .platform import NOTEBOOK_ENTRY_CHARS, RATIONALE_SCHEMA, TOOLS
+from .platform import NOTEBOOK_ENTRY_CHARS, RATIONALE_SCHEMA, SLOW_REPLY_SECONDS, STATUS_WAIT_SECONDS, TOOLS
 from .schema_words import ROOT_WORDS, render_rules, run_experiment_problems, schema_problems
 
 REQUEST_ID_CHARS = 64
@@ -52,6 +52,10 @@ ARGUMENTS = {
             "offset": {"type": "integer", "minimum": 0, "maximum": LARGEST_NUMBER,
                        "description": "Optional, with experiment. Where to read on in a report too large for one "
                                       "result."},
+            "wait_seconds": {"type": "number", "minimum": 0, "maximum": STATUS_WAIT_SECONDS,
+                             "description": f"Optional, 0 to {STATUS_WAIT_SECONDS}. Wait up to this many seconds for "
+                                            "a running experiment to finish; status returns as soon as one does, "
+                                            "and at once when none is running."},
         },
         "additionalProperties": False,
     },
@@ -75,8 +79,9 @@ ARGUMENTS["submit"] = ARGUMENTS["check_submission"]
 DESCRIPTIONS = {
     "describe": "Read the task's full rules, formats and examples. No argument returns all four sections: task, "
                 "experiments, final_submission and limits.",
-    "status": "Read the state of your run: budget, time, your last experiments and your notebook. Ranges of "
-              "experiments and notebook entries are read by number.",
+    "status": "Read the state of your run: budget, time, your last experiments, the experiments still running "
+              "and your notebook. Ranges of experiments and notebook entries are read by number. With "
+              "wait_seconds, it waits for a running experiment to finish.",
     "write_notebook": "Add one entry to your notebook. Entries are stamped and cannot be changed or removed. The "
                       "notebook is reviewed together with your experiments.",
     "check_submission": "Test whether a final submission would be accepted, without handing it in. It never "
@@ -87,6 +92,13 @@ DESCRIPTIONS = {
 
 for _tool in TOOLS:
     ROOT_WORDS.setdefault(_tool, (f"the arguments of {_tool}", f"{_tool} takes"))
+
+
+def slow_sentence() -> str:
+    """What a slow experiment does (7.5, decision D24), in the run rules and the `run_experiment` description."""
+    return (f"An experiment still running after {SLOW_REPLY_SECONDS} seconds returns its number with state "
+            "running and goes on; wait for it with status and wait_seconds, or keep working: every tool result lists "
+            "the experiments that finished since your last call under finished.")
 
 
 def run_experiment_schema(request_schema: dict | None) -> dict:
@@ -104,7 +116,7 @@ def run_experiment_description(variant, request_schema: dict | None) -> str:
     head = ("Request one experiment and get its report. Arguments: request (the experiment, in the format below) "
             "and rationale (why you run it and what you expect). " + budget_line(variant) + " A request that is "
             "malformed or cannot be run is refused with an explanation and costs nothing. Every experiment that "
-            "returns a report is charged. " + repeat_sentence(variant))
+            "returns a report is charged. " + repeat_sentence(variant) + " " + slow_sentence())
     rules = render_rules(request_schema, "request") if request_schema else ""
     if len(rules) > RULES_IN_DESCRIPTION:
         kept = []

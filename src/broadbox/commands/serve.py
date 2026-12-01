@@ -11,7 +11,7 @@ import broadbox
 
 def register(subparsers) -> None:
     p = subparsers.add_parser(
-        "serve", help="Serve one run of a sandbox to an agent program over MCP (no Docker).",
+        "serve", help="Serve one run of a sandbox to an agent program over MCP.",
         description="Start a run of the sandbox in FOLDER and serve it as the MCP server named lab, on this "
                     "machine only. It prints the address, the run credential, settings to paste into Claude Code, "
                     "Codex CLI or OpenCode, and where the agent's first message was written. It runs until the "
@@ -44,6 +44,23 @@ def register(subparsers) -> None:
                                                   "(default: this machine's).")
     p.add_argument("--disk", default=None, help="Disk to state to the agent (default: free space here).")
     p.add_argument("--gpu", default=None, help="GPU to state to the agent (default: \"no GPU\").")
+    p.add_argument("--backend", choices=("worker", "docker"), default="worker",
+                   help="Where the sandbox's code runs: worker, a process on this machine (default), or docker, "
+                        "the sandbox's image built by broadbox check --full (no network, hidden files mounted only "
+                        "there).")
+    p.add_argument("--image", default=None, help="With --backend docker: the image tag (default: the one "
+                                                 "broadbox check --full builds for this sandbox).")
+    p.add_argument("--gpus", default=None,
+                   help="GPUs the sandbox's code may use, as docker run --gpus names them (all, 1, device=0). The "
+                        "calls that hold the model then run in the worker's own process. Not what the agent is "
+                        "told: that is --gpu.")
+    p.add_argument("--connection-file", default=None, metavar="PATH",
+                   help="Once listening, write the address, credential, run folder, time limit and the file of "
+                        "the agent's first message to PATH as JSON, readable only by you (for a runner).")
+    p.add_argument("--stop-reason-file", default=None, metavar="PATH",
+                   help="For a runner: when the run is stopped (SIGTERM or Ctrl-C) and PATH holds an end reason "
+                        "(agent_limit, model_refusal, agent_program_error, provider_error, platform_error, "
+                        "spend_limit, time_limit, sandbox_error), the run ends with it instead of cancelled.")
     p.add_argument("--resume", metavar="RUN_FOLDER", default=None,
                    help="Serve an interrupted run again: its experiments, budget and notebook are kept. It gets a "
                         "new credential. Its clock kept running while it was not served.")
@@ -79,17 +96,19 @@ def run(args: argparse.Namespace) -> int:
     try:
         if args.resume:
             if any(v is not None for v in (args.seed, args.minutes, args.cpus, args.memory, args.disk, args.gpu,
-                                           args.agent_dir)):
-                print("A resumed run keeps its world, its limits and its agent's folder. Leave out --seed, "
-                      "--minutes, --agent-dir and the machine values.")
+                                           args.agent_dir, args.image, args.gpus)) or args.backend != "worker":
+                print("A resumed run keeps its world, its limits, its agent's folder and where its code runs. "
+                      "Leave out --seed, --minutes, --agent-dir, --backend, --image, --gpus and the machine values.")
                 return 2
             served = serving.resume_run(args.resume)
         else:
             served = serving.start_run(folder, task=args.task, variant=args.variant, seed=args.seed,
                                        run_minutes=args.minutes,
                                        runs_dir=args.runs_dir, agent_dir=args.agent_dir, cpus=args.cpus,
-                                       memory=args.memory, disk=args.disk, gpu=args.gpu)
-        return serving.serve(served, host=args.host, port=args.port, repo=_repo(), helper=args.for_helper)
+                                       memory=args.memory, disk=args.disk, gpu=args.gpu, backend=args.backend,
+                                       image=args.image, gpus=args.gpus)
+        return serving.serve(served, host=args.host, port=args.port, repo=_repo(), helper=args.for_helper,
+                             connection_file=args.connection_file, stop_reason_file=args.stop_reason_file)
     except serving.ServeError as e:
         print(str(e))
         return 1

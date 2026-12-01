@@ -17,8 +17,8 @@ Python object; `broadbox.mcp_server` wraps it.
 | File | What it holds |
 |---|---|
 | `opening.py` | `open_run`, `reopen_run`, `RunOpenError` |
-| `server.py` | `BoxServer`: the six tools, the queue, budget and time, `describe`, `status`, the notebook, how a run ends |
-| `experiments.py` | `ExperimentPath` (mixin): the thirteen steps of 7.5 and both database writes |
+| `server.py` | `BoxServer`: the six tools, the queue, budget and time, `describe`, `status`, the notebook, how a run ends; `finished`, `status` waits, the host's state file, pending deliveries and the inbox; `MeasureLine` |
+| `experiments.py` | `ExperimentPath` (mixin): the thirteen steps of 7.5 and both database writes; each measurement in its own thread (`_measure`, `_conclude`, `_write_two`) |
 | `handin.py` | `HandIn` (mixin): `check_submission` and `submit` as one pipeline, the lock, run-end collection |
 | `submission.py` | The built-in checks per field type (a file field's value is what `formats.read` made of it), the canonical form, the placeholder tag. Pure functions |
 | `collect.py` | File answers (8.5): `FolderCollector` reads the declared files of `submission/` safely; `FileStore` keeps frozen copies under the run folder's `files/` |
@@ -47,7 +47,8 @@ words, `text/tools.py` for tool definitions and argument checks). Add sentences 
 open_run(sandbox, *, run_dir, task="default", variant="default", world=None, seed=None, lab_dir=None,
          limits=None, clock=None, backend="worker", store=None, host_secret=None, purpose="creator_local",
          opening_message=None, identity=None, fault_limit=5, scoring_version=1, run_id=None, world_set=None,
-         source="local", executor=None, executor_image=None, allow_local_executor=False) -> BoxServer
+         source="local", executor=None, executor_image=None, allow_local_executor=False,
+         reply_seconds=30, gpus=None) -> BoxServer
 reopen_run(run_dir, sandbox=None, *, clock=None, backend=None, store=None, host_secret=None) -> BoxServer
 run_strategy(sandbox, strategy, *, task="default", variant="default", world=None, seed=None, run_dir=None,
              rng_seed=0, backend="inline", sample=False, **open_options) -> StrategyOutcome
@@ -71,6 +72,11 @@ run_strategy(sandbox, strategy, *, task="default", variant="default", world=None
 - `limits`: `broadbox.text.RunLimits`, the six values of 12.5. `run_minutes` is the wall-clock limit.
 - `clock`: any object with `now()` returning an aware UTC `datetime`. Tests use `ManualClock().advance(minutes=)`.
 - `backend` defaults to `worker` for a run and to `inline` for `run_strategy`. Never play an agent on `inline`.
+- `reply_seconds`: how long `run_experiment` waits for a measurement before it answers `running` (7.5; 30).
+  `None` waits for every measurement (tests); `0` answers `running` at once unless it already ended.
+- `gpus`: the GPUs the sandbox's code may use (`all`, `1`, `device=0`), passed to the backend (see
+  `runtime/AGENTS.md`). Kept in the run's settings, so `reopen_run` uses it again; recorded as
+  `environment.sandbox_gpus`.
 - `purpose`: the run record's `purpose` (11.4). On `creator_local` the agent is shown every result after the lock.
 - `opening_message`: a `broadbox.text.OpeningMessage`; its two digests and the run-rules version are recorded.
 - `identity`: the runner's groups of the run record (`agent`, `launched_by`, ...). It cannot replace a group the
@@ -82,7 +88,7 @@ run_strategy(sandbox, strategy, *, task="default", variant="default", world=None
 |---|---|
 | `describe(arguments=None, *, client=None) -> ToolResult` | 7.11. `section` optional |
 | `run_experiment(arguments=None, *, client=None, client_gone=None)` | 7.5. `request`, `rationale` (required), `request_id`. `client_gone`: a callable the transport passes; asked once at step 13, still inside the queue, and when it returns true the charged result is recorded as undelivered before the next call can start |
-| `status(arguments=None, *, client=None)` | 7.11. `experiments: {from, to}`, `notebook: {from, to}`, `experiment`, `offset` |
+| `status(arguments=None, *, client=None)` | 7.11. `experiments: {from, to}`, `notebook: {from, to}`, `experiment`, `offset`, `wait_seconds` (0 to 240: return as soon as a running experiment finishes) |
 | `write_notebook(arguments=None, *, client=None)` | 7.12. `entry` |
 | `check_submission(arguments=None, *, client=None)` | 8.2. `answer`. Never locks |
 | `submit(arguments=None, *, client=None)` | 8.2, 8.3. `answer` |
@@ -94,7 +100,10 @@ run_strategy(sandbox, strategy, *, task="default", variant="default", world=None
 | `released_results()` | What `status` adds as `results`, or None |
 | `run_record()`, `reasoning_record()`, `locked_submission()`, `description()`, `write_records()` | The records as data; the locked submission in canonical form (exact decimals); `describe`'s content without budget and time |
 | `recover() -> int` | What `reopen_run` runs, under the run lock and in the queue: abandons `running` rows and releases their reservations, rebuilds the lab folder and the records. The only place a stale reservation is released |
-| `shutdown()` | Closes the database (and a runtime this object opened) and releases the run lock. The run's state is untouched |
+| `shutdown()` | Closes the database (and a runtime this object opened) and releases the run lock. The run's state is untouched; an experiment still measured stays `running` for `reopen_run` |
+| `deliver(reference, report=None, *, cost=None, fault=None) -> dict` | 14.2 step 5, host only: the report (or why the job failed) of a pending experiment. Returns `{ok, experiment, status, detail}`. Checked like any report; charged once |
+| `process_inbox() -> int` | Delivers every file in `host/inbox/` (written by `broadbox deliver`) and moves it to `host/inbox/done/` with its outcome. A thread calls it every second once a pending experiment exists |
+| `state_snapshot()`, `publish_state()`, `state_path` | The host's state file `host/state.json` (see "Slow and pending experiments") |
 | `rt`, `world`, `variant`, `run_dir`, `run_id`, `purpose` | What the run plays |
 
 A tool method takes the raw arguments (any value at all) and returns `ToolResult(content, is_error)`:
@@ -106,7 +115,8 @@ with the call. Host-side methods (`close`, `evaluate`, `open_run`) do raise on m
 
 Threads: `run_experiment`, `write_notebook`, `check_submission` and `submit` go through one queue per run,
 one at a time in arrival order; a call that finds 32 already waiting gets `busy`. `describe` and `status` do
-not wait in it, so `status` answers while an experiment runs. One `Runtime` may serve several runs, but not
+not wait in it, so `status` answers while an experiment runs, and a `status` that waits holds nothing. Each
+measurement runs in its own thread and outlives its call when it is slow (next section). One `Runtime` may serve several runs, but not
 several runs calling at the same moment unless its backend is safe for that.
 
 ### `StrategyBox(server, name)` and `run_strategy`
@@ -124,6 +134,46 @@ strategy, which plays in the agent's position, has no lab folder. What `describe
 `error`, `answer`, `receipt`, `submission` (the locked answer, plain JSON), `evaluation` (the record), `results`,
 `run_record`, `experiments_charged`, `run_dir`. A strategy that crashes or is refused ends its run with
 `agent_program_error`. `sample=True` evaluates a wet sandbox on its sample results.
+
+## Slow and pending experiments (7.5, 7.11, 7.1, 14.2; built 2026-12-01)
+
+- **Write 1, then a thread.** After write 1 the call starts `_measure` in a thread and waits on the job's event
+  for `reply_seconds`. Ended by then: the call answers as before (report, refusal or fault). Not ended: the row
+  gets its number and `slow = 1` (`_answer_running`, under the job's lock, so the measurement cannot conclude in
+  between), and the call answers `{"experiment": N, "state": "running", "message": ...}`, free so far.
+- **Write 2 from the thread.** `_conclude` takes the books lock (`_books`, an RLock), then the job's lock, then
+  the store's: one order everywhere, never the run's queue (a thread that must end the run, after a fault limit,
+  starts `_end_outside`, which waits for the queue like any host call). Write 2 is unchanged; a slow row keeps
+  its number and gets `finish_ord`, the order it finished in. The lab folder is written before the job's event
+  is set, so a report is on disk when the agent hears of it.
+- **Order.** Every job joins `MeasureLine` at reservation, in the call's own thread. With `repeats: fresh` or a
+  world that changes, a job waits for its turn there and measures alone, reading the noise counts and the hidden
+  state its predecessors left; otherwise it leaves the line and measures at once. A report measured in parallel
+  on a world state that another experiment changed meanwhile is measured again, in order.
+- **`finished` (7.1).** `_call` wraps every tool result with `_with_finished`: the slow rows that ended since the
+  previous result (`announced = 0`, `status` charged, refused or faulted), inserted before `budget`, one line
+  each appended to `message`. `_announce` counts them and wakes `status` waits (`_finished`, a Condition).
+- **Gates.** A running row holds a place against `experiment.limit` and its quote stays in `reserved`.
+  `one_at_a_time` refuses with `experiment_running`. Step 7 replays a `running` reply for a `request_id` or an
+  undelivered reply, and under `repeats: same` answers an identical request with `repeat_of`, free.
+- **Endings.** The lock (`handin.py`) and the end of the run (`_end`) call `_abandon_rows()` first: running rows
+  become `abandoned`, reservations released, the lock receipt gets `stopped_running`. A report arriving later,
+  or after the time limit for a row already answered `running`, is stored in `late_report` and never charged.
+  `recover()` after a restart: a row with a pending reference and a number stays `running`; a row answered
+  `running` becomes `faulted` (new fault id, `announced = 0`); any other is `abandoned`.
+- **Pending (14.2).** `oracle` returning `PendingReport` keeps the row `running` with `reference` (unique; one
+  issued as `p_<hex>` when missing or taken) and answers `running` at once. `deliver` builds the job again when
+  the thread is gone (after a restart) and runs write 2 with the delivered report as a `Report`, or a `Fault`
+  (`delivered_fault`, or `bad_return` for a report that is not one JSON object or a cost that is not finite).
+- **The state file** `host/state.json` (mode 600, written atomically by `publish_state` on every change a runner
+  acts on: a `running` reply, a finish, the lock, the end). Fields: `state_version` (1), `run_id`, `state`,
+  `closed`, `handed_in`, `submission_source`, `end_reason`, `started_at`, `ends_at`, `ended_at`, `time_is_up`,
+  `experiments_run`, `running` (numbers), `pending` (numbers), `finished` (`[{experiment, outcome, at}]` in
+  finishing order), `wake_message` (12.4's fixed text for the last one, or null), `serial`, `written_at`. It
+  names no hidden value and is never in `lab/`.
+- **`status`.** `running`: `[{experiment, request (short form), since, quote}]`. `not_charged`: slow rows that
+  ended faulted (`fault_id`) or refused (`problems`). `experiment: N` shows a running, stopped or faulted one with
+  its `state`.
 
 ## The run folder
 
@@ -152,6 +202,8 @@ directory. Everything else stays on the host. `host/` holds what even the run's 
 | `host/candidate/submission/` | Each `check_submission` and refused `submit` | The files of the last answer checked, in `submission/`'s layout: what run-end collection takes (D35) | Host |
 | `host/files/<sha256 hex>` | Each charged experiment whose report holds files | Each file's bytes, named by digest; the `files` column of `experiments` says which experiment holds which | Host (the lab copy is the agent's) |
 | `host/evaluation/<id>.detail.json` | When `evaluate` returned them | `per_case` values and the operator's problems | Host |
+| `host/state.json` | At open and each change a runner acts on | The state file (see "Slow and pending experiments"), mode 600 | Host |
+| `host/inbox/*.json`, `host/inbox/done/` | `broadbox deliver` | Deliveries of pending reports; each moved to `done/` with its `outcome` | Host |
 
 No seed is in any of these except the world record; `host/evaluation.secret` is what the evaluation seeds
 are derived from, and nothing else holds it (not the database, not a record, not a log). The lab folder and
@@ -168,7 +220,7 @@ box server the database's only writer. Credits are exact decimals stored as text
 | Table | One row per | Columns that matter |
 |---|---|---|
 | `run` | The run | `run_id`, `world_id`, `task`, `variant`, `config_digest`, `settings` (JSON for `reopen_run`), `budget`, `spent`, `reserved`, `experiments_run`, `hidden_version`, `faults_in_a_row`, `started_at`, `state` (`open`, `locked`, `ended`), `end_reason`, `ended_at`, `next_ord`, `candidate` (the last answer sent to `check_submission` or a refused `submit`) |
-| `experiments` | `run_experiment` call (the experiment log of 7.9) | `seq`, `ord`, `status` (`running`, `charged`, `refused`, `faulted`, `abandoned`, `repeat`), `number`, `code`, `problems`, `fault_id`, `fault_detail` (host only), `request` (canonical; a refused one as sent, up to 4 KB), `request_digest`, `rationale`, `request_id`, `tolerated`, `quote`, `cost`, `spent_before`, `spent_after`, `reserved_after`, `report`, `report_digest`, `report_path`, `repeat_of`, `replayed`, `noise` (host only: key ids and counts, never a seed), `hidden_version`, `stamp`, `arrived_at`, `finished_at`, `delivered`, `client`, `channel` |
+| `experiments` | `run_experiment` call (the experiment log of 7.9) | `seq`, `ord`, `status` (`running`, `charged`, `refused`, `faulted`, `abandoned`, `repeat`), `number`, `code`, `problems`, `fault_id`, `fault_detail` (host only), `request` (canonical; a refused one as sent, up to 4 KB), `request_digest`, `rationale`, `request_id`, `tolerated`, `quote`, `cost`, `spent_before`, `spent_after`, `reserved_after`, `report`, `report_digest`, `report_path`, `repeat_of`, `replayed`, `noise` (host only: key ids and counts, never a seed), `hidden_version`, `stamp`, `arrived_at`, `finished_at`, `delivered`, `client`, `channel`, `slow` (answered `running`), `reference` (pending), `announced` (listed under `finished`), `finish_ord`, `late_report` |
 | `calls` | Tool call, all six tools | `ord`, `at`, `tool`, `ok`, `code`, `ref`, `client` |
 | `notebook` | Entry | `entry`, `ord`, `text`, `stamp` |
 | `attempts` | `check_submission` or `submit` | `ord`, `at`, `tool`, `verdict` (`valid`, `locked`, `replayed`, `refused`, `fault`), `code`, `problems`, `digest`, `stamp` |
@@ -186,7 +238,7 @@ budget`; otherwise the call ends as a free `server_fault` ("write 2 refused" in 
 
 A `running` row is judged stale, marked `abandoned` and its reservation released in one place only:
 `recover()`, which `reopen_run` runs under the run lock. Never during normal operation, where a `running` row
-is an experiment being measured. A call that fails between its two writes gives back its own reservation
+is an experiment being measured; the lock and the end of the run stop running rows on purpose (14.2). A call that fails between its two writes gives back its own reservation
 (`_give_back`) and nobody else's.
 
 ## Evaluation
@@ -284,8 +336,12 @@ entry file must sit at the top of the folder (a free problem before anything run
    rubric is being redrawn (change 5). Every run still writes the reasoning record that review will read.
 5. **`environment.limits` holds `memory` and `disk` as the runner's text**, not `memory_mb` and `disk_mb` (11.4):
    `RunLimits` carries them as text for the run-limits block.
-6. **A `File` or `Pending` from `oracle` is a `server_fault`.** Both are extensions of 6.3 that this version
-   does not build. The operator log says which.
+6. **Numbers are given at the answer, not at reservation (2026-12-01).** 14.2 numbers an experiment when it is
+   reserved. Here a number is given by the `running` reply or by write 2, so a fast call that is refused or
+   faults still takes none (7.3). A slow experiment that ends uncharged keeps its number: charged numbers can
+   then have a gap. Also new: `not_charged` in `status`, the identical-request repeat of a running experiment,
+   the time-limit cutoff for answered rows, and the host's state file and inbox; the reasons are in
+   `src/broadbox/AGENTS.md`, "Deliberate differences".
 7. **Program answers (8.7), built 2026-11-24.** The run check also runs the first example a second time (the
    determinism note); a different output is a note, not a refusal (8.7 says the check "reports" it). Phase 1 runs
    once per case even with several evaluation seeds, so the reader refuses `final_evaluation.seeds` above 1
@@ -423,8 +479,8 @@ hashed or echoed.
 Stages; `per_batch` isolation and `failed_request: uninformed` for program answers; the runner's collection of
 files from a container (`serve`,
 `check` and strategies read the folder, difference 2); prices from `cost` and `experiment.minimum` (the code path calls `rt.cost` and handles its three outcomes, but
-the reader reports both entries as not available); structured `notes` and `notes_feedback`; the pending and lab
-path; `request_file`; the overlap audit of secret held-out sets and the
+the reader reports both entries as not available); structured `notes` and `notes_feedback`; the lab
+path (a lab's results arriving during a run; pending experiments are built); `request_file`; the overlap audit of secret held-out sets and the
 second evaluation call (a secret set must say `strict: report_only`); `abstain`, `incomplete: accept`, `missing_cases`, `needs_experiments`; `at_release` and
 `never` (the code shows nothing for them; the reader reports them as not available); judgments loaded into a
 `pending` result, redaction of packets, the grading record; dispositions; the model-request ledger; channel
@@ -432,7 +488,12 @@ labels. (The run credential and MCP are `broadbox.mcp_server`'s.)
 
 ## Easy to get wrong
 
-- Use `ManualClock` in tests; nothing here sleeps or reads the system time except `SystemClock`.
+- Use `ManualClock` in tests; nothing here sleeps or reads the system time except `SystemClock`, the slow-
+  experiment waits (`reply_seconds`, `wait_seconds`, which are real seconds) and the inbox poll.
+- Slow-experiment tests hold a measurement with a wrapped `rt.oracle` and set `_reply_seconds = 0` for that call
+  (`tests/server/test_server_slow_experiments.py`, `hold` and `running`); `_measure_gate` holds every
+  measurement (check A14 uses it).
+- Take the books lock before a job's lock, and never the run's queue from a measuring thread.
 - Add `Report.draws` to the counts only in write 2. A refused or faulted call moves no count.
 - A new sentence the agent reads goes in `broadbox.text`. A new code needs a row in 7.4 first.
 - `locked_submission()` returns exact decimals; use `envelope.plain` before writing it as JSON.

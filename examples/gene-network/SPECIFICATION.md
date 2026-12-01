@@ -1,6 +1,5 @@
 # Specification: gene network
 Authors: A. Scientist
-Public release: not without my consent (default)
 
 ## 1. What should the agent discover?
 Question: Which genes of a small invented network act directly on which others, whether each direct effect

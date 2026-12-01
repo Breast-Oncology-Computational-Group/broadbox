@@ -97,6 +97,14 @@ class Experiment:
     limit: int | None
     minimum: int
     max_seconds: Decimal
+    one_at_a_time: bool = False
+    # Prices that depend on the request (`cost` in `public.py`): its rule in words, from the docstring of `cost`
+    # (`derive`). `None` when every experiment has the fixed `price`; `""` when `cost` has no docstring (F2).
+    price_rule: str | None = None
+
+    @property
+    def prices_vary(self) -> bool:
+        return self.price_rule is not None
 
 
 @dataclass(frozen=True)
@@ -287,6 +295,11 @@ class Variant:
         return copy.deepcopy(self._effective)
 
     @property
+    def sandbox_network(self):
+        """`false`, or `{"reason": ...}`: the sandbox's own code may reach the network (package AGENTS.md)."""
+        return self._effective.get("sandbox_network", False)
+
+    @property
     def executor(self) -> Executor:
         """The `executor` policy with the contract's defaults filled in (8.7)."""
         return Executor.from_entry(self._effective.get("executor"))
@@ -329,7 +342,6 @@ class Sandbox:
     authors: tuple[str, ...]
     folder: Path | None
     tasks: tuple[Task, ...]
-    release_public_review: bool
     check_notes: tuple[dict, ...]
     raw: dict = field(repr=False, compare=False)
 
@@ -392,9 +404,9 @@ def build_variant(task: str, name: str, effective: dict, written: Mapping[str, s
     )
     exp_d = eff.get("experiment", {})
     experiment = Experiment(
-        price=_dec(exp_d.get("price")), request_schema=exp_d.get("request_schema"),
+        price=_dec(exp_d.get("price")), price_rule=exp_d.get("price_rule"), request_schema=exp_d.get("request_schema"),
         report_schema=exp_d.get("report_schema"), limit=exp_d.get("limit"), minimum=exp_d.get("minimum", 0),
-        max_seconds=_dec(exp_d.get("max_seconds")),
+        max_seconds=_dec(exp_d.get("max_seconds")), one_at_a_time=bool(exp_d.get("one_at_a_time", False)),
     )
     fields = {}
     for fname, decl in eff.get("final_submission", {}).get("fields", {}).items():
@@ -442,16 +454,22 @@ def build_variant(task: str, name: str, effective: dict, written: Mapping[str, s
     )
 
 
-def derive(variant: Variant, *, request_schema=None, report_schema=None, public_lists=None) -> Variant:
+def derive(variant: Variant, *, request_schema=None, report_schema=None, public_lists=None,
+           price_rule=None) -> Variant:
     """A copy of a variant with the entries the replay kit (or `check`) derives filled in.
 
     `request_schema` and `report_schema` become `experiment.request_schema` and `experiment.report_schema` of
     the effective configuration, so `config_digest` changes with them. `public_lists` are lists of the public
     description (`public:dose`, `public:held_out_compounds`); they are not entries of `sandbox.json`, so they go
     to `variant.public_lists` and leave the digest unchanged. An argument left as None changes nothing.
+    `price_rule`: `public.py` defines `cost`, so prices depend on the request. The fixed `experiment.price`
+    leaves the effective configuration and `experiment.price_rule` holds the rule in words (`""` without one).
     """
     eff = variant.effective
     exp = eff.setdefault("experiment", {})
+    if price_rule is not None:
+        exp.pop("price", None)
+        exp["price_rule"] = price_rule
     if request_schema is not None:
         exp["request_schema"] = copy.deepcopy(request_schema)
     if report_schema is not None:

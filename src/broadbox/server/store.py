@@ -85,7 +85,12 @@ CREATE TABLE IF NOT EXISTS experiments ( -- the experiment log (7.9); rows are n
     finished_at TEXT,
     delivered INTEGER NOT NULL DEFAULT 1,
     client TEXT,
-    channel TEXT
+    channel TEXT,
+    slow INTEGER NOT NULL DEFAULT 0,     -- 1: answered `state: running` before its report existed (7.5, 14.2)
+    reference TEXT,                      -- a pending experiment's reference (14.2): the creator's, or one issued here
+    announced INTEGER NOT NULL DEFAULT 0, -- 1: its finish was listed in a tool result's `finished` (7.1)
+    finish_ord INTEGER,                  -- a slow experiment's place in the run's order when it finished
+    late_report TEXT                     -- a report that arrived after the row was abandoned: kept, never charged
 );
 CREATE INDEX IF NOT EXISTS experiments_request ON experiments (request_digest, status);
 CREATE TABLE IF NOT EXISTS noise_counts (key_id TEXT PRIMARY KEY, draws INTEGER NOT NULL);   -- host only
@@ -162,10 +167,14 @@ class Store:
             self._db.execute("PRAGMA journal_mode=WAL")
             self._db.execute("PRAGMA synchronous=FULL")
             self._db.executescript(SCHEMA)
-            # A run opened before files inside reports were built (2026-11-26) lacks the column.
+            # A run opened before files inside reports (2026-11-26) or slow experiments (2026-12-01) were built
+            # lacks their columns.
             columns = {r[1] for r in self._db.execute("PRAGMA table_info(experiments)").fetchall()}
-            if "files" not in columns:
-                self._db.execute("ALTER TABLE experiments ADD COLUMN files TEXT")
+            for name, kind in (("files", "TEXT"), ("slow", "INTEGER NOT NULL DEFAULT 0"), ("reference", "TEXT"),
+                               ("announced", "INTEGER NOT NULL DEFAULT 0"), ("finish_ord", "INTEGER"),
+                               ("late_report", "TEXT")):
+                if name not in columns:
+                    self._db.execute(f"ALTER TABLE experiments ADD COLUMN {name} {kind}")
 
     @contextmanager
     def tx(self):

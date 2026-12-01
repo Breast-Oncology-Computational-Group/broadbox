@@ -1,6 +1,5 @@
 # Specification: drug response in one cell line
 Authors: A. Scientist, B. Colleague
-Public release: not without my consent (default)
 
 ## 1. What should the agent discover?
 Question: From a limited number of measurements, can the agent learn how this cell line responds to drugs
@@ -13,7 +12,7 @@ fraction of cells alive relative to untreated wells. Control wells are not in th
 excluded.
 Oracle (where the feedback comes from): recorded measurements
 The hidden system is: a real physical system (default)
-The agent is told it is: the real thing, with coded names (default)
+The agent is told it is: the real thing, with coded names
 Hidden information
 - The agent knows from the start: the 40 coded compound names, their target classes, the eight doses, and
   which 10 compounds are held out.

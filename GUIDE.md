@@ -18,7 +18,7 @@ and the platform that runs and evaluates AI agents within them.
 4. **If you like, watch an agent try it.** Open a new agent window and paste in the lines your assistant gives
    you. See what experiments it runs, where it gets stuck, and whether it finds any unexpected shortcuts.
 5. **You submit** 2 files: a public one with your specification and any code the agent can access, and a private
-   one with your data and the answers used to score the agent, accessible only to the BroadBox core team.
+   one with your data and the answers used to score the agent, which the agent never sees.
 
 ## The six questions
 
@@ -27,7 +27,7 @@ The example is an imagined unpublished screen of 40 compounds at 8 doses in one 
 | Question | What you decide | In the example |
 |---|---|---|
 | 1. What should the agent discover? | One specific thing to find out: a mechanism, a rule, or something to predict | This cell line's dose-response patterns, and how untested compounds would respond |
-| 2. What system will it investigate, and what stays hidden? | Where the feedback comes from; what the agent is told about it (real names, or coded so it cannot look them up); what the agent knows at the start, learns by experimenting, or never sees | A real screen, with coded compound names and each one's target class. Ten compounds held back for scoring so the agent can't measure them |
+| 2. What system will it investigate, and what stays hidden? | Where the feedback comes from; what the agent is told about it (real names by default; coded names only when, for example, the data are already published); what the agent knows at the start, learns by experimenting, or never sees | A real screen, with the compounds' real names and each one's target class. Ten compounds held back for scoring so the agent can't measure them |
 | 3. What experiments can it run? | What it can test or change (a sample, or an intervention such as a knockout), what comes back, and how many experiments it may run | Request: compound 17 at 1 µM<br>Sandbox returns: fraction of cells that survived<br>Budget: 60 |
 | 4. What should it submit? | Each part of the final answer, and whether it is scored, judged by experts, or only read by reviewers | Predicted viability for the held-out compounds (scored) & a few sentences on the patterns it found (read by reviewers) |
 | 5. How will we evaluate success? | What the answer is compared with (true values, held-out results or new measurements), the main score, and any shortcuts that should score badly | How well predictions rank the held-out compounds by potency. Predicting the average curve should score clearly worse |
@@ -38,3 +38,6 @@ scientific evidence: what the evaluation measures, how guesses and known approac
 experiments are informative. These comparisons are useful, not entry requirements. You do not need to know
 the best answer or have a working solution. A strong result against a simulation or predictive model is
 not necessarily a discovery about real biology; describe the evidence that connects the two.
+
+If you want to do something the starter doesn't seem to support, or you're not sure whether it does, talk to us
+at the event. We can usually figure out a way.

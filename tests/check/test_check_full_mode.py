@@ -25,7 +25,7 @@ def test_full_mode_without_docker_says_so_and_tests_nothing(sandbox, monkeypatch
 
 def test_the_backend_option_belongs_to_full_mode(sandbox, capsys):
     assert cli.main(["check", "--backend", "worker", str(sandbox("nutrient-effects-fixed"))]) == 3
-    assert "`--backend` is used together with `--full`" in capsys.readouterr().err
+    assert "`--backend` and `--gpus` are used together with `--full`" in capsys.readouterr().err
 
 
 @pytest.fixture(scope="module")

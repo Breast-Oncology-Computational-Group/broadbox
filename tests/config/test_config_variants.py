@@ -149,7 +149,6 @@ def test_writing_a_default_explicitly_does_not_change_the_digest():
     data = recorded()
     data["repeats"] = "same"
     data["results"][0]["role"] = "primary"
-    data["release"] = {"public_review": False}
     assert read(data).sandbox.task().variant("default").config_digest == base
 
 

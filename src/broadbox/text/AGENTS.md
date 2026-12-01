@@ -40,7 +40,8 @@ arguments. Nothing here imports `broadbox.runtime`, `broadbox.replay` or `broadb
 
 1. **Run rules version 3** (2 added the notebook protocol; 3 adds the tools' arguments). The change of 2026-11-18 replaces 12.4's notebook lines ("Keep your notebook as you
    work..." and "A final submission is accepted only after your notebook has at least one entry.") with the
-   whole notebook protocol in a block "Notebook and reasoning": initial theory, a `rationale` on every
+   whole notebook protocol in a block headed "Notebook" (until version 5, "Notebook and reasoning", which made
+   Claude Opus 5.5 at effort max refuse every starter example as `reasoning_extraction`; `text/platform.py`): initial theory, a `rationale` on every
    experiment, entries after results (not gated), a final entry, the three enforced gates, that each refusal is
    free, that the notebook and the experiment log are reviewed together, and the four behaviours a good
    notebook shows (never how it is scored). A budget-0 variant gets its own block with the one gate. Every

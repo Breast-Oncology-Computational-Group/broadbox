@@ -21,12 +21,7 @@ def test_the_sentence_is_exact():
 
 @pytest.mark.parametrize("mutate, path", [
     (lambda d: d.update(budget_advisory=True), "budget_advisory"),
-    (lambda d: d["experiment"].update(price=2), "experiment.price"),
     (lambda d: d["experiment"].update(minimum=1), "experiment.minimum"),
-    (lambda d: d["experiment"].update(one_at_a_time=True), "experiment.one_at_a_time"),
-    (lambda d: d["experiment"].update(one_at_a_time=False), "experiment.one_at_a_time"),
-    (lambda d: d.update(variants=[{"name": "a", "experiment": {"one_at_a_time": True}}]),
-     "variants[0].experiment.one_at_a_time"),
     (lambda d: d["experiment"].update(notes_schema={"type": "object"}), "experiment.notes_schema"),
     (lambda d: d["experiment"].update(request_file={"max_mib": 5}), "experiment.request_file"),
     (lambda d: d.update(repeatability={"experiments": "exact"}), "repeatability"),
@@ -61,8 +56,6 @@ def test_the_sentence_is_exact():
      "final_submission.fields.effects.placeholders"),
     (lambda d: d.update(held_out={"s": {"mode": "secret", "kind": "new_world", "cases": "instances"}}),
      "held_out.s.strict"),
-    (lambda d: d.update(held_out={"s": {"mode": "listed", "kind": "new_condition", "cases": "instances",
-                                        "resolution": {"x": {"abs": 0.1}}}}), "held_out.s.resolution"),
     (lambda d: d.update(variants=[{"name": "a", "withholds": "the hint"}]), "variants[0].withholds"),
     (lambda d: d.update(variants=[{"name": "a"}, {"name": "b", "after": "a", "carries": "notebook"}]),
      "variants[1].after"),
@@ -184,7 +177,8 @@ def test_every_entry_has_a_built_mark():
     marks = availability()
     assert set(marks) == set(entry_paths())
     assert marks["oracle.replay"] and marks["oracle.model"] and marks["variants"] and marks["tasks"]
-    assert not marks["stages"] and not marks["lab_batch"] and not marks["experiment.price"]
+    assert not marks["stages"] and not marks["lab_batch"]
+    assert marks["experiment.price"] and marks["sandbox_network"]          # both built on 2026-12-01
 
 
 def test_recorded_example_with_entries_not_built_still_reads():
@@ -195,14 +189,20 @@ def test_recorded_example_with_entries_not_built_still_reads():
     assert result.sandbox.task().variant("default").budget == 60
 
 
-def test_one_at_a_time_is_a_known_entry_that_is_false_when_it_is_not_written():
+def test_one_at_a_time_is_a_built_entry_that_is_false_when_it_is_not_written():
     # Decision D24 of 2026-11-19: `experiment.one_at_a_time` is a Boolean entry, false by default, that a variant
-    # may override. Version 0.1 builds none of it and only recognises it.
+    # may override. Built with slow experiments (`tests/server/test_server_slow_experiments.py`).
     result = read(nutrient())
     assert result.problems == ()
     assert result.sandbox.task().variant("default").effective["experiment"]["one_at_a_time"] is False
     assert "experiment.one_at_a_time" in entry_paths()
-    assert availability()["experiment.one_at_a_time"] is False
+    assert availability()["experiment.one_at_a_time"] is True
+    data = nutrient()
+    data["variants"] = [{"name": "careful", "experiment": {"one_at_a_time": True}}, {"name": "plain"}]
+    result = read(data)
+    assert result.problems == ()
+    assert result.sandbox.task().variant("careful").experiment.one_at_a_time is True
+    assert result.sandbox.task().variant("plain").experiment.one_at_a_time is False
     # Written with a value that is no Boolean, it is still this entry and never an unknown one.
     data = nutrient()
     data["experiment"]["one_at_a_time"] = "yes"

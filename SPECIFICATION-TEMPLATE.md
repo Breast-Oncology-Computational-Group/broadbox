@@ -1,6 +1,5 @@
 # Specification: <the name of the sandbox>
 Authors: <who built it>
-Public release: not without my consent (default)
 
 ## 1. What should the agent discover?
 Question: <the specific unknown: a mechanism, a rule, or something the agent should learn to predict>

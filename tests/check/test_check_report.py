@@ -84,8 +84,8 @@ def test_counts_are_per_test_and_a_test_this_version_does_not_run_is_never_a_pas
     counts = result.report["counts"]
     policy = load_policy()
     assert sum(counts[k] for k in ("pass", "hard_failure", "flag", "skipped", "unchecked", "error", "not_run")) \
-        == len(policy.tests) == 77
-    assert counts["not_run"] == len([t for t in policy.tests.values() if not t.built]) == 17      # B11, E8 built
+        == len(policy.tests) == 78
+    assert counts["not_run"] == len([t for t in policy.tests.values() if not t.built]) == 16      # A14 built
     assert counts["hard_failure"] == counts["error"] == 0
     not_run = {t["id"] for t in result.report["not_run_in_this_version"]}
     for test_id, entry in by_id(result).items():
@@ -137,8 +137,9 @@ def test_the_review_sheet_holds_what_check_measured(recorded):
     assert "40 compound values, 8 dose values, 3 replicates per condition, every combination measured" in sheet
     # The options it says the sandbox does not use are only ones this version builds (no stages, prices, minimum,
     # undetermined answers), in the readable report and in both JSON copies of the sheet.
-    offered = ("Options BroadBox has that your sandbox does not use: versions, judged parts, an experiment limit, "
-               "new measurements on a repeat, give-away words, repeated scoring, a program as the answer.")
+    offered = ("Options BroadBox has that your sandbox does not use: versions, judged parts, prices, an experiment limit, "
+               "new measurements on a repeat, give-away words, repeated scoring, a program as the answer, "
+                   "network for your code.")
     for copy in (sheet, result.report["variants"][0]["review_sheet"], " ".join(result.text.split())):
         assert offered in copy
     facts = result.report["variants"][0]["facts"]

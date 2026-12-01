@@ -1,6 +1,5 @@
 # Specification: decay predictor
 Authors: A. Scientist
-Public release: not without my consent (default)
 
 ## 1. What should the agent discover?
 Question: How does an invented signal fall after a pulse, well enough to predict the readings of experiments the

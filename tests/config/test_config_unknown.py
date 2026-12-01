@@ -14,6 +14,14 @@ def only(result, kind):
     return found
 
 
+def test_release_is_an_unknown_entry(write_sandbox):
+    """`release.public_review` was removed on 2026-11-30 (src/broadbox/AGENTS.md, deliberate differences)."""
+    data = recorded()
+    data["release"] = {"public_review": True}
+    [p] = only(write_sandbox(data), "unknown_entry")
+    assert p.path == "release"
+
+
 def test_unknown_top_level_entry_suggests_the_spelling(write_sandbox):
     data = recorded()
     data["budjet"] = data.pop("budget")
@@ -40,7 +48,6 @@ def test_entry_written_at_the_wrong_level_points_to_its_place(write_sandbox):
     (lambda d: d["results"][0].update(diretcion="higher"), "results[0].diretcion", "direction"),
     (lambda d: d["final_submission"]["fields"]["claims"].update(max_char=10),
      "final_submission.fields.claims.max_char", "max_chars"),
-    (lambda d: d.update(releases={"public_review": True}), "releases", "release"),
     (lambda d: d.update(final_evaluation={"seed": 3}), "final_evaluation.seed", "seeds"),
 ])
 def test_unknown_nested_entries(write_sandbox, mutate, path, suggestion):

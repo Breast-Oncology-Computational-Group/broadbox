@@ -23,6 +23,9 @@ def register(subparsers) -> None:
     parser.add_argument("--backend", choices=("docker", "worker"), default=None,
                         help="for BroadBox's maintainers, with --full: `worker` runs full mode's tests through a "
                              "local worker process with no container")
+    parser.add_argument("--gpus", default=None,
+                        help="with --full: GPUs the sandbox's code may use, as docker run --gpus names them (all, 1, "
+                             "device=0); its calls then run in the worker's own process")
     parser.add_argument("--json", action="store_true", help="print the JSON report in place of the readable one")
     parser.add_argument("--no-write", action="store_true",
                         help="write nothing into the folder: no report file, no draft, no measured values of notes")
@@ -41,8 +44,8 @@ def register(subparsers) -> None:
 def run(args) -> int:
     from broadbox.check import docker_available, run_check
 
-    if args.backend and not args.full:
-        print("`--backend` is used together with `--full`.", file=sys.stderr)
+    if (args.backend or args.gpus) and not args.full:
+        print("`--backend` and `--gpus` are used together with `--full`.", file=sys.stderr)
         return EXIT_NOT_RUN
     mode, backend = ("full", args.backend or "docker") if args.full else ("quick", "inline")
     if backend == "docker" and not docker_available():
@@ -59,6 +62,6 @@ def run(args) -> int:
                   "E3 or F2, or a level: static, functional, semantic, leak.", file=sys.stderr)
             return EXIT_NOT_RUN
     result = run_check(args.folder, mode=mode, backend=backend, write=not args.no_write, only=only,
-                       depth=args.depth)
+                       depth=args.depth, gpus=args.gpus)
     print(json.dumps(result.report, indent=1, ensure_ascii=False) if args.json else result.text)
     return result.exit_code

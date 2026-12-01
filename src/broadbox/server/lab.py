@@ -31,25 +31,52 @@ def report_path(number: int) -> str:
 
 # A temporary name starts with ".", which no report file's name may (report_files.NAME), so writing one file
 # never replaces another.
+# The lab folder is read by the agent, which may run as another user (an agent container as uid 1000 beside a
+# box server running as the host's user): every folder is 755 and every file 644 whatever the umask, and all of
+# it stays owned by the box server's user, so the agent can read it and change nothing.
+FILE_MODE, FOLDER_MODE = 0o644, 0o755
+
+
+def _folder(path: Path) -> None:
+    missing = []
+    p = path
+    while not p.exists():
+        missing.append(p)
+        p = p.parent
+    path.mkdir(parents=True, exist_ok=True)
+    for made in missing:
+        try:
+            os.chmod(made, FOLDER_MODE)
+        except OSError:
+            pass
+
+
 def _write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    _folder(path.parent)
     tmp = path.with_name("." + path.name + ".tmp")
     tmp.write_text(text, encoding="utf-8")
+    os.chmod(tmp, FILE_MODE)
     os.replace(tmp, path)
 
 
 def _write_bytes(path: Path, data: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    _folder(path.parent)
     tmp = path.with_name("." + path.name + ".tmp")
     tmp.write_bytes(data)
+    os.chmod(tmp, FILE_MODE)
     os.replace(tmp, path)
 
 
 class LabFolder:
     def __init__(self, folder):
         self.folder = Path(folder)
-        (self.folder / "experiments").mkdir(parents=True, exist_ok=True)
-        (self.folder / "public").mkdir(parents=True, exist_ok=True)
+        _folder(self.folder)
+        try:
+            os.chmod(self.folder, FOLDER_MODE)
+        except OSError:
+            pass
+        _folder(self.folder / "experiments")
+        _folder(self.folder / "public")
 
     def write_description(self, description: dict) -> None:
         _write(self.folder / "description.json", compact(plain(description)) + "\n")
@@ -80,8 +107,11 @@ class LabFolder:
 
     def append_log(self, line: dict) -> None:
         path = self.folder / "experiments.jsonl"
+        new = not path.exists()
         with path.open("a", encoding="utf-8") as f:
             f.write(compact(plain(line)) + "\n")
+        if new:
+            os.chmod(path, FILE_MODE)
 
     def write_notebook(self, entries) -> None:
         _write(self.folder / "notebook.md", notebook_markdown(entries))

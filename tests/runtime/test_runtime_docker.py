@@ -324,3 +324,22 @@ def test_a_files_folder_that_cannot_be_staged_is_a_fault_and_no_staged_copy_outl
         assert not list(backend._stage_root().glob("files-*"))
     finally:
         backend.close()
+
+
+def test_gpus_reach_the_sandbox_and_evaluation_containers_and_never_the_public_one(make_sandbox):
+    argv = docker.run_command("img:1", task="default", variant="v", role="sandbox", access="experiment", gpus="all",
+                              worker_flags=["--in-process"])
+    assert argv[argv.index("--gpus") + 1] == "all" and argv[-1] == "--in-process"
+    assert argv.index("--gpus") < argv.index("img:1")
+    assert "--gpus" not in docker.run_command("img:1", task="t", variant="v", role="sandbox", access="experiment")
+    folder = make_sandbox()
+    variant = read_sandbox(folder).sandbox.task().variant("default")
+    backend = docker.DockerBackend(folder, image="img:1", variant_config=variant, gpus="device=0")
+    try:
+        for channel in ("sandbox", "evaluation"):
+            argv = backend.argv(channel)
+            assert argv[argv.index("--gpus") + 1] == "device=0" and argv[-1] == "--in-process"
+        public = backend.argv("public")
+        assert "--gpus" not in public and "--in-process" not in public
+    finally:
+        backend.close()

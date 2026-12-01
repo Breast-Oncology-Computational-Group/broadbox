@@ -81,8 +81,7 @@ def limit_reached_problem(limit, made) -> dict:
 
 def experiment_running_message(number) -> str:
     """The code `experiment_running` of contract 7.4 (decision D24): `experiment.one_at_a_time` is on and an
-    experiment of the run is still running. The setting is part of build step 6, so nothing produces this
-    message in this version; it is here so that the closed list of codes stays complete."""
+    experiment of the run is still running."""
     return (f"{REFUSED} Experiment {format_number(number)} of this run is still running, and this run makes one "
             "experiment at a time. Call status with wait_seconds: it returns when that experiment finishes.")
 
@@ -90,6 +89,40 @@ def experiment_running_message(number) -> str:
 def experiment_running_problem(number) -> dict:
     return problem("run_experiment", "no experiment of this run still running",
                    f"experiment {format_number(number)} is running")
+
+
+def running_message(number, *, waiting_for_same: bool = False) -> str:
+    """A `run_experiment` result with `state: running` (7.5, 14.2): the experiment has its number and no report
+    yet. With `waiting_for_same`, the agent sent a request identical to one still running."""
+    n = format_number(number)
+    first = (f"The same request is already running as experiment {n}; this call is not charged. "
+             if waiting_for_same else f"Experiment {n} is still running. ")
+    return (first + "Call status with wait_seconds to wait for it, or keep working: when it finishes, your next "
+            "tool result lists it under finished.")
+
+
+def finished_line(number, status: str, folder: str) -> str:
+    """One line of a tool result's `message` for an experiment in its `finished` list (7.1)."""
+    n = format_number(number)
+    if status == "charged":
+        return f"Experiment {n} has finished. Read it with status or in {folder}/."
+    if status == "refused":
+        return f"Experiment {n} was refused by the sandbox and not charged. Read why with status."
+    return f"Experiment {n} ended in a sandbox fault, not your mistake, and was not charged."
+
+
+def wake_message(number, still_running: int) -> str:
+    """The one fixed message a runner sends to wake an agent whose turn ended while experiments were running
+    (contract 12.4, decision D24). Reports are never pasted into it."""
+    return (f"Experiment {format_number(number)} has finished. Read it with the status tool or in the lab folder. "
+            f"Experiments still running: {format_number(still_running)}.")
+
+
+def stopped_running_note(count: int) -> str:
+    """The lock receipt's line when experiments were still running at the lock (14.2)."""
+    if count == 1:
+        return "1 experiment was still running; it was stopped and not charged."
+    return f"{format_number(count)} experiments were still running; they were stopped and not charged."
 
 
 NO_EXPERIMENTS = f"{REFUSED} This run has no experiments. Experiments are closed for the whole run."

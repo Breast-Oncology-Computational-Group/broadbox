@@ -28,7 +28,9 @@ def test_recorded_measurements_file_reads_clean(write_sandbox):
     assert variant.web_access is False
     assert variant.results_to_agent == "after_lock"
     assert variant.framing.origin == "real_physical"
-    assert variant.framing.context == "coded_names"
+    # Contract 5.2's file writes no framing; real names are the default for replay since 2026-12-01 (package
+    # AGENTS.md), where the contract's default was coded names.
+    assert variant.framing.context == "real_names"
     fields = variant.final_submission.fields
     assert list(fields) == ["predictions", "claims"]
     assert fields["predictions"].max == Decimal("1.5")
@@ -46,7 +48,7 @@ def test_recorded_measurements_file_reads_clean(write_sandbox):
     assert variant.final_evaluation.reference_kind == "true_answer"
     eff = variant.effective
     assert eff["notebook"] == {"entry_before_first_experiment": True, "entry_before_submit": "after_last_experiment"}
-    assert eff["release"]["public_review"] is False
+    assert "release" not in eff
     assert variant.config_digest.startswith("sha256:") and len(variant.config_digest) == 71
 
 

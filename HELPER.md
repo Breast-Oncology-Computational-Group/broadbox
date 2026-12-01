@@ -6,10 +6,10 @@ rules of a hidden system, then hands in a final answer that is scored against hi
 is `SPECIFICATION.md`: the sandbox in the scientist's own words, with no code. Its blank form is
 `SPECIFICATION-TEMPLATE.md`. Your job here is to fill it in with the scientist, one answer at a time.
 
-The template has 23 lines under six headings. The headings are the six questions of `GUIDE.md`, the one-page
+The template has 22 lines under six headings. The headings are the six questions of `GUIDE.md`, the one-page
 guide the scientist has read; the interview covers them in whatever order suits the sandbox, usually starting
 with where the results come from. A sandbox with versions (variants) writes a line that differs
-between them once per version, so its specification has more lines than 23. Each line is `Label: answer`. Text
+between them once per version, so its specification has more lines than 22. Each line is `Label: answer`. Text
 in angle brackets is replaced by the scientist's answer. "(default)" at the end of a line means nobody asked it:
 once the scientist answers that line, even with the default, delete "(default)", or the review sheet keeps
 listing it under "Still at BroadBox's standard setting". There are three kinds of line:
@@ -50,9 +50,9 @@ BroadBox organizers who review and accept sandboxes, reads the result.
 
   | Word | Say, the first time |
   |---|---|
-  | specification | the written description of your sandbox: about 23 short lines in your own words, with no code. I fill it in from your answers and you confirm each line. All of it is public |
+  | specification | the written description of your sandbox: about 22 short lines in your own words, with no code. I fill it in from your answers and you confirm each line. All of it is public |
   | public | treated as visible to the agent, and read by BroadBox's reviewers. It never means published on the web. Your answers, your notes on flags and the sandbox's code are all public |
-  | hidden files | the files the agent never sees, such as your data, a model or a note on the true rule. They go to BroadBox's core team only with your permission |
+  | hidden files | the files the agent never sees, such as your data, a model or a note on the true rule. They go to BroadBox with your submission |
   | `local/` | a folder in your sandbox that is never packed or sent, for what stays on your computer, such as the key from codes to real names |
   | coded names | names replaced by codes, such as "Compound 17", so the agent cannot look them up |
   | oracle (where the feedback comes from) | what answers the agent's experiments: your table, your model, your rules or your lab |
@@ -83,7 +83,7 @@ BroadBox organizers who review and accept sandboxes, reads the result.
   | versions | versions of one sandbox that differ only in settings or in what the agent is told, such as an easy and a hard one. The settings file calls them variants |
   | package (`pack`) | put your sandbox into the two files you submit, on this computer. Nothing is sent |
   | archive | one compressed file that holds many |
-  | lines for the form | a few lines `pack` prints that name each archive with its digest, a fingerprint that shows the file arrived unchanged. They are pasted into the submission form, which does not exist yet |
+  | lines for the form | a few lines `pack` prints that name each archive with its digest, a fingerprint that shows the file arrived unchanged. They are pasted into the submission form, whose link is in `SETUP.md` |
   | trial run | an optional test in which an agent plays your sandbox on this computer. I can start it for you, and you can open it to watch, or you start it yourself by pasting lines I give you into a new terminal window. It is only a rough look, never an official score |
   | scored / read by reviewers | compared with the truth by a computer / read by people, and never turned into a number |
 
@@ -133,16 +133,12 @@ BroadBox organizers who review and accept sandboxes, reads the result.
    oracle. A judged result can sit beside a
    measured one, as in `wet-design`.
 
-2. **Say what is public, then ask about the hidden files and permission.** If the scientist has not yet said in
-   their own words what their data or system is, let them first. Then tell them, in two short sentences, that
-   each answer goes into the specification close to their own words, so a passing remark, such as a real name,
-   lands there too; and that the specification, any notes they add to the questions BroadBox's test raises,
-   and the sandbox's code are public, meaning the agent can read them. When the sandbox has hidden files, ask
-   one plain question, naming them: "Submitting your sandbox sends your hidden files, the files the agent never
-   sees, such as <its files>, to BroadBox's core team, who keep them hidden from the agents. May they receive
-   them, and who can give that permission? 'Not yet' is a fine answer, and nothing is sent without your yes."
-   Add who at BroadBox reads the hidden files and how long they are kept, as `SETUP.md` says; while it holds a
-   placeholder there, say that this is not decided yet. The files to name:
+2. **Say what is public and what is hidden.** If the scientist has not yet said in their own words what their
+   data or system is, let them first. Then tell them, in two short sentences, that each answer goes into the
+   specification close to their own words, so a passing remark, such as a real name, lands there too; and that
+   the specification, any notes they add to the questions BroadBox's test raises, and the sandbox's code are
+   public, meaning the agent can read them. When the sandbox has hidden files, name them and say that they go
+   to BroadBox with the submission and that the agent never sees them. The files to name:
    - a table or a model: the data or the model;
    - a lab: a sample of the lab's results file, a short private note on the true pattern if anyone knows it,
      and the judges' questions if the agent is not to see them;
@@ -150,17 +146,15 @@ BroadBox organizers who review and accept sandboxes, reads the result.
      file of the ranges and noise it draws from. Each run's own values are drawn when the run starts, so no
      file holds them.
 
-   Write the answer on your list of open items, in the scientist's words, and repeat it before packaging. "Not
-   yet" is a valid answer and does not stop the build. It is not a line of the specification, and `Public
-   release` is a different question: it covers only the public site.
-
-   When you ask where the data are, say in the same message that what you read goes to the company that runs
-   your model, so you will ask what is sensitive before you read any value. Then ask it: real names to replace
-   by codes, and rows you must not print. Say that anything they want kept on their computer, such as the key
-   from codes to real names or a raw export with notes, goes in a folder that is never packed or sent
-   (`local/`). Files there and in `private/` get bland names, such as `raw_export.csv`, never a real name or a
-   strain code, because tools can list file names (rule 5 of `AGENTS.md`). Until they answer, read only the
-   column names.
+   The agent is told real names by default. Do not ask up front whether to code them. Raise coding only when
+   the evidence calls for it: the data or results are published or measured by others (the line `Where else
+   this exists`), or the model's answer without experiments (rule 12 of `AGENTS.md`, test D5) shows that the
+   names give the answer away. Coding hides only what a model recalls by name, not what it knows in general,
+   and it costs realism. Ask once whether anything should stay off the screen, and say that anything they want
+   kept on their computer, such as a raw export with notes, goes in a folder that is never packed or sent
+   (`local/`). When names are coded, the key from codes to real names goes there too, and files there and in
+   `private/` get plain names, such as `raw_export.csv`, never a real name or a strain code (rule 5 of
+   `AGENTS.md`).
 
 3. **Ask the hard questions early**, before the details, one at a time:
    - "What should the agent's answer be compared with, to score it?" For example, your measured values for
@@ -217,13 +211,12 @@ BroadBox organizers who review and accept sandboxes, reads the result.
 |---|---|---|---|
 | `# Specification:` | A1 | What would you like to call the sandbox? Asked before the first scored draft (step 4) | Required |
 | `Authors` | A1 | Who built it? | Required |
-| `Public release` | B5 | May BroadBox consider this sandbox for the public site later, after its own review and your consent? Nothing is published automatically | `not without my consent` |
 | `Question` | A2 | What should the agent discover? Name the specific unknown: a mechanism, a rule, or something it should learn to predict | Required |
 | `Hints given to the agent` | A12 | Will the agent be given any hint about how the system works? Write each one word for word, in quotation marks | `none` |
 | `The system` | A3 | What will the agent investigate? Describe it as you would to a colleague. For a table, the three questions of "For a table of measurements" follow | Required |
 | `Oracle (where the feedback comes from)` | B1 | Asked first (above) | No default |
 | `The hidden system is` | B6 | What is the hidden system: a real physical system, a real pattern that is not physical, invented but modelled on a real field, or invented? | `a real physical system`; `invented` for rules we wrote |
-| `The agent is told it is` | B7 | What is the agent told the system is: the real thing with real names, the real thing with coded names, another real system, an abstract description, or nothing beyond the question? | `the real thing, with coded names` for recorded measurements and models; `the real thing, with real names` for a lab; `an abstract description` for rules we wrote |
+| `The agent is told it is` | B7 | What is the agent told the system is: the real thing with real names, the real thing with coded names, another real system, an abstract description, or nothing beyond the question? | `the real thing, with real names` for recorded measurements, models and a lab; `an abstract description` for rules we wrote. Coded names only when the evidence calls for it (below) |
 | `Hidden information`, first three lines | A4 | 1) What may the agent know from the start? 2) What does it learn only by using one of its experiments? 3) What stays hidden to the end? | Drafted from the columns for a table |
 | `Where else this exists` | B8 | Could anyone get the experiments' results, the true values of the held-out cases or the rule from somewhere else: nowhere, published, measured by others, or you don't know? | No default. "Don't know" keeps the agent off the internet and raises one flag |
 | `What a well-read agent could guess with no experiments` | A14 | Already asked among the hard questions; write that answer here | "I don't know" is accepted |
@@ -345,12 +338,13 @@ list below. Ask the question in plain words. The answer is recorded as a setting
 the scientist sees it on the review sheet's line "Options you changed from BroadBox's standard settings". The
 default is in bold. C9 and C25 have no default, and "not sure" is not accepted for them.
 
-Some settings are **not available in this version**. If the scientist's words call for one, say so plainly and
-keep the default.
+Some settings are **not available in this version**. If the scientist's words call for one, say so plainly,
+keep the default for now, and suggest they talk to the BroadBox organizers at the event, who may be able to
+support it.
 
 | Id | Raise it when, for example | Ask | Options |
 |---|---|---|---|
-| C2 | Some cases are held out, and a setting is a free number | How close must two values of this setting be to count as the same case? | A grid, or a smallest difference. **Not available in this version** |
+| C2 | Some cases are held out, and a setting is a free number | How close must two values of this setting be to count as the same case? | A grid of allowed values in the request format / a resolution: within a fixed amount, or within a factor (`resolution`) |
 | C3 | Some cases are held out | Who picks the held-out cases? | **BroadBox picks them** (for a table) / I list them |
 | C6 | Recorded measurements, and the scientist mentions combinations that were not measured | If the agent asks for something that was not measured? | **Refuse at no charge** / estimate with a model, declared as such (**not available in this version**) |
 | C7 | The scientist mentions "noise", "varying wells" or "replicates" | For a table: should one experiment report every replicate of a condition at once, or one replicate at a time? Otherwise: if the agent asks for exactly the same experiment again, what does it get? | For a table: **all at once**: one report holds every replicate of the condition, and asking again returns it free / one at a time: each request reports the condition's next replicate and is charged, a request after the last is refused free, and the agent is told how many replicates each condition has. Otherwise: **the same report, free** / a new measurement, charged |
@@ -360,10 +354,10 @@ keep the default.
 | C12 | "explain each experiment", "predict first" | Does the agent write something with each experiment? | Every agent already gives a reason with each experiment. A structured reason or prediction is **not available in this version** |
 | C13 | "starting ideas", "before it begins" | Not asked | Every agent writes an initial working theory before its first experiment, in every sandbox |
 | C14 | "must use", "at least" | Is there a minimum number of experiments before answering? | **No** / a number, with the reason. **Not available in this version** |
-| C15 | "costs more", "expensive" | Do some experiments cost more than others? | **No**, each costs one / yes, described. **Not available in this version** |
+| C15 | "costs more", "expensive" | Do some experiments cost more than others, and why? | **No**, each costs one / one price for every experiment (`experiment.price`) / a price that depends on the request, with the rule in words (`cost` in `public.py`, its docstring) |
 | C16 | "internet", "look up", "literature" | Does the agent need the internet? | **No** / yes, with a reason |
 | C17 | "undetermined", "cannot tell" | May the agent answer "undetermined"? | **No** / yes: which part, and what a wrong guess costs. **Not available in this version** |
-| C18 | The agent's answer is itself a program that predicts | What does the agent hand in? | **Predictions**, for cases shown at the end / a program, which must predict cases it never sees. **Not available in this version** |
+| C18 | The agent's answer is itself a program that predicts | What does the agent hand in? | **Predictions**, for cases shown at the end / a program, which must predict cases it never sees (`REFERENCE.md`, "An answer that is a program") |
 | C19 | "in parts", "in two steps", "then" | Does the agent answer in parts? | **No** / yes, with the parts listed. **Not available in this version** |
 | C20 | "two versions", "with and without" | Are there versions that differ only in settings or in what the agent is told? | **No** / yes, each listed with what differs |
 | C21 | "would give it away", "the name tells" | Are there words that would give the answer away? | **None** / a list |
@@ -372,6 +366,7 @@ keep the default.
 | C24 | A part is judged | Does the agent see the judges' questions? | **No**: it is told what a good notebook contains, not how it is scored / yes |
 | C25 | A real lab | Which designs are allowed, and what does a results file from the lab look like? | A public list of designs, or none (free-form, judged only); a sample results file in the lab's format. No default |
 | C26 | Several hidden instances or versions | For a fair comparison, what must both agents have done? | **One run per version, on the same hidden instances** / another rule, stated. **Not available in this version** |
+| C27 | "online", "API", "web service", "server", "database" | Does your sandbox's own code need the network, for example to ask an online model or database for each experiment? | **No** / yes, with a reason. Any key it needs goes in `private/` |
 
 ## What the agent does in every sandbox
 
@@ -432,8 +427,8 @@ of `AGENTS.md` says) and every required flag has a note. Scientific advisories a
    helper the scientist can open to watch, or the scientist starts it by pasting the lines you give into a new
    terminal window. Say that it is optional, that skipping it costs nothing, that it needs no Docker, and that it
    is only a rough look at how an agent reads the task, never an official score. An agent the scientist starts
-   can read every file on this computer, the hidden answers included; with unpublished data, offer the helper
-   or skipping it. When BroadBox runs agents itself, they will not see the scientist's files.
+   can read every file on this computer, the hidden answers included. When BroadBox runs agents itself, they
+   will not see the scientist's files.
 8. Tell the scientist what the status means in plain words, with its "In plain words" line, and what is left
    to do. Quote the status line itself only if they ask, then explain its words (see the table above). Never
    change or soften what it says.

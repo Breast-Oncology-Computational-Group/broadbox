@@ -444,6 +444,44 @@ class WebAccess(Spec):
         return MISSING
 
 
+class SandboxNetwork(Spec):
+    """`sandbox_network` (a starter addition of 2026-12-01, package AGENTS.md): whether the sandbox's own code may
+    reach the network in its containers. Shaped as `web_access` is, so `true` alone is never a value."""
+    expect = '`false`, or `{"reason": "..."}`'
+
+    def check(self, value, path, ctx):
+        if value is False:
+            return False
+        if isinstance(value, dict):
+            return Obj({"reason": Text()}, required=("reason",)).check(value, path, ctx)
+        if value is True:
+            ctx.invalid(path, f'`{path}` is `false`, or `{{"reason": "..."}}` with one sentence on why the '
+                        "sandbox's own code needs the network (an online model, database or service); `true` is "
+                        "not a value.")
+            return MISSING
+        ctx.wrong_type(path, self.expect, value)
+        return MISSING
+
+
+class ResolutionRule(Spec):
+    """One field's rule in `held_out.<set>.resolution` (5.6, 9.2): exactly one of `ratio` (above 1) or `abs`
+    (above 0) for a number, or `hamming` or `edit` (a whole number from 1) for text. Built 2026-12-01."""
+    expect = '`{"ratio": r}`, `{"abs": a}`, `{"hamming": k}` or `{"edit": k}`'
+    RULES = {"ratio": Number(above=1), "abs": Number(above=0), "hamming": Number(whole=True, minimum=1),
+             "edit": Number(whole=True, minimum=1)}
+
+    def check(self, value, path, ctx):
+        if not isinstance(value, dict) or not value:
+            ctx.wrong_type(path, self.expect, value)
+            return MISSING
+        out = Obj(self.RULES).check(value, path, ctx)
+        if out is not MISSING and len(value) != 1:
+            ctx.invalid(path, f"`{path}` holds one rule: {self.expect}. It names "
+                        + ", ".join(f"`{k}`" for k in value) + ".")
+            return MISSING
+        return out
+
+
 class RequestFile(Spec):
     expect = '`false`, or `{"max_mib": <number>}`'
 
@@ -839,8 +877,7 @@ HELD_OUT = Obj({
     "cases": Cases(),
     "unit": Text(),
     "same_case": ListOf(Text(), min_items=1, unique=True),
-    "resolution": MapOf(Obj({"ratio": Number(above=1), "abs": Number(above=0), "hamming": Number(whole=True,
-                        minimum=1), "edit": Number(whole=True, minimum=1)}), available=False),
+    "resolution": MapOf(ResolutionRule()),
     "order": Enum(["sorted", "as_given"], default="sorted"),
     "strict": Enum(["zero_overlap", "report_only"], default="zero_overlap"),
     "reveal_inputs": Text(available=False, default="never"),
@@ -888,7 +925,7 @@ STAGE = Obj({
 
 # --- Variants and tasks (sections 5.9, 5.11) ----------------------------------------------------------------
 
-TASK_FORBIDDEN = ("authors", "release", "check_notes", "tasks")
+TASK_FORBIDDEN = ("authors", "check_notes", "tasks")
 
 
 class VariantList(Spec):
@@ -1073,15 +1110,16 @@ CATALOGUE = Obj({
     "budget": Number(minimum=0, variant=True),
     "budget_advisory": Bool(variant=True, available=False, default=False),
     "experiment": Obj({
-        "price": Number(minimum=0, variant=True, available=False, default=1),
+        "price": Number(minimum=0, variant=True, default=1),
         "request_schema": JsonSchemaSpec("request"),
         "report_schema": JsonSchemaSpec("report"),
         "limit": Number(whole=True, minimum=1, variant=True),
         "minimum": Number(whole=True, minimum=0, variant=True, available=False, default=0),
-        "max_seconds": Number(above=0, maximum=240, default=60,
-                              max_reason="Slower experiments use the pending path (section 7)."),
-        # Decision D24 (2026-11-19): one experiment of a run at a time. Part of build step 6.
-        "one_at_a_time": Bool(variant=True, available=False, default=False),
+        # Decision D24 (2026-11-19, built 2026-12-01): no fixed ceiling. A call still running after 30 seconds
+        # replies `running` and goes on; the reader refuses a value above `limits.run_minutes` (contract 5).
+        "max_seconds": Number(above=0, default=60),
+        # Decision D24: one experiment of a run at a time.
+        "one_at_a_time": Bool(variant=True, default=False),
         "notes_schema": JsonSchemaSpec("request", available=False),
         "bulk_fields": ListOf(Obj({"field": Text(), "format": Enum(["json", "csv", "npz"])},
                                   required=("field", "format"))),
@@ -1104,6 +1142,7 @@ CATALOGUE = Obj({
         "report_bytes": Number(whole=True, minimum=1, variant=True, available=False, default=5_000_000),
     }, namespace=True),
     "web_access": WebAccess(variant=True, default=False),
+    "sandbox_network": SandboxNetwork(default=False),
     "final_submission": Obj({"fields": FieldsSpec(FieldSpec(), min_items=1)}, namespace=True),
     "executor": Obj({
         "cpus": Number(above=0, maximum=EXECUTOR_CEILINGS["cpus"], max_reason=_CEILING),
@@ -1157,7 +1196,6 @@ CATALOGUE = Obj({
     "stages": ListOf(STAGE, min_items=1, available=False),
     "check_notes": ListOf(Obj({"test": Text(), "variant": TextOrNull(), "note": Text(), "by": NoteBy(),
                                "measured": AnyValue()}, required=("test", "note"))),
-    "release": Obj({"public_review": Bool(default=False)}, namespace=True),
     "lab_batch": AnyObject(available=False),
 })
 

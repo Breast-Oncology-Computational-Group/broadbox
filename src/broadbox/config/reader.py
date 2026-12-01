@@ -32,7 +32,7 @@ FILE_NAME = "sandbox.json"
 RESULT_NAME = re.compile(r"^[A-Za-z0-9_]+$")
 
 ORIGIN_BY_KIND = {"dry": "invented"}
-CONTEXT_BY_KIND = {"replay": "coded_names", "damp": "coded_names", "wet": "real_names", "dry": "abstract"}
+CONTEXT_BY_KIND = {"replay": "real_names", "damp": "real_names", "wet": "real_names", "dry": "abstract"}
 TRUTH_BY_KIND = {"dry": "invented", "replay": "measured", "wet": "measured", "none": "none"}
 FIELD_DEFAULTS = {"role": "scored", "used_for": "compared with the hidden truth", "abstain": False,
                   "placeholders": True, "required": True}
@@ -121,7 +121,6 @@ def _read(data, folder) -> ReadResult:
     sandbox = Sandbox(
         name=top.get("name"), authors=tuple(top.get("authors", ())),
         folder=Path(folder) if folder is not None else None, tasks=tuple(tasks),
-        release_public_review=top.get("release", {}).get("public_review", False),
         check_notes=tuple(top.get("check_notes", ())), raw=copy.deepcopy(top),
     )
     return ReadResult(sandbox=sandbox, problems=tuple(dedupe(ctx.problems)))
@@ -256,6 +255,7 @@ def _fill_defaults(eff: dict, ctx: Ctx, written: dict) -> dict:
     eff.setdefault("instructions", "instructions.md")
     eff.setdefault("limits", {}).setdefault("report_bytes", 5_000_000)
     eff.setdefault("web_access", False)
+    eff.setdefault("sandbox_network", False)
     elsewhere = eff.setdefault("elsewhere", {})
     elsewhere.setdefault("reports", "no")
     elsewhere.setdefault("held_out", "no")
@@ -329,7 +329,6 @@ def _fill_defaults(eff: dict, ctx: Ctx, written: dict) -> dict:
                 decl.setdefault("folder", name)
                 decl.setdefault("arguments", {})
     eff.setdefault("results_to_agent", "after_lock")
-    eff.setdefault("release", {}).setdefault("public_review", False)
     return eff
 
 
@@ -412,6 +411,14 @@ def _check_variant(eff: dict, written: dict, emit):
             contradiction(at("experiment.minimum"), f"`experiment.minimum` ({minimum}) is above the {affordable} "
                           f"experiments a budget of {budget} buys at a price of {price}, so `submit` could never "
                           "be allowed. Lower the minimum or raise the budget")
+
+    # One experiment longer than the whole run could never finish (contract 5, `experiment.max_seconds`).
+    max_seconds = _num(exp.get("max_seconds"))
+    run_minutes = _num((eff.get("limits") or {}).get("run_minutes"))
+    if max_seconds is not None and run_minutes is not None and max_seconds > run_minutes * 60:
+        contradiction(at("experiment.max_seconds"), f"`experiment.max_seconds` ({max_seconds}) is longer than the "
+                      f"run's time limit, `limits.run_minutes` ({run_minutes} minutes), so such an experiment could "
+                      "never finish. Lower `experiment.max_seconds` or raise `limits.run_minutes`")
 
     # Bulk fields (7.15): each names one top-level field of the report, once.
     bulk = exp.get("bulk_fields") if isinstance(exp.get("bulk_fields"), list) else []
@@ -599,6 +606,12 @@ def _check_variant(eff: dict, written: dict, emit):
         if isinstance(decl.get("cases"), dict) and not replay:
             contradiction(join(h_at, "cases"), "`{\"pick\": n}` is available only with the replay kit "
                           "(`oracle.replay`). Name a `private:<file>` or build the cases in `instances`")
+        same = decl.get("same_case")
+        for field in (decl.get("resolution") or {}) if isinstance(decl.get("resolution"), dict) else ():
+            if isinstance(same, list) and field not in same:
+                contradiction(join(join(h_at, "resolution"), field), f"`{field}` has a resolution but is not in "
+                              f"`same_case` ({', '.join(f'`{f}`' for f in same)}), so no case is compared on it. "
+                              "Add it to `same_case` or remove its resolution")
         if decl.get("mode") == "listed":
             for key in SECRET_ONLY:
                 if key in decl:

@@ -21,14 +21,13 @@ The scientist has read `GUIDE.md`, the one-page guide. It promised them:
 - a review sheet in plain words, and a second AI that did not build the sandbox, which lists problems for you
   to fix or bring to them;
 - an optional trial run, which they start by pasting your lines into a new window for the agent;
-- two files to submit, built from the closest of the four examples, the private one only with their approval,
+- two files to submit, built from the closest of the four examples, the private one hidden from the agent,
   and "public" never meaning published.
 
 The guide does not cover these, so tell the scientist when they come up: a task that experts only judge is
 accepted too; their answers and the sandbox's code count as visible to the agent, so nothing that could give
 the answer away is written without their yes; the trial agent could read their files, hidden answers
-included, so a trial is only a rough look; and the submission form, and who reads the private file, are not
-set yet. Do not contradict the guide. Where the session departs from it, as when the questions come in another
+included, so a trial is only a rough look; and the submission form's link is in `SETUP.md`. Do not contradict the guide. Where the session departs from it, as when the questions come in another
 order, say so.
 
 The `AGENTS.md` files under `src/` are for the people who build BroadBox and do not apply to you.
@@ -161,13 +160,18 @@ which `pack` leaves out.
    It puts the run's address and credential in `~/broadbox-trials/serving.json`, readable only by the scientist,
    until the run ends. One trial at a time: a second one replaces the file.
 2. Read the file `serve` names after "Opening message:" and start the agent with that whole text as its only
-   prompt, nothing added.
+   prompt, nothing added except the one paragraph below for an agent that always has a shell.
    - **Claude Code:** the `broadbox-trial` subagent (`.claude/agents/broadbox-trial.md`). Its only tools are the
      sandbox's own, reached through `uv run broadbox call --bridge`: it cannot read files or run commands, so it
      works from the results alone. Tell the scientist they can open it to watch.
-   - **Any other tool:** do the same if your tool can start a fresh agent, with none of your context, whose only
-     tools come from an MCP server started as `uv run broadbox call --bridge` in this repository's folder.
-     Otherwise give the scientist the lines below.
+   - **Any other tool:** start a fresh agent, with none of your context, on this computer (on Devin, a second
+     Devin on this same machine). If your tool can, give it the sandbox's tools as an MCP server started as
+     `uv run broadbox call --bridge` in this repository's folder, and no other tools. If it always has a shell,
+     add one paragraph after the opening message: it calls the tools only with `uv run broadbox call <tool>
+     '<arguments as JSON>'` from this repository's folder, with `--url` and `--credential` from
+     `~/broadbox-trials/serving.json` (`--list-tools` lists them), and it opens no other file and does not use
+     the web. Tell the scientist that this agent could read the hidden files, so its result is only a rough
+     look. If your tool cannot start a fresh agent on this computer, give the scientist the lines below.
 
 **If the scientist starts it.** Run `uv run broadbox serve` without `--for-helper`. It first prints the
 scientist's five steps (open a new terminal window, paste the `cd` line, start the agent program with its
@@ -176,7 +180,7 @@ file. Then come the address and the credential, the ready-to-paste settings for 
 OpenCode, the agent's folder (`~/broadbox-trials/<run id>`, away from the sandbox and this repository, holding
 only `lab/`, and `submission/` when the answer has files), and the file that holds the agent's first message. Give the steps as printed, with the lines for
 their one agent program under step 3. This agent is not isolated: it can read every file on this computer,
-`private/` and its hidden answers included. Say so; with unpublished data, skipping it is reasonable.
+`private/` and its hidden answers included. Say so: its result is only a rough look.
 
 **Either way**, when the agent locks its answer, the time passes (180 minutes by default) or the run is stopped,
 `serve` evaluates and prints a summary. Show it to the scientist as their own rough look, never an official
@@ -217,23 +221,24 @@ results and never added to them. Nothing in a sandbox asks for any of this.
    | Nothing measured; people judge the answer | `wet-design` (for its judged results) | None. Such a sandbox is accepted and labelled "judged; no objective measure of discovery yet" |
 
 5. **Hidden data.** Ask where the data files are. What BroadBox needs to run and score the sandbox goes in
-   `private/`. What must stay on the scientist's computer goes in `local/`: the key from coded names to real
-   names, raw lab exports with real names or notes, and anything else they want kept there. A file name in
-   either folder never carries a real name, a strain code or anything sensitive: tools, the reviewer's
-   included, can list file names, and `prepare_table.py`, which is public, names the files it reads. Copy the
-   lab's export into `local/` under a bland name such as `raw_export.csv`, and leave the original where it is.
-   Name each file before any code or `sandbox.json` entry refers to it; to rename one later, change every
-   `private:` entry and path that names it, then run `check`. Never commit, print or paste the data, and never
-   copy a hidden value into instructions, descriptions, examples, tests or code.
-   Everything you read or print goes to the company that provides your model and stays in the chat record. So:
-   - before you read any value, ask what is sensitive: names to replace by codes, rows not to print. Until
-     then, read only column names;
-   - names to be coded are handled only inside code and never printed; in the chat, use their codes unless the
-     scientist asks for a real name;
-   - the distinct values of the other columns that will be public (the classes, doses or temperatures the
-     agent will see) are fine to read and list;
-   - value columns (the measurements) are looked at through summaries only: counts, ranges, means;
-   - ask before you read whole rows.
+   `private/`. What should stay on the scientist's computer goes in `local/`: the key from coded names to real
+   names, raw lab exports with notes, and anything else they want kept there. When names are coded so the
+   agent cannot look them up, a file name in either folder never carries a real name or a strain code:
+   `prepare_table.py`, which is public, names the files it reads. Copy the lab's export into `local/` under a
+   plain name such as `raw_export.csv`, and leave the original where it is. Name each file before any code or
+   `sandbox.json` entry refers to it; to rename one later, change every `private:` entry and path that names
+   it, then run `check`. Never commit the data unless the scientist asks for the private folder to go into their
+   private repository (rule 15), and never copy a hidden value into instructions, descriptions,
+   examples, tests or code.
+   The agent is told real names by default (BroadBox's default since 2026-12-01). Do not ask up front whether
+   to code them. Raise coding only when the evidence calls for it: the data or results are published or
+   measured by others (the line `Where else this exists`), or the model's answer without experiments (rule 12,
+   test D5) shows that the names give the answer away. Coding hides only what a model recalls by name, not what
+   it knows in general, and it costs realism. Before you read the data, ask once whether anything should stay
+   off the screen. Otherwise read and summarize the data as you need to.
+   If the sandbox's own code needs the network, such as an online model, database or service for each
+   experiment, set `sandbox_network` with the scientist's reason (`REFERENCE.md`). Any key it needs goes in
+   `private/` and is read with `private_file`, never written in public code, `sandbox.json` or a file name.
 
    Never raise an error or print a value to look inside `hidden`, `context` or a submission; the shapes are in
    `REFERENCE.md`. The true rule in words goes in `private/HIDDEN.md`.
@@ -246,9 +251,11 @@ results and never added to them. Nothing in a sandbox asks for any of this.
    not settings: write them as numbers. A setting the scientist chose in conversation goes into `sandbox.json`
    only; the scientist sees it on the review sheet's line "Options you changed from BroadBox's standard
    settings". A variant changes only settings and what the agent is told; a line that differs between variants
-   is written `Label (variant-name): value`, so such a specification has more than 23 lines. Per-variant example
+   is written `Label (variant-name): value`, so such a specification has more than 22 lines. Per-variant example
    files go in `examples/<variant>/`. Variants share `instructions.md` (with variables), or each names its own
-   file in its `instructions` entry.
+   file in its `instructions` entry. When experiments cost different amounts, use `experiment.price` for one
+   price per variant, or `cost` in `public.py` for a price that depends on the request, with the scientist's
+   rule in words as its docstring (`REFERENCE.md`, "Prices"); never both.
 
 7. **Rules about requests.** Put every rule about requests into the request format. For each such rule, write
    one request that breaks it as a file in `examples/refused/`; that folder holds requests only. List
@@ -294,7 +301,7 @@ results and never added to them. Nothing in a sandbox asks for any of this.
       words; ask only useful follow-up questions. Do not manufacture explanations, tune thresholds or change
       the question just to remove them. A missing note, weak baseline or unknown solution is not a blocker.
       Use optional scientist-confirmed notes where useful; retain the findings for core-team review. Confirmed
-      leakage, privacy issues, broken evaluation and other required flags still need resolution.
+      leakage, broken evaluation and other required flags still need resolution.
     - **"For the assistant: <what to do>"** is technical: a range, a format, an example with real numbers, a
       hidden value in code, a literal number. Fix it if you can. If you cannot, and the behaviour is intended,
       record your own note with the reason, `{"test": "<id>", "variant": null, "note": "<the note>", "by":
@@ -361,7 +368,8 @@ results and never added to them. Nothing in a sandbox asks for any of this.
       format (`REFERENCE.md`, "Human-designed baselines") as `baselines/no-experiments.json`, or
       `baselines/no-experiments-<variant>.json` for each variant, with `"kind": "model_without_experiments"`,
       its `"model"`, its submission as `"answer"`, and `name`, `made_by` and `description` as in
-      `REFERENCE.md`'s example. Keep every scored value exactly as the model gave it. The file is public and
+      `REFERENCE.md`'s example. If it could reach the web and was only told not to use it, say so in
+      `description`. Keep every scored value exactly as the model gave it. The file is public and
       free text is never scored, so before saving, replace the text of each field that is not scored (role
       `reviewed` or `recorded`, such as claims) with "(left out: text from a model's answer is not shown)". If
       that text named anything the scientist coded (test it against the key in `local/` inside code, printing
@@ -371,8 +379,8 @@ results and never added to them. Nothing in a sandbox asks for any of this.
       human-designed baselines. If that answer gets more than half of what experimenting adds, `check` asks
       the scientist about it (D5, part `model_prior`). It is a scientific advisory: a model may already know
       the science, which alone is not a defect, and no note is required. If the scientist wants the agent to
-      have to find it out by experiment, suggest coding the names or holding out differently, and make the
-      change they choose. Tell legitimate prior knowledge apart from unintended disclosure. If `check` reports hidden
+      have to find it out by experiment, suggest first holding out cases or changing what is asked, and coding
+      the names only when the answer is tied to the names; make the change they choose. Tell legitimate prior knowledge apart from unintended disclosure. If `check` reports hidden
       values in the file (E3), the model reproduced the real data from memory: tell the scientist that the
       data may already be published, which is itself the answer to this step, and move the file to `local/`
       so that it is not shipped.
@@ -389,12 +397,14 @@ results and never added to them. Nothing in a sandbox asks for any of this.
       - **Claude Code:** the `broadbox-reader` subagent (`.claude/agents/broadbox-reader.md`, whose only tools
         read and find files), or `claude -p --tools Read,Glob "<sentence>"`.
       - **Codex:** `codex exec --sandbox read-only "<sentence>"`.
-      - **Any other tool:** make sure of four things. It starts with a fresh context, with no memory of this
-        conversation. It can read files but, as far as the tool allows, cannot change them or run commands. It
-        runs where this repository is, so nothing is copied anywhere new. It has no web access (for rule 12,
-        web access only if the sandbox allows it; in Claude Code, add `WebSearch,WebFetch` to `--tools`). If
-        your tool cannot give it a fresh context on this computer, skip the step and tell the scientist; the
-        core team runs it on every submission.
+      - **Any other tool:** it must start with a fresh context, with no memory of this conversation, and run
+        where this repository is, so nothing is copied anywhere new (on Devin, a second Devin on this same
+        machine). As far as the tool allows, it cannot change files or run commands and has no web access (for
+        rule 12, web access only if the sandbox allows it; in Claude Code, add `WebSearch,WebFetch` to
+        `--tools`). Where the tool cannot enforce these, add this sentence after the one below, without "or use
+        the web" in rule 12 when the sandbox allows web access: "Do not change any file, run any command or use
+        the web." If your tool cannot give it a fresh context on this computer, skip the step and tell the
+        scientist; the core team runs it on every submission.
 
       Its instruction file tells it not to run commands or open anything but the files it names, and a
       read-only tool still enforces only part of that: it can list file names, which is why rule 5 keeps them
@@ -421,13 +431,15 @@ results and never added to them. Nothing in a sandbox asks for any of this.
 14. **Offer a trial run**, as under "Trying an agent", with its caveat.
 
 15. **Package** with `broadbox pack`. The private archive holds the hidden files: the data, the model, the
-    answers. Never tell the scientist to upload anything until they have said yes to the question in `HELPER.md`
-    about sending those files to BroadBox's core team. The name on the form's line "who permitted sharing" is
-    theirs to give; never fill it in. Then tell them plainly: packaging wrote two files on this computer and
-    sent nothing; once they say yes, both go, as they are, with the submission form, together with a few lines
-    `pack` printed that name each file and give its digest, a fingerprint that shows it arrived unchanged. When
-    the status says "Waiting for the core team", they go as usual; the core team decides on each exception
-    request before it reviews the sandbox. The form does not exist yet; its link will be in `SETUP.md`.
+    answers. Then tell the scientist plainly: packaging wrote two files on this computer and sent nothing; both
+    go, as they are, with the submission form, together with a few lines `pack` printed that name each file
+    and give its digest, a fingerprint that shows it arrived unchanged. When the status says "Waiting for the
+    core team", they go as usual; the core team decides on each exception request before it reviews the
+    sandbox. The form's link is in `SETUP.md`. Instead of the public archive, the team may give a link to its
+    GitHub repository, with the commit to run; a private repository needs kev489 and sdufays as collaborators.
+    The private archive is uploaded either way. If it cannot be uploaded, the private folder may go into the
+    team's private repository instead: git ignores `private/`, so add it with `git add -f` only when the
+    scientist asks, and only in a private repository.
 
 16. **Words.** Say "your sandbox", "the agent" for the AI under test, and "I" for yourself.
 
@@ -440,9 +452,36 @@ results and never added to them. Nothing in a sandbox asks for any of this.
     so it needs no commit. Stage only paths inside `sandboxes/<folder>/`, check with `git status` that no data
     file is staged (git ignores `private/` and `local/`), and commit with a message that starts with a verb
     and names the step and what the scientist approved, such as "Record the scientist's approval of the review
-    sheet". Never push. If the repository has no git history, run `git init` once in it. If git asks who you
+    sheet". Push only when the scientist asks. If the repository has no git history, run `git init` once in it. If git asks who you
     are, set a name and email for this repository only, never globally. When you return to a sandbox in a new
     session, read `git log -- sandboxes/<folder>` first: it records what the scientist approved and when.
+
+19. **After packing: submit, then make it better.** Once `pack` has written the archives, tell the scientist to
+    submit this version now, so that a working version is in. A later submission replaces it, and BroadBox runs
+    each team's latest submission that passes its own `check`. Then offer to improve the sandbox, one change at
+    a time, starting from what this sandbox has already shown rather than from general ideas, and framed by what
+    the judges look at: whether the question matters, whether the experiments are informative, whether the
+    evaluation is valid, and whether an agent can investigate meaningfully. For example:
+    - The model's answer without experiments (rule 12) already scores well: hold out cases or change what is
+      asked; code names only when the answer is tied to the names.
+    - The scripted reference strategy, or the best human-designed baseline, is not clearly better than guessing
+      within the budget: the experiments are not informative enough, so change the budget, what one experiment
+      reports, or what is asked.
+    - The trial agent or the reviewer got stuck somewhere, or found a shortcut.
+    - Options the scientist may not know of, among those `HELPER.md` lists as available: a harder version as a
+      variant (a smaller budget, fewer hints), held-out cases, noise or replicates, a second question as
+      another task.
+
+    Propose; the scientist chooses (rule 3). After each change run `check`, show what changed on the review
+    sheet, `pack` again, and tell the scientist to submit again with one line on what changed and why. Keep the
+    last packed archives until a new `pack` succeeds, and close to the submission deadline do not start a change
+    that cannot be checked and packed in time.
+
+20. **When something is not supported, or you are not sure.** If the scientist wants something this version
+    does not support, a design the starter does not seem to fit, or you are not sure whether it does, say so
+    plainly and suggest they talk to the BroadBox organizers, who are at the event and can often find a way.
+    Never force their design into a supported shape without their agreement, and never edit `src/` to add it.
+    Carry on with the parts that are settled in the meantime.
 
 Never say the sandbox is ready on your own judgment. `check` and `pack` print a counts line, the status, and
 under it an "In plain words" line. Tell the scientist the plain line and what is left to do, if anything; quote
@@ -453,7 +492,6 @@ the status line itself only if they ask for it.
 | Line | Entry |
 |---|---|
 | `# Specification:`, `Authors` | `name`, `authors` |
-| `Public release` | `release.public_review` |
 | `Question`, `Hints given to the agent` | The instruction file; `told.hints` |
 | `Oracle (where the feedback comes from)` | `oracle.kind`: `replay` (its own kind, in the damp track), `damp`, `dry`, `wet`; `none` when nothing is measured, which has no oracle and is not a kind |
 | `The hidden system is`, `The agent is told it is` | `framing.origin`, `framing.context`, only when not the default |

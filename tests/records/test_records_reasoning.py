@@ -67,7 +67,8 @@ def test_the_reasoning_record_is_one_timeline_in_the_order_things_happened(sessi
     assert first == {"order": first["order"], "kind": "experiment", "experiment": 1,
                      "stamp": {"at": "2026-12-01T15:03:00Z", "experiments_run": 0, "spent": 0, "stage": 1},
                      "rationale": "Compound 17 at a middle dose; I expect about half the cells alive.",
-                     "request": {"compound": "Compound 17", "dose": 1}, "cost": 1, "report": first["report"]}
+                     "request": {"compound": "Compound 17", "dose": 1}, "quote": 1, "cost": 1,
+                     "report": first["report"]}
     assert len(first["report"]["viability"]) == 3
     held = timeline[3]
     assert held["tool"] == "run_experiment" and held["rationale"] == "A held-out one."

@@ -1,6 +1,5 @@
 # Specification: buffer design for enzyme stability
 Authors: A. Scientist
-Public release: not without my consent (default)
 
 ## 1. What should the agent discover?
 Question: Which buffer recipes keep this enzyme most stable? The agent designs a panel of eight different
@@ -17,7 +16,7 @@ accuracy. In this starter example the enzyme, the measurements and the model are
 runs without real data.
 Oracle (where the feedback comes from): a predictive model
 The hidden system is: invented, modelled on a real field
-The agent is told it is: the real thing, with coded names (default)
+The agent is told it is: the real thing, with coded names
 Hidden information
 - The agent knows from the start: the allowed values of each of the four choices, with the additives named
   only by code, and that a recipe is scored by the model's predicted melting temperature.

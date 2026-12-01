@@ -47,7 +47,7 @@ shapes are below. A message you print can end up in your context, and you must n
 and `local/` is public, `sandbox.py` and the strategies included. `pack` puts the strategies in the public
 archive; BroadBox's runs leave them out of the sandbox's image, yet treat them as read by the agent. The ranges
 and noise that `instances` and `oracle` draw from therefore go in `private/variants.json` (see "Variants"),
-never in public code. Nothing is published on the web without the scientist's consent. `check` reads public
+never in public code. "Public" never means published on the web. `check` reads public
 Python code for hidden values like any public file: a run of hidden numbers, a text value of the reference
 answer or the held-out truths, or a sentence of a private text file found in a `.py` file is a flag (E3, part
 `in_code`), never a hard failure. With one fixed hidden system, a number in `examples/report.json` or the
@@ -117,12 +117,15 @@ A small simulator with three functions (the agent picks nutrients and reads grow
 | `budget` | Required | Experiments the agent may run before its final answer. `0`: none |
 | `experiment.request_schema` | Derived for `replay` | The format of one request (below) |
 | `experiment.report_schema` | Drafted by `check` | The format of one report: any JSON Schema |
+| `experiment.price` | 1 | The credits each experiment costs, 0 or more, as an exact decimal (`0.5` is one half). The budget is then in credits, and the agent is told the price. A variant may set its own. Left out when `public.py` defines `cost` (below) |
 | `experiment.limit` | None | A cap on charged experiments, beside the budget |
-| `experiment.max_seconds` | 60 (at most 240) | Time limit of one `oracle` call |
+| `experiment.max_seconds` | 60 | Time limit of one `oracle` call. No fixed ceiling, but not longer than the run (`limits.run_minutes`). A call still going after 30 seconds answers the agent "running" and goes on (see "Slow experiments") |
+| `experiment.one_at_a_time` | `false` | `true`: while one experiment is running, a new one is refused free with `experiment_running`. A variant may set it |
 | `repeats` | `same` | `same`: an identical request returns the earlier report free; with a recorded table, one report holds every replicate of the condition. `fresh`: each request is a new measurement, charged; with a recorded table, it reads the condition's next replicate, a request after the last is refused free, and the public list `replicates` tells the agent how many each condition has |
 | `report.scores_hidden_sets` | `false` | `true` when an in-run report carries scores on hidden test material |
 | `instructions` | `instructions.md` | The instruction file of a variant |
 | `web_access` | `false` | `{"reason": "..."}` turns web access on. With `elsewhere.reports` `published` or `computable`, `check` flags E16 and asks whether the agent may look results up |
+| `sandbox_network` | `false` | `{"reason": "..."}` lets the sandbox's own code (`oracle`, `evaluate` and the functions they call) reach the network: an online model, database or service. Its containers then run on Docker's default network; the public-only functions and the agent never get it. A variant cannot change it. `check` flags A15 for the scientist: an outside service that changes or goes down changes or fails experiments. Any key the code needs goes in `private/` and is read with `private_file`, never written in public code |
 | `final_submission.fields` | Required | The parts of the answer (below) |
 | `held_out` | None | Sets of cases kept back for scoring (below) |
 | `elsewhere` | Absent | `{"reports": "no" \| "published" \| "computable", "held_out": "no" \| "published", "rule": "secret" \| "public"}` |
@@ -137,10 +140,9 @@ A small simulator with three functions (the agent picks nutrients and reads grow
 | `variants` | One variant, `default` | Versions of the task (see "Variants") |
 | `tasks` | One task | Several questions in one sandbox |
 | `check_notes` | None | The answers to flags, exception requests on hard failures, and the answers to the reviewer's questions (`V1` to `V17`): `{"test", "variant", "note"}`. A note without `by` was confirmed by the scientist; a note you wrote yourself on a flag for the assistant, which the scientist never saw, adds `"by": "assistant"`. `check` adds `measured` to a note on a flag or a hard failure |
-| `release.public_review` | `false` | `true`: may be considered for the public site |
 | `limits.run_minutes` | The runner's standard limit (`serve`: 180) | Wall-clock minutes the sandbox asks for one run. A request: the runner may lower it, and the agent is told the value that applies. `{{run_minutes}}` in the instruction file shows it |
 
-Not available in this version (a hard failure if written): `budget_advisory`, `experiment.price`,
+Not available in this version (a hard failure if written): `budget_advisory`,
 `experiment.minimum`, `experiment.notes_schema`, `experiment.request_file`,
 `repeatability`, `report.granularity`, `notebook.*`, `limits.report_bytes`, `executor.isolation: per_batch`,
 `never_shown`, `bought`, `withholds`, `after`, `carries`, `final_evaluation.max_minutes`,
@@ -523,6 +525,7 @@ usually keyed by it (`"keys": ["public:<set name>"]`).
 | `kind` | `new_entity`: whole things the agent can never measure. `new_condition`: settings of things it can otherwise measure |
 | `cases` | `{"pick": n}`: BroadBox picks `n` (replay kit only). `"private:<file>"`: the scientist's list. `"instances"`: built by `instances` for each hidden instance |
 | `same_case` | The request fields that name one case. Required for `new_entity` |
+| `resolution` | How close two values must be to count as the same case, one rule per `same_case` field: `{"<field>": {"abs": a}}` (within `a`) or `{"ratio": r}` (within a factor of `r`) for a number, `{"hamming": k}` or `{"edit": k}` (at most `k` characters different) for text. Required for a numeric `same_case` field the request format does not put on a grid (`enum` or `multipleOf`); `check` fails E5 without it. Text matches only when equal unless it has a rule. Compared by distance, never by rounding |
 | `order` | `sorted` (the default) or `as_given` |
 
 ```json held_out replay
@@ -535,6 +538,17 @@ usually keyed by it (`"keys": ["public:<set name>"]`).
 {
   "held_out_37C": {"mode": "listed", "kind": "new_condition", "cases": "private:held_out_cases.json",
                    "same_case": ["compound", "dose"]}
+}
+```
+
+A numeric setting with no grid needs a resolution. Here a request within a factor of 2 of a held-out dose is
+the same case and is refused free; `check` also sends copies moved by half the resolution (E6, which must be
+refused) and allowed requests just outside it (E7, a flag when one reproduces the case's own report):
+
+```json
+{
+  "held_out_doses": {"mode": "listed", "kind": "new_condition", "cases": "private:held_out_cases.json",
+                     "same_case": ["compound", "dose"], "resolution": {"dose": {"ratio": 2}}}
 }
 ```
 
@@ -667,6 +681,29 @@ shape and type of each array (an object of arrays gives one array per key; a lis
 gives one per item, named `0`, `1`, ...), for `csv` the row count and columns (a list of objects or of lists), for
 `json` a summary. `describe` tells the agent.
 
+**Slow experiments.** An `oracle` call may take minutes or hours (up to `experiment.max_seconds`). After 30
+seconds the agent's call returns with the experiment's number and `"state": "running"`; the quote stays reserved
+and nothing is charged yet. When `oracle` returns, the report is stored and charged, and the agent's next result
+lists the experiment under `finished`; `status` with `wait_seconds` (up to 240) waits for it. Ending the run or
+handing in stops what is still running, uncharged. Nothing changes in `oracle` itself. With `repeats: fresh`, or
+when experiments change the world, experiments are measured one at a time in the order they were asked;
+otherwise side by side. A sandbox that needs a GPU is served with `broadbox serve --gpus all` (or `1`,
+`device=0`) and checked with `broadbox check --full --gpus all`; its calls then run one at a time in one
+process, and what a call loads (a model) stays loaded for the next.
+
+**Measured elsewhere.** When the measurement is a job somewhere else (a cluster, a lab), `oracle` starts it and
+returns `Pending("job-17")` with your own reference for it. The agent is told the experiment is running. When the
+job is done, deliver its report from the machine that serves the run:
+`broadbox deliver RUN_FOLDER --reference job-17 --report report.json` (or `--fault "why it failed"`; `--cost N`
+for an actual cost below the quote). The report is checked like any other and charged only then.
+
+```python
+from broadbox import Pending
+
+def oracle(request, hidden, context):
+    return Pending(submit_job(request))      # your own function; returns the job's id
+```
+
 ### What `evaluate` returns
 
 A mapping from every declared computed result to a number, or to one of these:
@@ -745,6 +782,29 @@ def play(box, rng):
   agent reads it from its lab folder.
 - `rng` is a `numpy.random.Generator` that `check` seeds.
 - Return the final answer as a mapping of field to value; `check` submits it.
+
+## Prices
+
+By default every experiment costs one credit, and the agent is told how many experiments it may run. A sandbox
+whose experiments cost different amounts uses one of two ways, never both (a sandbox with both fails to load):
+
+- `experiment.price` in `sandbox.json`: one price for every experiment of a variant, such as `2` or `0.5`. The
+  agent is told the budget in credits and the price.
+- `cost(request, public)` in `public.py`, when the price depends on the request. It returns the price in credits,
+  0 or more; anything else is a fault, and the experiment is not charged. Write the rule in words as the
+  function's docstring: BroadBox shows it to the agent word for word, and `check` fails F2 without it.
+
+```python
+def cost(request, public):
+    """One credit for each nutrient added, and one credit for the plain medium."""
+    return max(1, len(request["nutrients"]))
+```
+
+The box server quotes each request before running it, refuses free a request that costs more than the credits
+left (`over_budget`), keeps the quote reserved while the experiment runs, and charges when the report is stored.
+`oracle` may return `Result(report, cost=...)` to charge less than the quote, never more. A repeat of an earlier
+request is free. With prices from `cost` and no `experiment.limit`, the agent's `experiments_left` is `null`:
+only the credits tell it how much is left.
 
 ## Variants
 
@@ -955,7 +1015,6 @@ experimenting adds, `check` asks the scientist about it (D5, part `model_prior`)
 | B2 | `Results before the final answer`, heading 3 | **`yes, after each experiment`** / `no` (one design, or predictions, with no report first) | `no`: `"budget": 0` |
 | B3 | `Budget`, heading 3 | A number. `not sure` gives a quarter of everything the agent could ask for, where that can be counted; otherwise it must be answered. With B2 `no`: `Budget: 0` or absent | `budget` |
 | B4 | `Held-out cases`, heading 5 | `none` / `told to the agent` (it cannot request them) / `hidden from the agent` (not available in this version), then how many and what is new. Default for recorded measurements: **`told to the agent, a quarter of the <specimens>, whole, picked by BroadBox`**; otherwise **`none`** | No `held_out` / `"mode": "listed"`; `kind` `new_entity` (whole things) or `new_condition` (settings); `cases` |
-| B5 | `Public release`, under the title | **`not without my consent`** / `yes` | `release.public_review` |
 | B6 | `The hidden system is`, heading 2. Per variant | `a real physical system` / `a real pattern that is not physical` / `invented, modelled on a real field` / `invented`. **`a real physical system`**; **`invented`** for rules we wrote | `framing.origin`: `real_physical`, `real_pattern`, `invented_modelled`, `invented` |
 | B7 | `The agent is told it is`, heading 2. Per variant | `the real thing, with real names` / `the real thing, with coded names` / `another real system` / `an abstract description` / `nothing beyond the question`. **coded names** for tables and models, **real names** for a lab, **abstract description** for rules we wrote | `framing.context`: `real_names`, `coded_names`, `other_system`, `abstract`, `nothing` |
 | B8 | `Where else this exists`, the last line of Hidden information | `nowhere` / `published` / `measured by others` / `don't know`. No default. `don't know`: web access off, one flag | `nowhere`: no `elsewhere`. Otherwise `elsewhere` from the three follow-up questions; for `don't know`, `published` for `reports` and `held_out`, and `rule` from the scientist's answer |
@@ -967,7 +1026,7 @@ default, and `not sure` is not accepted for them.
 
 | # | Setting | Becomes |
 |---|---|---|
-| C2 | How close two values must be to count as the same case | `same_case`; `resolution` is not available in this version |
+| C2 | How close two values must be to count as the same case | `same_case` and `resolution`, or a grid in the request format |
 | C3 | Who picks the held-out cases | `cases`: `{"pick": n}` (tables), `"private:<file>"`, or `"instances"` |
 | C6 | A request for something never measured | `oracle.gap_rule: refuse`; `model` is not available in this version |
 | C7 | The same experiment asked again | `repeats`: `same`, `fresh` |
@@ -977,7 +1036,7 @@ default, and `not sure` is not accepted for them.
 | C12 | Something written with each experiment | Every experiment already carries a rationale; `experiment.notes_schema` is not available in this version |
 | C13 | Starting ideas before the first experiment | Required in every sandbox; no entry |
 | C14 | A minimum number of experiments | Not available in this version |
-| C15 | Experiments that cost more | Not available in this version |
+| C15 | Experiments that cost more | `experiment.price` for one price per variant, or `cost(request, public)` in `public.py` when the price depends on the request ("Prices") |
 | C16 | Internet access | `web_access`: `{"reason": "..."}` |
 | C17 | Answering "undetermined" | Not available in this version |
 | C18 | An answer that is itself a program | A `program` field and a `mode: secret` held-out set ("An answer that is a program") |
@@ -989,3 +1048,4 @@ default, and `not sure` is not accepted for them.
 | C24 | Whether the agent sees the criteria | `shown_to_agent` in the rubric |
 | C25 | Allowed designs and sample results, for a lab | The public list of designs; `private/sample_results.<ext>`. `lab_batch` is not available in this version |
 | C26 | What a fair comparison requires | Not available in this version |
+| C27 | The sandbox's own code needs the network | `sandbox_network`: `{"reason": "..."}` |

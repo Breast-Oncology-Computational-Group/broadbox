@@ -25,9 +25,9 @@ Implements contract v3 section 4 (with 3.4, 3.5, 13.7 H1/H3, 13.8, 15.7) and the
 | `ready_status(*, hard_failures, flags, flags_without_note=0, defaults_without_decision=0, full_mode=True, reviewer_fails=None, reviewer_fails_without_note=0, reviewer_unanswered=0, hard_failures_without_request=None) -> str` | 15.7; `ready.ONCE_FULL`, `ready.NOT_READY` and `ready.WAITING` (the prefixes `pack` tests); item 23 |
 | `plain_status(*, hard_failures, flags, flags_without_note=0, full_mode=True, reviewer_fails=None, reviewer_fails_without_note=0, reviewer_unanswered=0, hard_failures_without_request=None, errors=0, flags_for_scientist=None, flags_for_assistant=0, flags_without_note_for_scientist=None, flags_without_note_for_assistant=0) -> str` | The "In plain words" line under every status; `errors` counts tests that failed inside BroadBox; items 24 and 26 |
 | `format_number(x)`, `join_and(items)` | Exact numbers in plain decimal form; "a, b and c". `broadbox.text` uses them |
-| `LINES`, `BY_ID`, `LineSpec` | The 23-line catalogue (`template.py`): ids, labels, aliases, prompts, options with their values |
+| `LINES`, `BY_ID`, `LineSpec` | The 22-line catalogue (`template.py`): ids, labels, aliases, prompts, options with their values |
 
-Line ids: `A1.name`, `A1.authors`, `B5`, `A2`, `A12`, `A3`, `B1`, `B6`, `B7`, `A4.known`, `A4.bought`,
+Line ids: `A1.name`, `A1.authors`, `A2`, `A12`, `A3`, `B1`, `B6`, `B7`, `A4.known`, `A4.bought`,
 `A4.never_shown`, `B8`, `A14`, `A5`, `A7`, `B2`, `B3`, `A8`, `B4`, `A9`, `A10`, `A11`; hidden notes `A13`,
 `A13.real`.
 
@@ -118,7 +118,7 @@ Line ids: `A1.name`, `A1.authors`, `B5`, `A2`, `A12`, `A3`, `B1`, `B6`, `B7`, `A
 17. **A line for one variant** is written `Label (variant-name): value`, the name exactly as in
     `sandbox.json` `variants[].name`. A line with no name applies to every variant without its own line; with
     variants, every variant must be covered by its own line or a shared one. A specification with per-variant
-    lines therefore has more than 23 lines.
+    lines therefore has more than 22 lines.
 18. **The review sheet is short labelled lines, not one paragraph.** Contract 4.9 and 13.8 ask for "one plain
     paragraph"; at about 300 words a scientist does not read it, so the sheet keeps every fact in the same words
     but prints one per line, grouped under the specification's six headings (1. the question; 2. the system and
@@ -149,7 +149,7 @@ Line ids: `A1.name`, `A1.authors`, `B5`, `A2`, `A12`, `A3`, `B1`, `B6`, `B7`, `A
       BroadBox has that your sandbox does not use"), "You answered "not sure" here,
       so BroadBox chose: ..." (with what was chosen) and "Still at BroadBox's standard setting (its line in your
       specification says "(default)", or there is no line for it): ..." (web access, nothing held out, repeats,
-      never-measured requests, hints, results after the lock, public release), so nothing looks decided behind
+      never-measured requests, hints, results after the lock), so nothing looks decided behind
       the scientist's back. A setting is listed while its line still says "(default)" or is absent and the file
       does not write the entry. The words claim nothing about whether the scientist was asked: a line may have
       been asked about and still carry "(default)" (creator trials of 2026-11-20). "Web access: off." is no

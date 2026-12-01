@@ -29,6 +29,8 @@ from .client import CREDENTIAL_ENV, URL_ENV
 from .http import HttpServer, RunTable
 
 DEFAULT_RUN_MINUTES = 180            # the contract's standard example (12.4), for a sandbox with no `limits.run_minutes`
+BACKENDS = ("worker", "docker")
+CONNECTION_VERSION = 1
 TOOL_TIMEOUT_S = 300                 # set in every agent program (7.16, 12.3)
 OPENING_FILE = "opening-message.txt"
 RESUME_FILE = "resume-message.txt"
@@ -48,9 +50,8 @@ def identity(agent_dir: Path) -> dict:
 # "Isolated", "self-reported" and "model provider" meant nothing to the scientists who read this (rehearsals of
 # 2026-11-20). The run record still says `agent_identity_source: self_reported` and `agent_isolated: false`.
 NOT_ISOLATED = ("This agent is not walled off. It runs on your computer and can open any of your files, this "
-                "sandbox's hidden answers included, and send what it reads to the company that runs its model. So "
-                "this trial is only your own rough look, never an official score. If that is not acceptable, stop "
-                "now with Ctrl-C and skip the trial; when BroadBox runs agents itself, they will not see your files.")
+                "sandbox's hidden answers included. So this trial is only your own rough look, never an official "
+                "score; when BroadBox runs agents itself, they will not see your files.")
 CODE_WORDS = {
     "invalid_request": "the request did not fit the request format",
     "held_out": "the request named a case kept back for scoring",
@@ -242,12 +243,17 @@ def _make_agent_dir(agent_dir: Path) -> None:
 
 def start_run(folder, *, task=None, variant=None, seed=None, run_minutes=None,
               runs_dir=None, agent_dir=None, cpus=None, memory=None, disk=None, gpu=None,
-              backend="worker") -> Served:
-    """Open a new run of the sandbox in `folder` on the `worker` backend, compose the opening message and
-    write it into the run folder. The agent's folder, which holds only `lab/` (and `submission/` when the answer
-    has files), is `agent_dir` (default
-    `~/broadbox-trials/<run_id>`), apart from the run folder (default `<folder>/runs/<run_id>`). `run_minutes`
-    None means the variant's `limits.run_minutes`, or `DEFAULT_RUN_MINUTES` when it declares none."""
+              backend="worker", image=None, gpus=None) -> Served:
+    """Open a new run of the sandbox in `folder`, compose the opening message and write it into the run folder.
+    The agent's folder, which holds only `lab/` (and `submission/` when the answer has files), is `agent_dir`
+    (default `~/broadbox-trials/<run_id>`), apart from the run folder (default `<folder>/runs/<run_id>`).
+    `run_minutes` None means the variant's `limits.run_minutes`, or `DEFAULT_RUN_MINUTES` when it declares none.
+
+    `backend`: `worker` (the sandbox's code in a local process) or `docker` (in the sandbox's image, built by
+    `broadbox check --full`; `image` names another tag). `gpus`: the GPUs the sandbox's code may use (`all`, `1`,
+    `device=0`); with `docker` they are passed to `docker run --gpus` on the containers that hold the model, and
+    either way those calls run inside the worker's own process. `gpu` is only what the agent is told about its
+    own machine."""
     folder = Path(folder).resolve()
     if not (folder / "sandbox.json").is_file():
         raise ServeError(f"There is no sandbox.json in {folder}. Run this command in a sandbox's folder, or name "
@@ -269,8 +275,16 @@ def start_run(folder, *, task=None, variant=None, seed=None, run_minutes=None,
         if not agent_existed:
             shutil.rmtree(agent_dir, ignore_errors=True)
 
+    if backend not in ("inline", *BACKENDS):
+        clean_up()
+        raise ServeError(f"`{backend}` is not a backend broadbox serve uses; use worker or docker.")
+    options = {}
+    if gpus:
+        options["gpus"] = gpus
+    if backend == "docker" and image:
+        options["image"] = image
     try:
-        rt = open_runtime(folder, task, variant, backend, store=run_dir / "host" / "worlds")
+        rt = open_runtime(folder, task, variant, backend, store=run_dir / "host" / "worlds", **options)
     except RuntimeOpenError as e:
         clean_up()
         if getattr(e, "problems", None):
@@ -302,6 +316,8 @@ def start_run(folder, *, task=None, variant=None, seed=None, run_minutes=None,
         rt.close()
         clean_up()
         raise
+    if backend == "docker":
+        share_agent_folder(agent_dir, box.submission_dir)
     # 12.4: never an instruction file the agent finds on disk. It stays in the run folder, for the creator.
     opening_path = run_dir / OPENING_FILE
     opening_path.write_text(message.text, encoding="utf-8")
@@ -309,12 +325,23 @@ def start_run(folder, *, task=None, variant=None, seed=None, run_minutes=None,
                   sandbox_dir=folder, problems=[p.message for p in message.problems], choice=choice)
 
 
+def share_agent_folder(agent_dir: Path, submission_dir: Path) -> None:
+    """With `--backend docker` the agent usually runs in a container as another user (uid 1000) while the box
+    server runs as the host's user. The agent's folder and `submission/` are made writable by every user
+    (1777: anyone may add files, only a file's owner may remove it), so the agent can work and hand in files;
+    `lab/` stays the box server's own, readable by all (`server/lab.py`). The agent must leave its answer files
+    readable (mode 644, a umask of 022)."""
+    for folder in (agent_dir, submission_dir):
+        if folder.is_dir():
+            os.chmod(folder, 0o1777)
+
+
 def resume_run(run_dir) -> Served:
-    """Reopen an interrupted run (7.5 `reopen_run`). Its experiments, budget and notebook are kept; its clock
-    kept running while nothing served it."""
+    """Reopen an interrupted run (7.5 `reopen_run`) on the backend, image and GPUs it started with. Its
+    experiments, budget and notebook are kept; its clock kept running while nothing served it."""
     run_dir = Path(run_dir).resolve()
     try:
-        box = reopen_run(run_dir, backend="worker")
+        box = reopen_run(run_dir)
     except RunOpenError as e:
         raise ServeError(str(e)) from None
     if box.state != "open":
@@ -553,11 +580,61 @@ def _raise_interrupt(signum, frame):
     raise KeyboardInterrupt
 
 
+def first_message_path(served: Served) -> Path:
+    """The file holding the exact message the agent is given first: the opening message, or for a resumed run
+    the message to continue."""
+    return served.run_dir / RESUME_FILE if served.resumed else served.opening_path
+
+
+def connection_data(served: Served, url: str, credential: str) -> dict:
+    """What `--connection-file` holds (see `AGENTS.md`, "The connection file")."""
+    box = served.box
+    wall = ((box.run_record().get("environment") or {}).get("limits") or {}).get("wall_clock_s")
+    return {"connection_version": CONNECTION_VERSION, "url": url, "credential": credential, "run_id": box.run_id,
+            "sandbox": box.rt.sandbox.name, "task": box.variant.task, "variant": box.variant.name,
+            "web_access": bool(box.variant.web_access), "backend": box.rt.backend.name,
+            "gpus": getattr(box.rt.backend, "gpus", None),
+            "run_dir": str(served.run_dir), "agent_dir": str(served.agent_dir), "lab_dir": str(served.lab_dir),
+            "submission_dir": str(box.submission_dir) if box.submission_dir.is_dir() else None,
+            "wall_clock_s": wall, "first_message_file": str(first_message_path(served)),
+            "resumed": served.resumed, "state_file": str(box.state_path), "tools": list(box.tools),
+            "tool_timeout_s": TOOL_TIMEOUT_S, "pid": os.getpid()}
+
+
+def write_private_json(path: Path, data: dict) -> None:
+    """Write `data` to `path` atomically, readable by this user only (mode 600)."""
+    path = Path(path).expanduser().resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def stop_reason(path) -> str:
+    """The end reason a runner left in `path` before stopping the run (`--stop-reason-file`): one of the end
+    reasons of 11.6 on the first line, or `cancelled` when the file is missing or holds anything else."""
+    from broadbox.records import END_REASONS
+
+    if path is None:
+        return "cancelled"
+    try:
+        text = Path(path).read_text(encoding="utf-8").strip().splitlines()
+    except (OSError, UnicodeDecodeError):
+        return "cancelled"
+    reason = text[0].strip() if text else ""
+    return reason if reason in END_REASONS and reason != "agent_finished" else "cancelled"
+
+
 def serve(served: Served, *, host="127.0.0.1", port=0, repo: Path, out=sys.stdout, poll: float = 0.5,
-          on_ready=None, helper: bool = False) -> int:
-    """Serve the run until the agent locks its answer, the time limit passes or the creator stops it; then close
-    the run, evaluate it, write the records and print what happened. Returns an exit code. With `helper`, the
-    address and credential also go in `helper_file()` until the run ends."""
+          on_ready=None, helper: bool = False, connection_file=None, stop_reason_file=None) -> int:
+    """Serve the run until the agent locks its answer, the time limit passes or the creator stops it (Ctrl-C or
+    SIGTERM); then close the run, evaluate it, write the records and print what happened. Returns an exit code.
+    With `helper`, the address and credential also go in `helper_file()` until the run ends. With
+    `connection_file`, the address, credential and paths are written there once the server listens."""
     box = served.box
     runs = RunTable()
     credential = runs.add(box)
@@ -576,6 +653,8 @@ def serve(served: Served, *, host="127.0.0.1", port=0, repo: Path, out=sys.stdou
         write_helper_file(helper_file(), http.url, credential, box.run_id)
         print(f"For the coding assistant's trial helper, the address and credential are also in {helper_file()}, "
               "readable only by you, until the run ends.", file=out, flush=True)
+    if connection_file is not None:
+        write_private_json(Path(connection_file), connection_data(served, http.url, credential))
     if on_ready is not None:
         on_ready(http.url, credential)
     reason = "agent_finished"
@@ -591,8 +670,9 @@ def serve(served: Served, *, host="127.0.0.1", port=0, repo: Path, out=sys.stdou
                 break
             time.sleep(poll)
     except KeyboardInterrupt:
-        reason = "cancelled"
-        print("\nStopped. Closing the run.", file=out, flush=True)
+        reason = stop_reason(stop_reason_file)
+        print("\nStopped. Closing the run." if reason == "cancelled" else
+              f"\nStopped by the runner ({reason}). Closing the run.", file=out, flush=True)
     finally:
         for signum, handler in previous.items():
             signal.signal(signum, handler)

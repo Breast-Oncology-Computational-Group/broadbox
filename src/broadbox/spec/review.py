@@ -183,7 +183,10 @@ def _settings(variant, sandbox) -> list[tuple[str, bool, str, bool]]:
          "the task has several variants", built["variants"]),
         ("judged parts", any(r.method == "judged" for r in results), "a part is judged by people or a model",
          "judged" not in RESULT.entries["method"].unavailable),
-        ("prices", exp.get("price", 1) != 1, f"each experiment costs {format_number(exp.get('price', 1))} credits",
+        ("prices", variant.experiment.prices_vary or exp.get("price", 1) != 1,
+         ("the price of an experiment depends on its request"
+          + (f": {variant.experiment.price_rule}" if variant.experiment.price_rule else "")
+          if variant.experiment.prices_vary else f"each experiment costs {format_number(exp.get('price', 1))} credits"),
          built["experiment.price"]),
         ("notes on experiments", bool(exp.get("notes_schema")), "the agent writes notes with each experiment",
          built["experiment.notes_schema"]),
@@ -204,6 +207,11 @@ def _settings(variant, sandbox) -> list[tuple[str, bool, str, bool]]:
          "a part may be answered \"undetermined\"", FIELD_BASE["abstain"].available),
         ("a program as the answer", any(f.type == "program" for f in fields), "the answer is a program",
          "program" not in FIELD_TYPES_NOT_BUILT),
+        ("network for your code", bool(eff.get("sandbox_network")),
+         "your sandbox's own code may reach the network, because "
+         + (eff.get("sandbox_network") or {}).get("reason", "a reason was given")
+         if isinstance(eff.get("sandbox_network"), dict) else "your sandbox's own code may reach the network",
+         built["sandbox_network"]),
     ]
     return rows
 
@@ -399,8 +407,6 @@ def _standard_settings(spec, v, facts) -> list[str]:
         out.append("no hints given to the agent")
     if v.results_to_agent == "after_lock" and "results_to_agent" not in written:
         out.append(_after_hand_in(v, facts))
-    if _left_as_template(spec, v, "B5"):
-        out.append("not considered for the public site without your consent")
     return out
 
 
@@ -472,7 +478,7 @@ def review_sheet(spec: Specification | None, sandbox, variant=None, facts: Revie
     if v.budget is not None and v.budget == 0:
         g[3].append("Budget: none. The agent runs no experiments before its final submission.")
     else:
-        unit = "experiments" if (v.experiment.price is None or v.experiment.price == 1) else "credits"
+        unit = "credits" if v.experiment.prices_vary or v.experiment.price not in (None, 1) else "experiments"
         b3 = spec.line("B3", v.name) if spec is not None else None
         # A first scored draft comes before the scientist answers the Budget line: `sandbox.json` then holds a
         # provisional budget, and the sheet must not read as if the scientist chose it.

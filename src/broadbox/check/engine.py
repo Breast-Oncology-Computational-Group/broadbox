@@ -209,7 +209,7 @@ def _digests(run: Run, vr: VariantRun) -> None:
 
 def check_variant(run: Run, vr: VariantRun, human: list) -> None:
     where = run.where(vr)
-    _guard(run, vr, ("B8", "B10", "E16", "E17"), static.declaration_tests, run, vr)
+    _guard(run, vr, ("B8", "B10", "E16", "E17", "A15"), static.declaration_tests, run, vr)
     _guard(run, vr, ("B5",), static.example_size, run, vr)
     _guard(run, vr, ("A13",), static.random_sources, run, vr)
     public = _public_of(vr)
@@ -259,6 +259,7 @@ def check_variant(run: Run, vr: VariantRun, human: list) -> None:
         ("giveaway_words", ("E10",), leak.giveaway_words, (run, vr), ("surface",)),
     ]
     if run.mode == FULL:
+        stages.append(("one_at_a_time", ("A14",), functional.one_at_a_time, (run, vr), ()))
         stages.append(("container", ("E15",), leak.container_contents, (run, vr), ()))
     wanted = _wanted_stages(stages, run.only)
     for name, tests, fn, args, _ in stages:
@@ -352,7 +353,7 @@ def resolve_only(policy: Policy, names) -> tuple[frozenset, list]:
 
 
 def run_check(folder=".", *, mode: str = QUICK, backend: str | None = None, policy: Policy | None = None,
-              write: bool = True, only=None, depth: str = "standard") -> CheckResult:
+              write: bool = True, only=None, depth: str = "standard", gpus: str | None = None) -> CheckResult:
     """Check the sandbox in `folder` and return the report.
 
     - `mode`: `quick` or `full`.
@@ -363,6 +364,8 @@ def run_check(folder=".", *, mode: str = QUICK, backend: str | None = None, poli
     - `only`: test ids for a partial run (`--only`): the stages of those tests and what they read run, the report
       holds those tests alone and has no ready status, and it is written to `.broadbox/check-partial.txt` and
       `.json`, never over the complete report; no draft and no note is written.
+    - `gpus`: the GPUs the sandbox's code may use (`all`, `1`, `device=0`) with the `worker` or `docker`
+      backend; its calls then run inside the worker's own process.
     - `depth`: `standard`, or `light` (policy `sampling.depth.light`): every test with fewer requests, random
       answers and repeats, for the assistant's runs while it fixes things. Like a partial run it has no ready
       status and writes `.broadbox/check-light.txt` and `.json`, no draft and no note, so that notes'
@@ -375,7 +378,7 @@ def run_check(folder=".", *, mode: str = QUICK, backend: str | None = None, poli
     backend = backend or ("inline" if mode == QUICK else "docker")
     started = time.time()
     run = Run(folder=folder, policy=policy, mode=mode, backend=backend, rec=Recorder(policy),
-              only=frozenset(only) if only is not None else None, depth=depth)
+              only=frozenset(only) if only is not None else None, depth=depth, gpus=gpus)
     partial = run.only is not None
     side = partial or depth != "standard"   # a partial or light run writes only its own report
     files = write and not side

@@ -143,3 +143,88 @@ def test_worker_lost_when_the_whole_worker_hangs_is_a_fault(make_sandbox, monkey
         assert rt.backend.restarts == 1
     finally:
         rt.close()
+
+
+SLEEPY = """
+import time
+def oracle(request, hidden, context):
+    time.sleep(1)
+    return {"growth": len(request["nutrients"])}
+def evaluate(hidden, submission, context):
+    return {"effect_error": 0.0}
+"""
+
+
+def test_the_forking_worker_runs_calls_side_by_side(make_sandbox):
+    # Slow experiments (decision D24) are measured at the same time: three calls of a second each, side by side.
+    import threading
+
+    rt = open_runtime(make_sandbox(SLEEPY), backend="worker")
+    try:
+        world = rt.build_world()
+        rt.oracle(world, {"nutrients": []})              # the worker is up before the clock starts
+        out = {}
+
+        def ask(n):
+            out[n] = rt.oracle(world, {"nutrients": list("ABC"[:n])}).report
+
+        threads = [threading.Thread(target=ask, args=(n,)) for n in (1, 2, 3)]
+        started = time.monotonic()
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(30)
+        took = time.monotonic() - started
+    finally:
+        rt.close()
+    assert out == {1: {"growth": 1}, 2: {"growth": 2}, 3: {"growth": 3}}
+    assert took < 2.5
+
+
+def test_with_a_gpu_the_worker_runs_calls_in_its_own_process_and_keeps_memory_between_them(make_sandbox, tmp_path,
+                                                                                           monkeypatch):
+    # A CUDA context does not survive a fork, so with `gpus` the sandbox channel runs each call in the worker's own
+    # process (`--in-process`): a model loaded once stays loaded, and what a call leaves in memory stays too.
+    counter = tmp_path / "imports.txt"
+    monkeypatch.setenv("BROADBOX_TEST_IMPORTS", str(counter))
+    rt = open_runtime(make_sandbox(COUNTING), backend="worker", gpus="all")
+    try:
+        assert rt.backend.worker_flags("sandbox") == ["--in-process"]
+        assert rt.backend.worker_flags("public") == []
+        world = rt.build_world()
+        reports = [rt.oracle(world, {"nutrients": []}).report for _ in range(3)]
+    finally:
+        rt.close()
+    assert reports == [{"growth": 1}, {"growth": 2}, {"growth": 3}]
+    assert counter.read_text().count("import") == 1
+
+
+def test_an_in_process_call_past_its_limit_is_a_timeout_and_the_next_call_gets_a_fresh_worker(make_sandbox):
+    rt = open_runtime(_with_limit(make_sandbox, SLOW), backend="worker", gpus="all")
+    try:
+        world = rt.build_world()
+        assert rt.oracle(world, {"nutrients": ["A"]}).report == {"growth": 3}
+        started = time.monotonic()
+        out = rt.oracle(world, {"nutrients": ["J"]})
+        assert isinstance(out, Fault) and out.reason == "timeout" and time.monotonic() - started < 4
+        assert rt.oracle(world, {"nutrients": ["A"]}).report == {"growth": 3}
+        assert rt.backend.restarts == 1
+    finally:
+        rt.close()
+
+
+def test_the_worker_flags_are_exclusive_and_hello_says_the_mode(make_sandbox):
+    import subprocess
+    import sys
+
+    folder = make_sandbox(SLEEPY)
+    base = [sys.executable, "-m", "broadbox.runtime.worker", "--sandbox", str(folder), "--role", "sandbox",
+            "--access", "experiment"]
+    both = subprocess.run(base + ["--no-fork", "--in-process"], capture_output=True, text=True, timeout=60)
+    assert both.returncode != 0
+    for flags, mode in (([], "fork"), (["--no-fork"], "spawn"), (["--in-process"], "in_process")):
+        backend = WorkerBackend(folder, no_fork=flags == ["--no-fork"], gpus="all" if "--in-process" in flags else None)
+        try:
+            assert backend.hello("sandbox")["mode"] == mode
+        finally:
+            backend.close()

@@ -71,7 +71,6 @@ def validate_request(request, public, history):
 
 SPECIFICATION = '''# Specification: gene levels
 Authors: A. Scientist
-Public release: not without my consent (default)
 
 ## 1. What should the agent discover?
 Question: What is the expression level of the two genes of an invented panel that cannot be measured?

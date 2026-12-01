@@ -3,6 +3,9 @@
   "authors": [
     "Lena Brandt"
   ],
+  "framing": {
+    "context": "coded_names"
+  },
   "oracle": {
     "kind": "replay",
     "replay": {

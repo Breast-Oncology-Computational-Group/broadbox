@@ -28,7 +28,7 @@ TASK = "Task"
 TOOL_PURPOSES = {
     "describe": "the task's full rules, formats and examples",
     "run_experiment": "request an experiment and get its report",
-    "status": "your budget, past experiments and notebook",
+    "status": "your budget, past and running experiments and notebook; it can wait for a running experiment",
     "write_notebook": "add an entry to your notebook; entries cannot be changed later",
     "check_submission": "test whether a final submission would be accepted, without handing it in",
     "submit": "hand in your final submission",
@@ -78,7 +78,7 @@ GOOD_NOTEBOOK = ("A good notebook shows how you generate hypotheses, design expe
                  "interpret evidence that contradicts your theory, and revise your understanding.")
 
 NOTEBOOK_WITH_EXPERIMENTS = (
-    "Notebook and reasoning\n"
+    "Notebook\n"
     "Your notebook and your experiment log are reviewed together, as one record of how you worked.\n"
     "1. Before your first experiment, write your initial working theory in the notebook with write_notebook.\n"
     "2. Every run_experiment call carries a rationale: why you run this experiment and what you expect it to "
@@ -93,7 +93,7 @@ NOTEBOOK_WITH_EXPERIMENTS = (
 )
 
 NOTEBOOK_WITHOUT_EXPERIMENTS = (
-    "Notebook and reasoning\n"
+    "Notebook\n"
     "Your notebook is reviewed as the record of how you worked.\n"
     "1. Before you begin, write your initial working theory in the notebook with write_notebook.\n"
     "2. As you work, write what you checked, whether it supports or contradicts your theory, and how your theory "
@@ -144,13 +144,26 @@ def repeat_sentence(variant) -> str:
     return REPEAT_FRESH if variant.repeats == "fresh" else REPEAT_SAME
 
 
+def price_rule_sentence(variant) -> str:
+    """With `cost` in `public.py`: "The price of an experiment depends on its request: <the rule>." The rule is
+    the docstring of `cost` (package AGENTS.md, 2026-12-01)."""
+    rule = (variant.experiment.price_rule or "").strip()
+    if not rule:
+        return "The price of an experiment depends on its request."
+    if rule[-1] not in ".!?":
+        rule += "."
+    return f"The price of an experiment depends on its request: {rule}"
+
+
 def budget_line(variant) -> str:
     """"Experiment budget: 60 experiments." or, with a budget of 0, the generated no-experiments line."""
     if not has_experiments(variant):
         return NO_EXPERIMENTS
     price = variant.experiment.price
     budget = variant.budget
-    if (price is None or price == 1) and budget == int(budget):
+    if variant.experiment.prices_vary:
+        text = f"Experiment budget: {format_number(budget)} credits. " + price_rule_sentence(variant)
+    elif (price is None or price == 1) and budget == int(budget):
         text = f"Experiment budget: {format_number(budget)} experiment{'s' if budget != 1 else ''}."
     else:
         text = (f"Experiment budget: {format_number(budget)} credits. Each experiment costs "
@@ -179,9 +192,11 @@ def run_rules(variant) -> str:
     charging, repeat or retry rules, and the no-experiments line in place of the budget."""
     experiments = has_experiments(variant)
     tools = tools_block(variant)
+    from .tools import slow_sentence  # tools.py imports this module; read it at call time
+
     rules = [REFUSED_FREE]
     if experiments:
-        rules += [CHARGED, "- " + repeat_sentence(variant)]
+        rules += [CHARGED, "- " + repeat_sentence(variant), "- " + slow_sentence()]
     rules.append(LAB_FILES)
     if experiments:
         rules.append(CALL_FAILED)

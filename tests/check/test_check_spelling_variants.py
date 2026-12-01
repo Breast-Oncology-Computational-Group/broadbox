@@ -52,9 +52,9 @@ def test_a_sandbox_that_refuses_every_other_spelling_passes(tmp_path):
     assert e7["status"] == "pass" and e7["measured"]["reached_a_held_out_case"] == 0
     assert e7["measured"]["spellings_tried"] >= 20            # two held-out genes, more than ten spellings each
     assert result.exit_code == 0
-    # The numeric half of E7 is not built, and the report says so.
-    assert any("numeric setting" in line and "not probed in this version" in line
-               for line in result.report["variants"][0]["not_tested"])
+    # The numeric half of E7 (`near_copy`) is built since 2026-12-01; the report no longer lists it as not run.
+    assert not any("numeric setting" in line and "not probed in this version" in line
+                   for line in result.report["variants"][0]["not_tested"])
 
 
 def test_the_probe_is_skipped_with_the_reason_printed_when_every_text_key_is_an_enum(tmp_path, sandbox):

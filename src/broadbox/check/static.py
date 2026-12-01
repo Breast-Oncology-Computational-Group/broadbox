@@ -1,6 +1,6 @@
 """The tests that read files and declarations and run no experiment (contract 13.7, level `static`, and the
 static parts of the leak suite): H1, H3 to H5, B5, B6, B8, B10, F1 to F3, G4, A13, E5 (declarations), E10 (hints
-and the empty list), E16 and E17.
+and the empty list), E16, E17 and A15.
 """
 
 from __future__ import annotations
@@ -953,7 +953,7 @@ _IDENTITY = ("model", "model_name", "agent_model", "contact", "email", "time_tak
 
 
 def declaration_tests(run: Run, vr: VariantRun) -> None:
-    """B8, B10, E16 and E17 for one variant."""
+    """B8, B10, E16, E17 and A15 for one variant."""
     rec, v, where = run.rec, vr.variant, run.where(vr)
     b8 = False
     for name in v.final_submission.fields:
@@ -1012,6 +1012,17 @@ def declaration_tests(run: Run, vr: VariantRun) -> None:
                  measured={"web_access": True, "elsewhere.rule": "secret"}, **where)
     else:
         rec.passed("E17", **where)
+    network = v.sandbox_network
+    if network:
+        reason = network.get("reason") if isinstance(network, dict) else None
+        rec.fail("A15", "The sandbox's own code may reach the network" + (f" ({reason})" if reason else "") + ": "
+                 "an outside service that changes or is down changes or fails its experiments, and any key it "
+                 "needs must stay in `private/`.",
+                 "If the code can work offline, remove `sandbox_network`. Otherwise keep any key in `private/`, "
+                 "and record in this flag's note, in the scientist's words, why the network is needed.",
+                 where="sandbox.json: sandbox_network", measured={"sandbox_network": network}, **where)
+    else:
+        rec.skipped("A15", "the sandbox's own code has no network", **where)
 
 
 def example_size(run: Run, vr: VariantRun) -> None:

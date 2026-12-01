@@ -132,7 +132,8 @@ value given here overrides it, either way), `--host` (127.0.0.1), `--port` (0: a
 port), `--runs-dir` (default `<folder>/runs`, ignored by git and left out by `pack`), `--agent-dir` (default
 `~/broadbox-trials/<run_id>`), `--cpus`, `--memory`, `--disk`, `--gpu` (what
 the run-limits block states; default this machine's CPUs, memory, free disk, "no GPU"), `--resume RUN_FOLDER`,
-`--list`.
+`--list`, and for a runner `--backend`, `--image`, `--gpus`, `--connection-file`, `--stop-reason-file` (see
+"For a runner" below).
 
 0. **Before anything else** (`choose`, `not_ready`): reads `sandbox.json`. With no `--task` or `--variant`,
    picks `default` when it exists, else the first in the file, and when there are several the first printed
@@ -144,7 +145,8 @@ the run-limits block states; default this machine's CPUs, memory, free disk, "no
    check for the full report". No run folder or agent folder is left behind. The `check` package offers no
    cheap entry point for its static tests alone (only `run_check`, which builds worlds), so `serve` uses the
    runtime's problems; this costs one opening of the runtime, under a second on the examples.
-1. Opens the runtime on the `worker` backend (never `inline`) with the world store in `<run>/host/worlds`,
+1. Opens the runtime on the `worker` backend (or `docker` with `--backend docker`; never `inline`) with the world
+   store in `<run>/host/worlds`,
    builds the world, composes the opening message (`compose_opening_message`, no spending cap) and opens the
    run with `purpose="creator_local"` (so `world.entrant_view: creator`) and the identity
    `{"agent_identity_source": "self_reported", "launch": {"by": "broadbox serve", "transport": "mcp_http",
@@ -165,10 +167,10 @@ the run-limits block states; default this machine's CPUs, memory, free disk, "no
 3. Prints, after the line that names the run, the scientist's five steps first (rehearsals of 2026-11-20: they
    were spread over 40 lines): open a new terminal window; paste `cd <agent's folder>`; start the agent program
    with its settings below; give it the whole opening-message file (the resume file for `--resume`); keep
-   BroadBox running until the run ends. Then `NOT_ISOLATED`: the agent is not walled off, can open any file on
-   the computer, the hidden answers included, and send what it reads to the company that runs its model, so the
-   trial is only a rough look and never an official score; stop now with Ctrl-C and skip it if that is not
-   acceptable. Then the tools, address and credential ("a one-time password for this run"), the agent's folder
+   BroadBox running until the run ends. Then `NOT_ISOLATED`: the agent is not walled off and can open any file
+   on the computer, the hidden answers included, so the trial is only a rough look and never an official score
+   (the model-company sentence and "stop now with Ctrl-C" were cut on 2026-11-30, src/broadbox/AGENTS.md). Then
+   the tools, address and credential ("a one-time password for this run"), the agent's folder
    with one sentence on why it is elsewhere (and the warning, if any), settings for Claude Code, Codex CLI,
    OpenCode and the stdio bridge, then the header they send the credential in, the opening-message file, the run
    folder, and, when the sandbox has no web access, that nothing enforces it. When
@@ -201,6 +203,71 @@ the run-limits block states; default this machine's CPUs, memory, free disk, "no
    N on HOST, since ...). A run has one live box server at a time ..." and exits with code 1 before it binds
    an address or makes a credential. Two servers on one run could charge the same budget twice. The
    operating system drops the lock when a `serve` process dies, so a crashed run resumes without any cleanup.
+
+## For a runner (overnight runs, built 2026-12-01)
+
+What a program that starts agents on submitted sandboxes (the harness) uses. All of it is host-side; nothing
+here is in the agent's folder. Tests: the runner tests at the end of `tests/mcp_server/test_serve_command.py`,
+and `tests/server/test_server_slow_experiments.py` for the state file and `broadbox deliver`.
+
+Flags of `broadbox serve` (a new run; `--resume` refuses `--backend`, `--image` and `--gpus`, because a resumed
+run keeps where its code runs):
+
+| Flag | Meaning |
+|---|---|
+| `--backend worker\|docker` | Where the sandbox's code runs. `worker` (default): a local process. `docker`: the sandbox's image (built by `broadbox check --full`), `--network none`, `private/` mounted only into the containers that need it. Any other value exits with code 2 |
+| `--image TAG` | With `docker`: the image to run. Default: the tag `check --full` builds for this sandbox's code (`runtime.docker.image_tag`); the image must exist |
+| `--gpus SPEC` | GPUs for the sandbox's code, as `docker run --gpus` names them (`all`, `1`, `device=0`). With `docker`, passed to the sandbox and evaluation containers (never the public one); with either backend those channels run calls in the worker's own process (`runtime/AGENTS.md`). Not what the agent is told: that is `--gpu` |
+| `--minutes N` | The run's wall-clock limit (default `limits.run_minutes`, else 180). The run closes itself when it passes (`time_limit`): `serve` polls `time_is_up()` every half second |
+| `--connection-file PATH` | Once listening, write the connection file (below) to PATH |
+| `--stop-reason-file PATH` | On SIGTERM or SIGINT, if PATH's first line is an end reason of 11.6 other than `agent_finished`, the run ends with it; otherwise (missing, unreadable, anything else) `cancelled` |
+
+Stopping: SIGTERM and SIGINT stop the HTTP server, then `close(reason)` (the end of 8.12: running experiments
+stopped uncharged, the last checked answer collected), `evaluate()`, `write_records()`, and the state file is
+written with `closed: true` before the process exits with code 0. Send one signal and wait for the exit: the
+handlers are given back before the close, so a second SIGTERM kills the process part-way (the evaluation can
+take as long as `final_evaluation.max_minutes`).
+
+**The connection file** (`--connection-file`): one JSON object, written atomically with mode 600 after the server
+listens (poll for the file; it never appears half written). `connection_version` 1. Fields:
+
+| Field | Value |
+|---|---|
+| `url`, `credential` | The MCP address (`http://127.0.0.1:PORT/mcp`) and the run's credential (`Authorization: Bearer ...`) |
+| `run_id`, `sandbox`, `task`, `variant` | Which run, of which sandbox (its `name`), task and variant |
+| `web_access` | Whether the variant allows the web (`true` only with `web_access: {"reason": ...}`); nothing in `serve` enforces it |
+| `backend`, `gpus` | `worker` or `docker`; the `--gpus` value or null |
+| `run_dir`, `agent_dir`, `lab_dir` | Absolute paths: the run folder (host side), the agent's working folder, its `lab/` |
+| `submission_dir` | The agent's `submission/` when the answer has files, else null |
+| `wall_clock_s` | The run's limit in seconds (from the run record's `environment.limits`) |
+| `first_message_file` | The file holding the agent's first message verbatim: `opening-message.txt`, or `resume-message.txt` for a resumed run |
+| `resumed` | Whether this is `--resume` |
+| `state_file` | `<run_dir>/host/state.json` |
+| `tools` | The tool names offered (five at budget 0, else six) |
+| `tool_timeout_s` | 300: set every agent program's tool timeout to this (7.16) |
+| `pid` | The `serve` process, for SIGTERM |
+
+**The state file** `<run_dir>/host/state.json`: written atomically (mode 600) at open and on every change a
+runner acts on: an experiment answered `running`, one finishing, the lock, the end. Fields: `state_version` (1),
+`run_id`, `state` (`open`, `locked`, `ended`), `closed` (not `open`), `handed_in` (the agent locked an answer),
+`submission_source` (`agent_submitted`, `platform_collected` or null), `end_reason`, `started_at`, `ends_at`
+(start plus the limit), `ended_at`, `time_is_up`, `experiments_run`, `running` (numbers of the experiments still
+running, a list), `pending` (those of them waiting for a delivered report), `finished` (every slow experiment
+that ended, `[{"experiment", "outcome": "charged" | "refused" | "faulted", "at"}]` in finishing order),
+`wake_message` (12.4's fixed text for the last finished one, or null), `serial` (rises with each write),
+`written_at`. To wake an agent whose turn ended: when `finished` grows while the run is open, send
+`wake_message` as the next user message.
+
+**Docker and the agent's user.** With `--backend docker`, `serve` makes the agent's folder and `submission/`
+mode 1777 (`share_agent_folder`), so an agent container running as another user (uid 1000) can work and hand in
+files; `lab/` is always written 755 for folders and 644 for files whatever the umask (`server/lab.py`), owned by
+the box server's user, so the agent reads it and changes nothing. The agent must leave its answer files readable
+by others (umask 022).
+
+**Pending deliveries.** `broadbox deliver RUN_FOLDER --reference REF (--report FILE | --fault TEXT) [--cost N]`
+writes `host/inbox/<ns>-<hex>.json` (`{"reference", "at", "report" | "fault", "cost"?}`, mode 600, atomically);
+the serving box server stores it within a second and moves it to `host/inbox/done/` with `outcome`
+(`{"ok", "experiment", "status", "detail"}`).
 
 ## `broadbox call <tool> [json-arguments]`
 

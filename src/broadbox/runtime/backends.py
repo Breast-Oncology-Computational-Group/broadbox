@@ -7,6 +7,11 @@
 - `docker`: the same worker inside the sandbox's image (`docker.py`). Run on Linux arm64 only; the build
   machine has no Docker.
 
+The `worker` and `docker` backends take `gpus` (`all`, `1`, `device=0`): the `sandbox` and `evaluation` channels
+then run each call inside the worker's own process (`--in-process`), and `docker` passes `--gpus` to
+`docker run`. A worker in the default `fork` mode runs several calls side by side; requests carry ids and replies
+may come back in any order.
+
 Every backend has three channels. `sandbox` answers experiments (`oracle` in experiment mode, `instances`); its
 process holds the private upload without the held-out, truth and reference files. `public` runs the public-only
 functions, with no private upload and no hidden state. `evaluation` runs `evaluate` and final-mode `oracle`
@@ -63,24 +68,37 @@ class InlineBackend:
 
 
 class _Process:
-    """One worker process and its two pipes."""
+    """One worker process and its two pipes. Several threads may wait on it at once: each request has its own id
+    and its own reply slot, so replies may come back in any order (slow experiments run side by side)."""
 
     def __init__(self, argv, env=None, cwd=None):
         self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                      text=True, encoding="utf-8", bufsize=1, env=env, cwd=cwd)
-        self.replies: queue.Queue = queue.Queue()
         self.stderr_tail: collections.deque = collections.deque(maxlen=200)
         self._next = 0
+        self._lock = threading.Lock()
+        self._waiters: dict[int, queue.Queue] = {}
+        self._closed = False
         threading.Thread(target=self._read_out, daemon=True).start()
         threading.Thread(target=self._read_err, daemon=True).start()
 
     def _read_out(self):
         for line in self.proc.stdout:
             try:
-                self.replies.put(wire.loads(line))
+                reply = wire.loads(line)
             except ValueError:
                 self.stderr_tail.append("unreadable protocol line: " + line[:200])
-        self.replies.put(None)
+                continue
+            mid = reply.get("id") if isinstance(reply, dict) else None
+            with self._lock:
+                slot = self._waiters.get(mid)
+            if slot is not None:
+                slot.put(reply)
+        with self._lock:
+            self._closed = True
+            slots = list(self._waiters.values())
+        for slot in slots:
+            slot.put(None)
 
     def _read_err(self):
         for line in self.proc.stderr:
@@ -88,20 +106,27 @@ class _Process:
             log.debug("worker %s: %s", self.proc.pid, line.rstrip("\n"))
 
     def request(self, msg: dict, timeout: float) -> dict | None:
-        self._next += 1
-        msg = {**msg, "id": self._next}
-        try:
-            self.proc.stdin.write(wire.dumps(msg) + "\n")
-            self.proc.stdin.flush()
-        except (BrokenPipeError, OSError, ValueError):
-            return None
-        while True:
-            try:
-                reply = self.replies.get(timeout=timeout)
-            except queue.Empty:
+        """Send one request and wait for its reply. None when the worker is gone or `timeout` passes."""
+        slot: queue.Queue = queue.Queue(maxsize=1)
+        with self._lock:
+            if self._closed:
                 return None
-            if reply is None or reply.get("id") == self._next:
-                return reply
+            self._next += 1
+            mid = self._next
+            self._waiters[mid] = slot
+            try:
+                self.proc.stdin.write(wire.dumps({**msg, "id": mid}) + "\n")
+                self.proc.stdin.flush()
+            except (BrokenPipeError, OSError, ValueError):
+                self._waiters.pop(mid, None)
+                return None
+        try:
+            return slot.get(timeout=timeout)
+        except queue.Empty:
+            return None
+        finally:
+            with self._lock:
+                self._waiters.pop(mid, None)
 
     def alive(self) -> bool:
         return self.proc.poll() is None
@@ -132,19 +157,28 @@ class WorkerBackend:
     startup_seconds = 60.0
     grace_seconds = 5.0
 
-    def __init__(self, sandbox_dir, task="default", variant="default", *, python=None, no_fork=False):
+    def __init__(self, sandbox_dir, task="default", variant="default", *, python=None, no_fork=False, gpus=None):
         self.sandbox_dir = Path(sandbox_dir).resolve()
         self.task, self.variant = task, variant
         self.python = python or sys.executable
         self.no_fork = no_fork
+        self.gpus = gpus or None
         self._procs: dict[str, _Process] = {}
+        self._start_lock = threading.Lock()
         self.restarts = 0
+
+    def worker_flags(self, channel: str) -> list[str]:
+        """How the worker runs its calls. With a GPU, the channels that hold the model (`sandbox`, `evaluation`)
+        run each call in the worker's own process: a CUDA context does not survive a fork."""
+        if self.gpus and channel != "public":
+            return ["--in-process"]
+        return ["--no-fork"] if self.no_fork else []
 
     def argv(self, channel: str) -> list[str]:
         role, access = _ROLE[channel]
         argv = [self.python, "-m", "broadbox.runtime.worker", "--sandbox", str(self.sandbox_dir), "--task",
                 self.task, "--variant", self.variant, "--role", role, "--access", access]
-        return argv + (["--no-fork"] if self.no_fork else [])
+        return argv + self.worker_flags(channel)
 
     def _env(self):
         env = dict(os.environ)
@@ -156,12 +190,13 @@ class WorkerBackend:
         return _Process(self.argv(channel), env=self._env(), cwd=str(self.sandbox_dir))
 
     def _proc(self, channel) -> _Process:
-        proc = self._procs.get(channel)
-        if proc is None or not proc.alive():
-            if proc is not None:
-                self.restarts += 1
-            proc = self._procs[channel] = self._start(channel)
-        return proc
+        with self._start_lock:
+            proc = self._procs.get(channel)
+            if proc is None or not proc.alive():
+                if proc is not None:
+                    self.restarts += 1
+                proc = self._procs[channel] = self._start(channel)
+            return proc
 
     def hello(self, channel="sandbox") -> dict:
         proc = self._start(channel) if channel == "evaluation" else self._proc(channel)
@@ -193,11 +228,20 @@ class WorkerBackend:
         if reply is None or "outcome" not in reply:
             tail = "\n".join(list(proc.stderr_tail)[-20:])
             if not fresh:
-                proc.stop()
-                self._procs.pop(channel, None)
+                self._retire(channel, proc)
             return fault("worker_lost", f"the sandbox worker did not answer `{function}`" + (f":\n{tail}" if tail
                                                                                                 else ""))
+        if reply.get("exiting") and not fresh:
+            # An in-process worker exits after a call runs past its limit: the next call starts a fresh one.
+            self._retire(channel, proc)
         return reply["outcome"]
+
+    def _retire(self, channel, proc) -> None:
+        with self._start_lock:
+            if self._procs.get(channel) is proc:
+                self._procs.pop(channel, None)
+                self.restarts += 1
+        proc.stop()
 
     def close(self) -> None:
         for proc in self._procs.values():

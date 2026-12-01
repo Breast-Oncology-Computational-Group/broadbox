@@ -17,6 +17,10 @@ tests check the commands, the mounts and the build context without it.
   container: the unit tests check the command, the staging and the call with a stand-in `docker`.
 - Every copy is made in a temporary folder only this user may open, readable inside it by the container's
   user. Containers are named `broadbox-<sandbox>-<channel>-<random>`.
+- A sandbox that declares `sandbox_network` (package AGENTS.md, 2026-12-01) runs its `sandbox` and `evaluation`
+  containers on Docker's default network instead of `--network none`. The `public` channel and test A1's probe
+  never get a network. The agent never reaches these containers, so this changes what the team's code can
+  reach, not what the agent can.
 """
 
 from __future__ import annotations
@@ -137,11 +141,17 @@ def container_name(sandbox_dir, channel: str) -> str:
     return f"broadbox-{slug[:40]}-{channel}-{secrets.token_hex(4)}"
 
 
-def _run_prefix(name=None, private_mount=None, files_mount=None) -> list[str]:
-    argv = ["docker", "run", "-i", "--rm", "--network", "none", "--read-only", "--tmpfs", "/tmp",
-            "--cap-drop", "ALL", "--security-opt", "no-new-privileges"]
+def _run_prefix(name=None, private_mount=None, files_mount=None, gpus=None, network=False) -> list[str]:
+    # `network`: the sandbox declares `sandbox_network` (package AGENTS.md, 2026-12-01). Its `sandbox` and
+    # `evaluation` containers then get Docker's default network; every other container stays at `--network none`.
+    argv = ["docker", "run", "-i", "--rm"] + ([] if network else ["--network", "none"]) + [
+            "--read-only", "--tmpfs", "/tmp", "--cap-drop", "ALL", "--security-opt", "no-new-privileges"]
     if name is not None:
         argv += ["--name", name]
+    if gpus:
+        # The host's GPUs, as `docker run --gpus` names them (`all`, `1`, `device=0`). Needs the NVIDIA container
+        # toolkit on the host. Never given to the public-only channel, which holds no model.
+        argv += ["--gpus", str(gpus)]
     if private_mount is not None:
         argv += ["--volume", f"{Path(private_mount).resolve()}:{CONTAINER_PRIVATE}:ro"]
     if files_mount is not None:
@@ -150,10 +160,10 @@ def _run_prefix(name=None, private_mount=None, files_mount=None) -> list[str]:
 
 
 def run_command(image, *, task, variant, role, access, private_mount=None, files_mount=None,
-                name=None) -> list[str]:
-    return _run_prefix(name, private_mount, files_mount) + [
+                name=None, gpus=None, worker_flags=(), network=False) -> list[str]:
+    return _run_prefix(name, private_mount, files_mount, gpus, network) + [
         image, "python", "-m", "broadbox.runtime.worker", "--sandbox", CONTAINER_SANDBOX, "--task", task,
-        "--variant", variant, "--role", role, "--access", access]
+        "--variant", variant, "--role", role, "--access", access, *worker_flags]
 
 
 # Run in the image with the worker's own flags (test A1): the worker's module imports, and no connection leaves
@@ -271,8 +281,8 @@ class DockerBackend(WorkerBackend):
     name = "docker"
 
     def __init__(self, sandbox_dir, task="default", variant="default", *, image=None, variant_config=None,
-                 **_ignored):
-        super().__init__(sandbox_dir, task, variant)
+                 gpus=None, **_ignored):
+        super().__init__(sandbox_dir, task, variant, gpus=gpus)
         self.image = image or image_tag(sandbox_dir)
         self._variant_config = variant_config
         self._staged: Path | None = None   # a folder only this user may open; the mounts are inside it
@@ -282,33 +292,48 @@ class DockerBackend(WorkerBackend):
             self._staged = Path(tempfile.mkdtemp(prefix="broadbox-private-"))
         return self._staged
 
+    def _variant(self):
+        if self._variant_config is None:
+            from broadbox.config import read_sandbox
+
+            self._variant_config = read_sandbox(self.sandbox_dir).sandbox.task(self.task).variant(self.variant)
+        return self._variant_config
+
     def _stage(self, kind: str) -> Path:
         out = self._stage_root() / kind
         if not out.exists():
             if kind == "full":
                 stage_private(self.sandbox_dir, out)
             else:
-                if self._variant_config is None:
-                    from broadbox.config import read_sandbox
-
-                    self._variant_config = (read_sandbox(self.sandbox_dir).sandbox.task(self.task)
-                                            .variant(self.variant))
-                stage_experiment_private(self.sandbox_dir, self._variant_config, out)
+                stage_experiment_private(self.sandbox_dir, self._variant(), out)
         return out
 
     def _experiment_private(self) -> Path:
         return self._stage("experiment")
 
+    @property
+    def network(self) -> bool:
+        """The sandbox declares `sandbox_network`: its `sandbox` and `evaluation` containers reach the network.
+        A configuration that cannot be read gives no network (`check` reports the configuration itself)."""
+        try:
+            return bool(getattr(self._variant(), "sandbox_network", False))
+        except Exception:
+            return False
+
     def argv(self, channel: str, name: str | None = None, files: Path | None = None) -> list[str]:
-        """`files`: a staged files folder (`stage_files`), mounted only on the `evaluation` channel."""
+        """`files`: a staged files folder (`stage_files`), mounted only on the `evaluation` channel. The `public`
+        channel never gets a network, whatever the sandbox declares."""
         if channel == "public":
             return run_command(self.image, task=self.task, variant=self.variant, role="public", access="none",
                                name=name)
+        flags = self.worker_flags(channel)
         if channel == "evaluation":
             return run_command(self.image, task=self.task, variant=self.variant, role="sandbox", access="full",
-                               private_mount=self._stage("full"), files_mount=files, name=name)
+                               private_mount=self._stage("full"), files_mount=files, name=name, gpus=self.gpus,
+                               worker_flags=flags, network=self.network)
         return run_command(self.image, task=self.task, variant=self.variant, role="sandbox", access="experiment",
-                           private_mount=self._experiment_private(), name=name)
+                           private_mount=self._experiment_private(), name=name, gpus=self.gpus, worker_flags=flags,
+                           network=self.network)
 
     def _start(self, channel, files: Path | None = None) -> _Process:
         name = container_name(self.sandbox_dir, channel)

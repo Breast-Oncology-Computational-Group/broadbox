@@ -15,7 +15,7 @@ from . import recording
 from . import submission as answers
 from .clock import SystemClock, stamp
 from .lock import RunLock
-from .platform import EVALUATION_SECRET_FILE, FAULT_LIMIT
+from .platform import EVALUATION_SECRET_FILE, FAULT_LIMIT, SLOW_REPLY_SECONDS
 from .server import BoxServer, new_run_id
 from .store import SCHEMA_VERSION, Store, dtext, dumps
 
@@ -34,13 +34,16 @@ class RunOpenError(RuntimeError):
         self.problems = list(problems)
 
 
-def _runtime(sandbox, task, variant, backend, store, host_secret, run_dir):
+def _runtime(sandbox, task, variant, backend, store, host_secret, run_dir, gpus=None, image=None):
     if isinstance(sandbox, Runtime):
         return sandbox, False
+    options = {"gpus": gpus} if gpus and backend != "inline" else {}
+    if image and backend == "docker":
+        options["image"] = image
     try:
         rt = open_runtime(sandbox, task, variant, backend,
                           store=store if store is not None else Path(run_dir) / "host" / "worlds",
-                          host_secret=host_secret)
+                          host_secret=host_secret, **options)
     except RuntimeOpenError as e:
         raise RunOpenError(str(e), e.problems) from None
     return rt, True
@@ -99,7 +102,8 @@ def open_run(sandbox, *, run_dir, task: str = "default", variant: str = "default
              opening_message=None, identity: dict | None = None, fault_limit: int | None = FAULT_LIMIT,
              scoring_version=1, run_id: str | None = None, world_set: str | None = None,
              source: str = "local", executor: str | None = None, executor_image: str | None = None,
-             allow_local_executor: bool = False) -> BoxServer:
+             allow_local_executor: bool = False, reply_seconds: float | None = SLOW_REPLY_SECONDS,
+             gpus: str | None = None) -> BoxServer:
     """Start one run and return its box server.
 
     - `sandbox`: a sandbox folder, or an open `Runtime` (then `task`, `variant`, `backend`, `store` and
@@ -125,6 +129,11 @@ def open_run(sandbox, *, run_dir, task: str = "default", variant: str = "default
     - `allow_local_executor`: for `broadbox check` only. It opens its probe runs with other purposes
       (`standard`, to see what a real run shows) and runs the `local` executor in quick mode, so it skips the
       rule above. Never set it for a run an agent plays.
+    - `reply_seconds`: how long a `run_experiment` call waits for its report before it replies `state: running`
+      and the measurement goes on (7.5; 30 seconds). None makes every call wait for its report, as `broadbox
+      check` does.
+    - `gpus`: the GPUs the sandbox's code may use (`all`, `1`, `device=0`), for the `worker` and `docker`
+      backends; recorded in the run record. Ignored when `sandbox` is an open `Runtime` (open it with `gpus`).
 
     The returned box server holds the run lock until `shutdown()`: a run has exactly one live box server.
     Raises `RunOpenError` when another one is serving this run folder.
@@ -139,7 +148,7 @@ def open_run(sandbox, *, run_dir, task: str = "default", variant: str = "default
     try:
         if database.exists():
             raise RunOpenError(f"`{run_dir}` already holds a run; use `reopen_run`.")
-        rt, owned = _runtime(sandbox, task, variant, backend, store, host_secret, run_dir)
+        rt, owned = _runtime(sandbox, task, variant, backend, store, host_secret, run_dir, gpus)
         _check_sandbox(rt)
         if world is None:
             try:
@@ -189,7 +198,9 @@ def open_run(sandbox, *, run_dir, task: str = "default", variant: str = "default
         settings = {"sandbox_dir": str(rt.folder), "backend": rt.backend.name, "lab_dir": str(lab_dir),
                     "limits": limit_values, "purpose": purpose, "fault_limit": fault_limit,
                     "scoring_version": scoring_version, "opening": opening, "identity": identity or {},
-                    "evaluation_secret": secret_source, "executor": executor_kind, "executor_image": executor_image}
+                    "evaluation_secret": secret_source, "executor": executor_kind, "executor_image": executor_image,
+                    "reply_seconds": reply_seconds, "gpus": getattr(rt.backend, "gpus", None),
+                    "image": getattr(rt.backend, "image", None)}
         db = Store(database)
         with db.tx() as conn:
             conn.execute(
@@ -202,6 +213,7 @@ def open_run(sandbox, *, run_dir, task: str = "default", variant: str = "default
         server._sync_lab()
         recording.write_configuration(server)
         server.write_records()
+        server.publish_state()
         return server
     except BaseException:
         if db is not None:
@@ -239,7 +251,7 @@ def reopen_run(run_dir, sandbox=None, *, clock=None, backend: str | None = None,
         settings = json.loads(row["settings"])
         rt, owned = _runtime(sandbox if sandbox is not None else settings["sandbox_dir"], row["task"],
                              row["variant"], backend or settings.get("backend") or "worker", store, host_secret,
-                             run_dir)
+                             run_dir, settings.get("gpus"), settings.get("image"))
         if rt.variant.config_digest != row["config_digest"]:
             raise RunOpenError("The sandbox's effective configuration changed since this run started, so the run "
                                "cannot continue on it.")

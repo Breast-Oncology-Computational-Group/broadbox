@@ -93,7 +93,6 @@ FREE_ENDINGS = {
     "oracle returned a number that is not finite": (nutrients("F"), "server_fault"),
     "oracle returned a cost above the quote": (nutrients("H"), "server_fault"),
     "oracle returned a report over the size cap": (nutrients("I"), "server_fault"),
-    "oracle returned Pending, which is not built": (nutrients("J"), "server_fault"),
 }
 
 

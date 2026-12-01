@@ -1,6 +1,7 @@
 {
   "name": "drug-response-replay",
   "authors": ["A. Scientist", "B. Colleague"],
+  "framing": {"context": "coded_names"},
   "oracle": {
     "kind": "replay",
     "replay": {

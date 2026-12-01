@@ -11,7 +11,7 @@ from broadbox.spec.template import all_prompt_segments
 from spec_testdata import FIXTURES, RECORDED, TEMPLATE, edited_spec, spec_text
 
 ALL_IDS = [line.id for line in LINES]
-DEFAULT_LINES = {"B5", "A12", "B2", "A10"}
+DEFAULT_LINES = {"A12", "B2", "A10"}
 
 
 @pytest.mark.parametrize("folder", FIXTURES, ids=lambda p: p.name)
@@ -20,7 +20,7 @@ def test_fixture_specifications_read_completely(folder):
     assert spec.problems == []
     assert spec.unread == []
     assert [ln.id for ln in spec.lines] == ALL_IDS
-    assert len(spec.lines) == 23
+    assert len(spec.lines) == 22
     for ln in spec.lines:
         assert ln.answered, ln.id
         assert not ln.blank and not ln.partly_blank
@@ -39,7 +39,7 @@ def test_recorded_example_values():
     assert spec.line("B8").option_value == "nowhere"
     assert spec.line("A7").cells == ("Compound 17, 1 uM", "0.40, 0.45, 0.43")
     q = spec.line("A2")
-    assert (q.line_number, q.end_line) == (6, 7)
+    assert (q.line_number, q.end_line) == (5, 6)
     assert q.value.startswith("From a limited number") and q.value.endswith("never measured?")
 
 
@@ -56,12 +56,12 @@ def test_blank_template_reads_as_every_line_still_blank():
 def test_wrapped_choice_lines_of_the_template_are_read_as_one_line():
     spec = read_specification(TEMPLATE)
     b1, b6, b7 = spec.line("B1"), spec.line("B6"), spec.line("B7")
-    assert (b1.line_number, b1.end_line) == (11, 12)
+    assert (b1.line_number, b1.end_line) == (10, 11)
     assert b1.value == ("<recorded measurements (replay, in the damp track) | a predictive model (damp) | rules we "
                         "wrote (dry) | a real lab (wet) | nothing is measured (no oracle; every result is judged)>")
-    assert (b6.line_number, b6.end_line) == (13, 14)
+    assert (b6.line_number, b6.end_line) == (12, 13)
     assert b6.value.endswith("invented, modelled on a real field | invented>")
-    assert (b7.line_number, b7.end_line) == (15, 16)
+    assert (b7.line_number, b7.end_line) == (14, 15)
     assert b7.value.endswith("nothing beyond the question>")
 
 
@@ -77,7 +77,7 @@ def test_the_one_experiment_prompt_names_the_specimen_and_the_assay():
     # The Science Sandboxes preprint's words for the two parts of an experiment, each explained in plain words. The
     # label itself is unchanged, so every specification already written still reads.
     a5 = read_specification(TEMPLATE).line("A5")
-    assert a5.label == "One experiment" and a5.blank and (a5.line_number, a5.end_line) == (25, 26)
+    assert a5.label == "One experiment" and a5.blank and (a5.line_number, a5.end_line) == (24, 25)
     assert "the specimen (what the agent chooses to test, such as a compound at a dose or a change to the system)" \
         in a5.value
     assert "the assay (the measurement that comes back)" in a5.value
@@ -146,7 +146,7 @@ def test_a_misspelled_label_is_read_and_reported_with_the_known_label():
     assert spec.line("A2").value.startswith("From a limited")
     assert len(spec.problems) == 1
     p = spec.problems[0]
-    assert p.line == "A2" and p.line_number == 6
+    assert p.line == "A2" and p.line_number == 5
     assert '"Questoin"' in p.message and 'Did you mean "Question"' in p.message
 
 
@@ -155,7 +155,7 @@ def test_an_unknown_option_names_the_line_and_the_options():
                        "Oracle (where the feedback comes from): recorded measurments")
     assert spec.line("B1").option is None
     [p] = spec.problems
-    assert p.line == "B1" and p.line_number == 14
+    assert p.line == "B1" and p.line_number == 13
     assert 'Did you mean "recorded measurements"' in p.message
     assert "a predictive model" in p.message and p.expected.startswith("one of:")
 

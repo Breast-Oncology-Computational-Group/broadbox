@@ -313,15 +313,22 @@ Tests: `tests/check/test_check_raw_scores_and_routing.py`, the routing tests at 
    exact tie counts as "cannot separate"; state the smallest difference that counts with `ties_within`." It never
    changes C12's status, and C12's logic is unchanged.
 
-## Tests built in this version (60 of 77)
+## Tests built in this version (62 of 78)
 
-A1 (Docker only), A2, A3, A4, A5, A6, A7, A8, A10, A11 (full mode), A13, B1, B2, B4, B5, B6, B8, B10, B11, C1, C2,
-C3, C4, C5, C7, C8, C9, C10, C11, C12, D1, D2, D3, D5, D6, D7, E1, E2, E3, E5, E6, E7 (the spelling half only), E8
+A1 (Docker only), A2, A3, A4, A5, A6, A7, A8, A10, A11 (full mode), A13, A14 (full mode), A15, B1, B2, B4, B5, B6, B8, B10, B11, C1, C2,
+C3, C4, C5, C7, C8, C9, C10, C11, C12, D1, D2, D3, D5, D6, D7, E1, E2, E3, E5, E6, E7 (the spelling half, and the numeric near-copy probe since 2026-12-01), E8
 (its hard half only), E10, E12, E15 (full mode), E16, E17, E18, F1, F2, F3, F4, G3, G4, H1, H2, H3, H4, H5.
 
-Not built (`"built": false` in the policy file): A9, A14, B3, B7, B9, D4, E4, E9, E11, E13, E14, E19, F5, G1, G2,
-G5, G6. A14 came with decision D24 of 2026-11-19 (slow experiments), all of which is build step 6: the
-policy file holds it as 13.7 gives it, and every report lists it under "Not run in this version of BroadBox".
+Not built (`"built": false` in the policy file): A9, B3, B7, B9, D4, E4, E9, E11, E13, E14, E19, F5, G1, G2,
+G5, G6. A15 is the starter's own test (2026-12-01, the policy's `additions`): a flag for the scientist when the
+sandbox declares `sandbox_network`, skipped otherwise (`static.declaration_tests`). A1's probe keeps `--network
+none` for every sandbox. A14 (decision D24, slow experiments) is built since 2026-12-01, in full mode only
+(`functional.one_at_a_time`): with `experiment.one_at_a_time` it opens a run with `reply_seconds=0`, holds the
+first example request's measurement with the box server's `_measure_gate`, and passes when a second request is
+refused free with `experiment_running` and accepted once the first is stored; skipped when the entry is off or
+the variant sends no experiments. A3 counts an `oracle` that returns `Pending` as measured elsewhere
+(`measured.pending`), not as a failure. `check --full --gpus SPEC` passes GPUs to the backend
+(`Run.gpus`, `runtime_options()`); tests: `tests/check/test_check_slow_experiments.py`.
 D4 was built as its `reach` part only, which was removed on 2026-11-21 (below); its `unreached_part` flag was
 never built, so D4 is `not_run`.
 No count is written as a literal in the code: the report prints `len(policy.tests)`. B7, E9, E13, G1, G5 and G6 test entries the reader reports as not available. B3 and E19 need
@@ -540,12 +547,12 @@ what to do with the archives (`commands.pack.what_to_do`), which follows the rea
 upload these archives, resolve what the status names (for each flag without a note, draft a note, show it to the
 scientist, then change the sandbox or record the note they confirmed; for a test that failed inside BroadBox,
 send the report to BroadBox), then run `pack` again, and upload only when its status starts with "Ready for
-review" or "Waiting for the core team". Ready, or ready once the full test passes, with a private archive: upload
-only once the scientist has said yes to sharing it. With no private archive: upload. Waiting for the core team:
-the same, "as usual", then "The core team decides on the exception request before it reviews the sandbox." Every
-upload sentence starts "nothing has been sent", names the block "Lines to paste into the form", and ends "The
-form does not exist yet; its link will be in `SETUP.md`.": `SETUP.md` holds only a placeholder, so it used to
-say falsely that `SETUP.md` says where the form is.
+review" or "Waiting for the core team". Ready, or ready once the full test passes: upload (until 2026-11-30 a
+private archive also waited for the scientist's yes; removed with the open-data default, see
+`src/broadbox/AGENTS.md`). Waiting for the core team: the same, "as usual", then "The core team decides on the
+exception request before it reviews the sandbox." Every upload sentence starts "nothing has been sent", names
+the block "Lines to paste into the form", and ends "The form's link is in `SETUP.md`." (the form exists since
+2026-11-30).
 
 ## Found by two confirmation trials (2026-11-19)
 

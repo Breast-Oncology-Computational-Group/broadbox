@@ -1,6 +1,5 @@
 # Specification: drug combinations in one melanoma cell line
 Authors: A. Scientist, B. Lab Head
-Public release: not without my consent (default)
 
 ## 1. What should the agent discover?
 Question: Which three of the listed treatments, plated together, leave the fewest cells of this melanoma cell

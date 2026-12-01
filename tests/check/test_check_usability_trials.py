@@ -279,11 +279,11 @@ def test_an_e3_finding_names_the_place_and_the_source_and_prints_no_hidden_value
     result = check(folder)
     never, bought = sorted(findings(result, "E3"), key=lambda f: f["part"], reverse=True)
     assert never["part"] == "never_shown" and never["status"] == "hard_failure"
-    assert never["where"] == "SPECIFICATION.md, line 29" and never["measured"]["places"] == [never["where"]]
-    assert ("SPECIFICATION.md, line 29: 3 numbers in a row are those of `private/viability.csv`, column "
+    assert never["where"] == "SPECIFICATION.md, line 28" and never["measured"]["places"] == [never["where"]]
+    assert ("SPECIFICATION.md, line 28: 3 numbers in a row are those of `private/viability.csv`, column "
             "`viability`, the rows of the held-out cases (the repeated measurements of one condition).") \
         in never["message"]
-    assert (folder / "SPECIFICATION.md").read_text().splitlines()[28].count(wells[0]) == 1    # line 29 it is
+    assert (folder / "SPECIFICATION.md").read_text().splitlines()[27].count(wells[0]) == 1    # line 28 it is
     assert bought["part"] == "bought" and bought["status"] == "flag"
     assert ("examples/report.json, line 1: 3 numbers in a row are those of `private/viability.csv`, column "
             "`viability`, the rows an agent pays for (the repeated measurements of one condition).") \
@@ -603,13 +603,14 @@ def test_h3_words_a_named_shortcut_and_a_not_sure_choice_each_on_its_own(sandbox
          "Shortcuts: guessing that every nutrient helps should score badly.")
     edit(folder / "SPECIFICATION.md", "The agent is told it is: an abstract description (default)",
          "The agent is told it is: not sure")
-    edit(folder / "SPECIFICATION.md", "Public release: not without my consent (default)", "Public release: not sure")
+    edit(folder / "SPECIFICATION.md", "Results before the final answer: yes, after each experiment (default)",
+         "Results before the final answer: not sure")
     result = check(folder)
-    shortcut, release, not_sure = sorted(findings(result, "H3"), key=lambda f: (f["part"], f["where"]),
+    shortcut, results, not_sure = sorted(findings(result, "H3"), key=lambda f: (f["part"], f["where"]),
                                          reverse=True)
-    assert shortcut["part"] == "shortcut" and not_sure["part"] == release["part"] == "not_sure"
-    assert release["message"] == ("The scientist answered `not sure` for `Public release`, so BroadBox uses the "
-                                  "default, \"not without my consent\".")
+    assert shortcut["part"] == "shortcut" and not_sure["part"] == results["part"] == "not_sure"
+    assert results["message"] == ("The scientist answered `not sure` for `Results before the final answer`, so "
+                                  "BroadBox uses the default, \"yes, after each experiment\".")
     assert shortcut["message"] == ("The specification's Shortcuts answer names a way to score well without "
                                    "learning the system. No scripted strategy tries it yet, so what it scores is "
                                    "not measured.")
@@ -745,8 +746,8 @@ def test_placeholder_values_in_the_public_lists_and_the_specification_are_flagge
     spec = sandbox("nutrient-effects")
     edit(spec / "SPECIFICATION.md", "Shortcuts: none that I know (default)", "Shortcuts: TODO, ask the PI")
     found = [f for f in findings(check(spec), "H1") if f.get("part") == "placeholder"]
-    assert len(found) == 1 and found[0]["where"] == "SPECIFICATION.md, line 39 (`Shortcuts`)"
-    assert found[0]["message"] == ("1 value looks like a placeholder: \"TODO\" in SPECIFICATION.md, line 39 "
+    assert len(found) == 1 and found[0]["where"] == "SPECIFICATION.md, line 38 (`Shortcuts`)"
+    assert found[0]["message"] == ("1 value looks like a placeholder: \"TODO\" in SPECIFICATION.md, line 38 "
                                    "(`Shortcuts`).")
 
 
@@ -840,7 +841,7 @@ def test_a_not_sure_budget_that_is_not_written_yet_gets_one_finding_with_the_num
                               "possible requests.")
     assert one["fix"] == ("Write `\"budget\": 27` in sandbox.json and run `check` again. Once the scientist accepts "
                           "the number, write `Budget: 27` on the Budget line of the specification too.")
-    assert one["where"] == "sandbox.json: budget; SPECIFICATION.md, line 40 (`Budget`)"
+    assert one["where"] == "sandbox.json: budget; SPECIFICATION.md, line 39 (`Budget`)"
     assert one["measured"] == {"possible_requests": 106, "budget": 27}
     text = flat(result.text)
     assert "cannot count that here" not in text and "`budget` is required" not in text

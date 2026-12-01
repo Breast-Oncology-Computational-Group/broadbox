@@ -94,8 +94,8 @@ def test_a_real_measurement_in_the_example_report_and_the_example_line_is_a_flag
     f = found["example_values"]
     assert f["status"] == "flag" and f["where"] == "examples/report.json, line 1"
     assert "examples/report.json, line 1: 1 of its 3 numbers." in f["message"]
-    assert "SPECIFICATION.md, line 29 (the Example line): 1 of its 3 numbers." in f["message"]
-    assert f["measured"] == {"places": ["examples/report.json, line 1", "SPECIFICATION.md, line 29 (the Example line)"],
+    assert "SPECIFICATION.md, line 28 (the Example line): 1 of its 3 numbers." in f["message"]
+    assert f["measured"] == {"places": ["examples/report.json, line 1", "SPECIFICATION.md, line 28 (the Example line)"],
                              "same_numbers": 2}
     for value in real:
         assert value not in f["message"] + f["fix"]

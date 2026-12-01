@@ -162,30 +162,55 @@ and its line in `REFERENCE.md`.
 - D36: `time` (minutes used and left) is only in `status` results; the run's limit is stated once in the opening
   message. No other result counts down (`server/envelope.py`, `server/server.py`).
 
-## Contract changes made after this version was built (backlog)
+## Slow experiments, pending experiments and GPUs (built 2026-12-01; decision D24)
 
-The contract gained decision D24 on 2026-11-19 (slow experiments; the evidence is in the core team's design
-notes). All of it is a build-step-6 extension. Version 0.1 recognises its entry and code and builds none of the
-behaviour:
+Built for the hackathon's overnight runs (Kevin's go): contract 7.5 ("Slow experiments"), 7.11 (`wait_seconds`,
+`running`), 7.1 (`finished`), 7.4 (`experiment_running`), 14.2 (`Pending`) and 13.7 (A14), with a GPU option
+for the sandbox worker. Tests: `tests/server/test_server_slow_experiments.py`, `tests/runtime/test_runtime_worker.py`
+and `test_runtime_docker.py` (GPU and worker modes), `tests/check/test_check_slow_experiments.py`,
+`tests/mcp_server/test_serve_command.py` (the runner's files and flags).
 
-- `run_experiment` replies within 30 seconds; a slower oracle call goes on in the sandbox worker, outside the
-  run's queue, and the reply carries `"state": "running"`; the box server stores and charges when the call ends
-  (contract 7.5, "Slow experiments"). Today a call blocks until `oracle` returns, up to
-  `experiment.max_seconds`.
-- `status` takes `wait_seconds` (0 to 240) and returns as soon as a running experiment finishes (7.11).
-- Every tool result carries `finished`, the experiments that finished since the run's previous tool result,
-  with one line in `message`; an empty list is left out (7.1).
-- `experiment.one_at_a_time` (off by default) refuses a new request with `experiment_running` while one runs
-  (5.4, 7.4), with `check` test A14 (13.7). The entry and the code are recognised now.
-- For the runner, when it is built: wake an agent that ended its turn while experiments run, with the run's
-  clock still counting (12.4); set each agent program's tool timeout to 300 seconds; the stdio bridge returns a
-  JSON-RPC error on its own timeout and forwards messages concurrently (12.3; the findings are in the analysis
-  repo's `sandbox-interface/runner-plan.md`).
-- When `wait_seconds` exists, `SETUP.md` must tell `serve` users to keep a `status` wait under the agent
-  program's own tool timeout or raise it (17.5): OpenCode's default is 60 seconds, and Claude Code over HTTP
-  ends a call that has sent no first byte after 60 seconds. `serve` already prints settings that raise the
-  timeout to 300 seconds, and `SETUP.md` tells the scientist to paste them exactly as given (its
-  explanation of the timeouts was cut on 2026-11-22 to keep the guide short).
+- **The design.** Each reserved experiment is measured in its own thread (`server/experiments.py`, `_measure`).
+  The call waits up to `reply_seconds` (30, `SLOW_REPLY_SECONDS`); a measurement still going then answers
+  `state: "running"` with its number, keeps its quote reserved and holds its place against `experiment.limit`.
+  The report is stored and charged when `oracle` returns, by write 2 as before, under the books lock
+  (`_books`, then the job's lock, then the store's): only a stored, valid report is charged. The next result of
+  any tool lists it once under `finished` (`_with_finished`), and `status` with `wait_seconds` (0 to 240) waits
+  for it without holding the run's queue. Where order matters (`repeats: fresh`, a world that changes) the
+  experiments are measured one at a time in reservation order (`MeasureLine`); otherwise side by side, with a
+  report measured on a world state that has since changed measured again in order.
+- **Pending (14.2).** `oracle` may return `Pending(reference)`: the row stays `running` with its reference (one is
+  issued when none is given or it is taken). The host delivers the report with `BoxServer.deliver` or
+  `broadbox deliver RUN_FOLDER --reference REF (--report FILE | --fault TEXT) [--cost N]`, which writes one file
+  into `host/inbox/`; the box server polls it every second once a pending experiment exists. A delivery is
+  checked like any report. The local test double is the inbox itself; no external job queue is built.
+- **Endings that charge nothing.** The lock and the end of the run stop running experiments (`abandoned`); the
+  lock receipt says how many (`stopped_running`). A report that arrives afterwards, or after the run's time ran
+  out, is kept as `late_report` for the record and never charged. On a restart a slow row already answered
+  `running` becomes `faulted` (announced under `finished`), a pending row stays `running`, any other row is
+  abandoned as before.
+- **GPUs.** `serve --gpus SPEC` (and `check --full --gpus`) gives the sandbox's code the host's GPUs: with
+  `--backend docker` as `docker run --gpus SPEC` on the sandbox and evaluation containers, never the public one.
+  A CUDA context does not survive a fork, so those channels then run each call inside the worker's own process
+  (`--in-process`): one call at a time, memory kept between calls, and a call past its limit answered `timeout`
+  before the worker exits and the backend starts a fresh one. Without GPUs the worker forks one child per call
+  and runs calls side by side.
+- **For a runner.** `serve --connection-file`, `--stop-reason-file`, the state file `host/state.json` and
+  `--backend docker`: exact flags and formats in `mcp_server/AGENTS.md`, "For a runner".
+
+Still to do:
+
+- Waking an agent that ended its turn while experiments run (12.4). The state file gives the runner what it
+  needs (`running`, `finished`, `wake_message`); the runner is the PR #30 harness (Sarah's) and is not edited here.
+- For the runner: each agent program's tool timeout at 300 seconds; the stdio bridge returning a JSON-RPC error on
+  its own timeout and forwarding messages concurrently (12.3; the analysis repo's
+  `sandbox-interface/runner-plan.md`).
+- A real GPU run: CUDA in `--in-process` mode, `docker run --gpus` with the NVIDIA container toolkit, CUDA wheels
+  on arm64 (the DGX Sparks). Nothing here has touched a GPU.
+- The docker backend under `serve` on a real host (GCP or a Spark), including an agent container running as
+  another user. `docker run` gets no `--cpus` or `--memory`, so a contract-sized container (4 CPUs, 8 GB) is not
+  enforced.
+- An external queue for pending jobs (a cluster or a lab); only the inbox exists.
 
 Decision D23 of the same commit (physim keeps the 24-hour run limit of its released configuration,
 `limits.run_minutes: 1440`): `limits.run_minutes` is built (2026-11-26). `serve` uses it when `--minutes` is
@@ -225,5 +250,75 @@ asks for.
   separate design review and a survey of Codabench, Judge0/isolate, DMOJ, SWE-bench, inspect_ai and
   human-eval. Details: `executor/AGENTS.md`, `server/AGENTS.md` ("Program answers" and difference 7),
   `config/AGENTS.md` (difference 18 and the availability rows).
+
+- **No `Public release` line and no `release.public_review` (2026-11-30).** Contract line B5 and its entry are
+  removed: the template has 22 lines, the helper no longer asks it, the review sheet no longer lists it, and a
+  `release` entry in `sandbox.json` is an unknown entry like any other. Kevin: publishing is out of scope for
+  the hackathon; promising teams are contacted individually. It may return with the path for publishing boxes.
+  The same day the participant files dropped the permission question on hidden files, the retention and
+  deletion placeholder in `SETUP.md` and the "ask what is sensitive before reading any value" rule: data is
+  open by default, and truly sensitive data is discussed with the team in person. What protects the benchmark
+  stays (hidden files never reach the agent, coded names, the leak tests, `local/`). `pack` no longer waits
+  for the scientist's yes before the private archive is uploaded (contract 15.8's data-permission line is
+  gone), and its closing line points to the form, whose link is now in `SETUP.md`. The form also takes a
+  GitHub repository instead of the public archive; the creator's assistant pushes only when the scientist
+  asks (root `AGENTS.md`, rules 15 and 18).
+
+- **Slow and pending experiments (2026-12-01).** Built after contract 7.5 and 14.2 with these choices:
+  - A number is given when the experiment is answered (its `running` reply, or its report), not at reservation
+    as 14.2 says: a fast call that is refused or faults still takes no number (7.3). A slow experiment keeps its
+    number when it ends uncharged, so the charged numbers can have a gap; `experiments_run` counts charged ones.
+  - Under `repeats: same`, a request identical to one still running answers `running` with `repeat_of`, free,
+    instead of measuring it twice.
+  - `status` adds `not_charged`: the slow experiments that ended faulted or refused, so an agent that missed the
+    `finished` line can still learn why. `status` with `experiment` shows a running, stopped or faulted one.
+  - The run's time limit stops an experiment answered `running` when its report arrives after the limit
+    (uncharged, `late_report`); one whose call is still waiting is charged as before.
+  - With GPUs the sandbox worker keeps memory between calls (`--in-process`), where contract 6 and the forking
+    worker start each call from the state after import. Needed for CUDA; recorded in `runtime/AGENTS.md`.
+  - The host interfaces a runner reads and writes (the connection file, the state file, the inbox and
+    `broadbox deliver`, the stop-reason file) are this starter's own; the contract leaves them to the runner (12.1).
+
+- **Fresh agents on tools that cannot restrict them (2026-12-01).** Root `AGENTS.md` (trial agent; rules 12
+  and 13) lets a coding assistant whose fresh agents always have a shell and the web, such as Devin (a second
+  Devin on the same machine), start the trial agent, the no-experiments model and the reviewer anyway, with
+  the limits asked for in their instructions instead of enforced. Kevin: a Devin walkthrough on 2026-12-01
+  skipped all three because no Devin can be made read-only or web-free, and that is acceptable. A
+  no-experiments answer given with the web reachable says so in its `description`.
+
+- **A sandbox's own code may reach the network (2026-12-01).** Contract 6.1 and 12.1 run creator functions in a
+  container with no network. A sandbox that writes `sandbox_network: {"reason": "..."}` (top level; a variant
+  cannot change it) runs its `sandbox` and `evaluation` containers on Docker's default network, so `oracle` and
+  `evaluate` can call an online model, database or service. The public-only container, test A1's probe and the
+  agent's own container never get it. Kevin: blocking the network limits what teams can build, and agents never
+  reach that container. `check` flags A15 (a test 13.7 does not have; the policy's `additions`) for the
+  scientist, the review sheet lists it among the options changed, and the run record's `environment` holds it.
+  Under the `worker` backend creator code runs as a local process, which has the host's network either way.
+
+- **Real names by default (2026-12-01).** Contract 4 and 5 make coded names the default framing context for
+  `replay` and `damp`. Here the default is `real_names` for `replay`, `damp` and `wet` (`config.reader`
+  `CONTEXT_BY_KIND`, `spec.template` `FRAMING_CONTEXT_DEFAULT`); `dry` stays `abstract`. The creator's assistant
+  no longer asks up front whether to code names: it raises coding only when the data or results are published
+  or measured by others (line B8), or when the model's answer without experiments (rule 12, D5) shows the
+  names give the answer away. Kevin: coding hides only name-keyed recall, not general knowledge, and costs
+  realism; prior knowledge is measured directly by the no-experiments answer and D5. The examples that code on
+  purpose (`recorded-measurements`, `small-model`, `wet-design`) and the `yeast-growth` fixture now write
+  `framing.context: coded_names`.
+- **Prices (2026-12-01).** `experiment.price` is built as contract 5.4 gives it, and `cost(request, public)` as
+  6.7 gives it. The contract does not say where the words for a `cost` rule come from: here they are the
+  docstring of `cost` (public code), read without running it (`runtime.facade.cost_rule`), shown in the budget
+  line of the opening message, the tool description and `describe`; F2 fails a `cost` without one. The runtime's
+  `derive` drops the fixed `price` from the effective configuration and adds `experiment.price_rule`, so the
+  digest changes with the rule. A `cost` that returns anything but a finite number of 0 or more (a string,
+  `True`, NaN) is a fault, free. The run record's timeline gives each charged experiment its `quote` beside its
+  `cost` (7.6). `experiment.minimum` stays unbuilt (Kevin, 2026-12-01: not wanted).
+
+- **Held-out resolutions and E7's near copies (2026-12-01).** `held_out.<set>.resolution` is built as 5.6 and 9.2
+  give it. E7's `near_copy` half (a flag) probes each numeric `same_case` field of a listed case at the next
+  grid value, or 1.5 resolutions out and at the allowed value nearest a refused one by bisection, calling
+  `oracle` directly, three times for a noisy oracle; reports of fewer than four numbers are not testable. Not
+  built: the probes for units that hold a list (one item dropped or added), E8's random requests as probes, and
+  the secret sets' `nearest` audit (there is no overlap audit yet). E6 tests a text rule with a copy that
+  changes up to `k` characters, using characters of the value itself so a `pattern` still admits it.
 
 Record each further one here with its reason.

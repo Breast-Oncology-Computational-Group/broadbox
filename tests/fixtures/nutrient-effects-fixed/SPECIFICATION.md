@@ -1,6 +1,5 @@
 # Specification: nutrient effects
 Authors: A. Scientist
-Public release: not without my consent (default)
 
 ## 1. What should the agent discover?
 Question: Which of ten nutrients help the growth of an invented microbe, which hinder it, and which do nothing?

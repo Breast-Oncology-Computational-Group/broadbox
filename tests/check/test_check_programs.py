@@ -79,7 +79,7 @@ def test_the_program_fixture_checks_with_no_hard_failure_and_no_internal_error(f
     for test_id in ("A3", "B1", "B2", "B4", "B5", "C1", "C2", "C7", "D1", "E1", "E8", "E12", "H1", "H2"):
         assert tests[test_id]["status"] == "pass", (test_id, tests[test_id])
     assert {"B11", "E8"}.isdisjoint(t["id"] for t in result.report["not_run_in_this_version"])
-    assert counts["not_run"] == len([t for t in load_policy().tests.values() if not t.built]) == 17
+    assert counts["not_run"] == len([t for t in load_policy().tests.values() if not t.built]) == 16
 
 
 def test_the_example_program_passes_its_run_check_and_a_two_phase_evaluation(fixture_run):
@@ -273,7 +273,8 @@ def test_only_check_may_run_the_local_executor_on_a_run_of_another_purpose(tmp_p
                       backend="inline", allow_local_executor=True)
     server.shutdown()
     quick = Run(folder=tmp_path, policy=small_policy(), mode="quick", backend="inline", rec=Recorder(small_policy()))
-    assert quick.open_options() == {"allow_local_executor": True}
+    # A check waits for every measurement (`reply_seconds=None`): it never sees a `running` reply.
+    assert quick.open_options() == {"allow_local_executor": True, "reply_seconds": None}
 
 
 class FakeDocker:
@@ -298,7 +299,8 @@ def test_full_mode_builds_the_executor_image_and_runs_programs_in_it(tmp_path, m
         context = Path(argv[4])
         assert {p.name for p in context.iterdir()} == {"Dockerfile", "requirements.lock", "driver.py"}
         assert run.executor_image == tag
-        assert run.open_options() == {"allow_local_executor": True, "executor": "docker", "executor_image": tag}
+        assert run.open_options() == {"allow_local_executor": True, "executor": "docker", "executor_image": tag,
+                                      "reply_seconds": None}
     finally:
         run.close()
 

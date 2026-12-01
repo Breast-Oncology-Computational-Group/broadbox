@@ -1,4 +1,4 @@
-"""The 23 lines of the specification template (contract 4.3 to 4.5) and the lines of the hidden notes.
+"""The 22 lines of the specification template (contract 4.3 to 4.5) and the lines of the hidden notes.
 
 Each line has an id (A1.name, A2, B1, ...), the label the template writes, the labels people also write, the
 template's prompt (the text in angle brackets), and for a choice line its options with the value each becomes
@@ -79,7 +79,6 @@ KIND_TAGS = {
 B1_PROMPT = " | ".join(f"{o.text} ({KIND_TAGS[o.value]})" for o in B1_OPTIONS)
 B2_OPTIONS = (Option("yes, after each experiment", "yes"), Option("no", "no"))
 B4_OPTIONS = (Option("none", "none"), Option("told to the agent", "listed"), Option("hidden from the agent", "secret"))
-B5_OPTIONS = (Option("not without my consent", False), Option("yes", True))
 B6_OPTIONS = (
     Option("a real physical system", "real_physical"),
     Option("a real pattern that is not physical", "real_pattern"),
@@ -103,8 +102,6 @@ B8_OPTIONS = (
 LINES: tuple[LineSpec, ...] = (
     LineSpec("A1.name", "# Specification", TITLE, 0, ("the name of the sandbox",)),
     LineSpec("A1.authors", "Authors", WRITTEN, 0, ("who built it",), aliases=("Author",)),
-    LineSpec("B5", "Public release", CHOICE, 0, options=B5_OPTIONS, default="not without my consent",
-             entry="release.public_review"),
     LineSpec("A2", "Question", WRITTEN, 1,
              ("the specific unknown: a mechanism, a rule, or something the agent should learn to predict",)),
     LineSpec("A12", "Hints given to the agent", WRITTEN, 1, aliases=("Hints",), default="none",
@@ -188,7 +185,7 @@ HIDDEN_INFORMATION_MARKER = "Hidden information"
 # Defaults that depend on where the feedback comes from (B1), contract 4.5 and 5.4.
 FRAMING_ORIGIN_DEFAULT = {"replay": "real_physical", "damp": "real_physical", "wet": "real_physical",
                           "dry": "invented"}
-FRAMING_CONTEXT_DEFAULT = {"replay": "coded_names", "damp": "coded_names", "wet": "real_names", "dry": "abstract"}
+FRAMING_CONTEXT_DEFAULT = {"replay": "real_names", "damp": "real_names", "wet": "real_names", "dry": "abstract"}
 
 
 def option_text(line: LineSpec, value) -> str | None:

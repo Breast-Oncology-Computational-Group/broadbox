@@ -62,6 +62,13 @@ def limits_not_shown(variant, texts, *, run_minutes=None) -> list[TextProblem]:
                                "generated text that states it, or write it in the creator's text as "
                                f"`{{{{{'budget' if path == 'budget' else path}}}}}`.",
                                value=format_number(value), paths=(path,)))
+    has_budget = variant.budget is None or variant.budget > 0
+    if has_budget and variant.experiment.prices_vary and not (variant.experiment.price_rule or "").strip():
+        out.append(TextProblem("F2", HARD_FAILURE, "agent-visible text",
+                               "`cost` in `public.py` sets the price of each experiment, but the agent is never "
+                               "told how. Write the rule in words as the docstring of `cost`, for example "
+                               "\"\"\"One credit for each time point read.\"\"\"; BroadBox shows it to the agent.",
+                               value="cost", paths=("public.py: cost",)))
     return out
 
 

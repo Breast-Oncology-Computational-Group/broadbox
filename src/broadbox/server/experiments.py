@@ -7,9 +7,13 @@ report for it. Every other ending is free.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
+import secrets
+import threading
 import traceback
+from dataclasses import dataclass
 from decimal import Decimal
 
 from broadbox.config import parse_json
@@ -34,7 +38,47 @@ from .reading import (
     parse_text,
     without_nulls,
 )
-from .store import dec, dtext, dumps
+from .store import dec, dtext, dumps, next_ord
+
+
+def _next_number(db) -> int:
+    """The next experiment number. Numbers are given in the order experiments were answered: an instant
+    experiment at its charge, a slow or pending one when its call replied `running`. A slow experiment that then
+    faulted keeps its number, so numbers can have gaps (7.11: numbers are stable because the log only grows)."""
+    return int(db.execute("SELECT COALESCE(MAX(number), 0) FROM experiments WHERE status != 'repeat'")
+               .fetchone()[0]) + 1
+
+
+class _Job:
+    """One reserved experiment being measured in its own thread."""
+
+    def __init__(self, seq, request, price, kid, at, rationale, canonical):
+        self.seq, self.request, self.price, self.kid = seq, request, price, kid
+        self.at, self.rationale, self.canonical = at, rationale, canonical
+        self.lock = threading.Lock()
+        self.done = threading.Event()
+        self.answered = False      # its call replied `state: running`; this job announces its own ending
+        self.number = None
+        self.ending = None
+        self.pending = False       # `oracle` returned `Pending`; the report is delivered from outside
+        self.reference = None
+        self.error = None          # a BaseException that stopped the measuring thread
+
+
+@dataclass
+class _Ending:
+    """How one measured experiment ended: `charged`, `refused`, `fault`, or `late` (its row was abandoned)."""
+
+    kind: str
+    number: int | None = None
+    cost: Decimal | None = None
+    report_text: str | None = None
+    problems: list | None = None
+    fault: Fault | None = None
+    ended: bool = False
+    at: str | None = None
+    canonical: str | None = None
+    rationale: str | None = None
 
 
 class ExperimentPath:
@@ -242,12 +286,19 @@ class ExperimentPath:
             gates.append(("run_closed", words.run_closed_message(why), words.run_closed_problem(why)))
         if not self._has_experiments:
             gates.append(("experiments_closed", words.NO_EXPERIMENTS, words.no_experiments_problem()))
+        running = [r["number"] for r in self._store.all(
+            "SELECT number FROM experiments WHERE status = 'running' ORDER BY seq")]
         limit = self.variant.experiment.limit
-        if limit is not None and row["experiments_run"] >= limit:
+        # A running experiment holds one place against the limit (7.5, 14.2).
+        held = row["experiments_run"] + len(running)
+        if limit is not None and held >= limit:
             gates.append(("limit_reached", words.limit_reached_message(limit),
-                          words.limit_reached_problem(limit, row["experiments_run"])))
+                          words.limit_reached_problem(limit, held)))
         if self._has_experiments and self._store.value("SELECT COUNT(*) FROM notebook") == 0:
             gates.append(("notebook_required", words.notebook_first_message(), words.notebook_first_problem()))
+        if self.variant.experiment.one_at_a_time and running:
+            gates.append(("experiment_running", words.experiment_running_message(running[0]),
+                          words.experiment_running_problem(running[0])))
         if gates:
             return self._refused(gates[0][0], gates[0][1], [g[2] for g in gates], **common)
 
@@ -273,23 +324,29 @@ class ExperimentPath:
         if held_problems:
             return self._refused("held_out", words.held_out_message(labels), held_problems, **common)
 
-        # Step 7: repeats and retries answer from the log, before any creator code that could charge.
+        # Step 7: repeats and retries answer from the log, before any creator code that could charge. An
+        # experiment still running answers too: with its number and `state: running`, free (7.8, 14.2).
         canonical = self.rt.canonical_request(request)
         digest = "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
         replay = {"arguments": args, "tolerated": tolerated, "client": client, "now": now}
         if request_id is not None:
-            r = self._store.one("SELECT * FROM experiments WHERE status = 'charged' AND request_id = ?",
-                                (request_id,))
+            r = self._store.one("SELECT * FROM experiments WHERE status IN ('charged', 'running') AND "
+                                "request_id = ? ORDER BY seq DESC LIMIT 1", (request_id,))
             if r is not None and r["request"] != canonical:
                 problems = [words.request_id_reused_problem(request_id)]
                 return self._refused("invalid_request", refusal_message(1), problems, **common)
+            if r is not None and r["status"] == "running":
+                self._repeat_row(r, replayed=True, gone=self._gone(client_gone), **replay)
+                return self._running_result(r["number"], now, replayed=True)
             if r is not None:
                 self._repeat_row(r, replayed=True, gone=self._gone(client_gone), **replay)
                 return self._stored(r, now, replayed=True)
-        r = self._store.one("SELECT * FROM experiments WHERE status = 'charged' AND delivered = 0 AND "
-                            "request_digest = ? ORDER BY number DESC LIMIT 1", (digest,))
+        r = self._store.one("SELECT * FROM experiments WHERE status IN ('charged', 'running') AND delivered = 0 "
+                            "AND request_digest = ? ORDER BY seq DESC LIMIT 1", (digest,))
         if r is not None and r["request"] == canonical:
             self._repeat_row(r, replayed=True, gone=self._gone(client_gone), **replay)
+            if r["status"] == "running":
+                return self._running_result(r["number"], now, replayed=True)
             return self._stored(r, now, replayed=True)
         if self.variant.repeats == "same":
             r = self._store.one("SELECT * FROM experiments WHERE status = 'charged' AND request_digest = ? AND "
@@ -297,6 +354,13 @@ class ExperimentPath:
             if r is not None and r["request"] == canonical:
                 self._repeat_row(r, replayed=False, **replay)
                 return self._stored(r, now, repeat_of=r["number"], cost=0)
+            # The same request is being measured right now: the agent waits for that one, free.
+            r = self._store.one("SELECT * FROM experiments WHERE status = 'running' AND number IS NOT NULL AND "
+                                "request_digest = ? AND hidden_version = ? ORDER BY seq LIMIT 1",
+                                (digest, row["hidden_version"]))
+            if r is not None and r["request"] == canonical:
+                self._repeat_row(r, replayed=False, **replay)
+                return self._running_result(r["number"], now, repeat_of=r["number"])
 
         # Step 8: the quote.
         quote = self.rt.cost(request, self._public)
@@ -309,6 +373,8 @@ class ExperimentPath:
 
         # Step 9, write 1: reserve. The budget test and the reservation are one transaction.
         kid = key_id(request_material(canonical))
+        with self._books:
+            counted = self._counts.get(kid, 0)
         with self._store.tx() as db:
             run = db.execute("SELECT * FROM run WHERE id = 1").fetchone()
             spent, reserved = dec(run["spent"]), dec(run["reserved"])
@@ -320,7 +386,7 @@ class ExperimentPath:
                     "quote, spent_before, noise, hidden_version, stamp, arrived_at, client) "
                     "VALUES (0,'running',?,?,?,?,?,?,?,?,?,?,?,?)",
                     (canonical, digest, rationale, request_id, dumps(tolerated), dtext(price), run["spent"],
-                     dumps({"request_key": kid, "count": self._counts.get(kid, 0)}), run["hidden_version"],
+                     dumps({"request_key": kid, "count": counted}), run["hidden_version"],
                      dumps(mark), stamp(now), dumps(client) if client else None))
                 seq = cur.lastrowid
                 n = self._note_call("run_experiment", False, "running", client=client, ref=seq, db=db, at=stamp(now))
@@ -331,34 +397,76 @@ class ExperimentPath:
             return self._refused("over_budget", words.over_budget_message(price, left),
                                  [words.over_budget_problem(price, left)], **common)
 
-        # Steps 10 to 12. If the box server itself fails in here, this call gives back its own reservation and
-        # nobody else's; the failure then ends as a free `server_fault` (7.3).
+        # Steps 10 to 12 run in their own thread: the measurement goes on after this call has answered when it
+        # takes longer than the reply limit (7.5, slow experiments; 14.2, pending experiments). If the box server
+        # itself fails before the measurement starts, this call gives back its own reservation and nobody else's.
+        job = _Job(seq, request, price, kid, mark["at"], rationale, canonical)
         try:
-            charged = self._measure_and_charge(seq, request, price, kid, now)
+            self._start_measurement(job)
         except Exception:
+            self._line.leave(seq)
+            self._jobs.pop(seq, None)
             self._give_back(seq)
             raise
-        if isinstance(charged, ToolResult):
-            return charged
-        number, cost, report_text = charged
-        shown = parse_json(canonical)
-        self._charged.append({"experiment": number, "request": shown, "rationale": rationale, "notes": None,
-                              "report": json.loads(report_text), "cost": cost})
+        if self._reply_seconds is None:
+            job.done.wait()
+        else:
+            job.done.wait(self._reply_seconds)
+        with job.lock:
+            if job.error is not None and job.ending is None and not job.answered:
+                raise job.error     # the process is stopping: the row stays `running` for `reopen_run`
+            ending = job.ending
+            if ending is None:
+                number = self._answer_running(job)
+        if ending is None:
+            # Not finished yet: the agent gets the experiment's number now and the report later (7.5, 14.2).
+            if self._gone(client_gone):
+                with self._store.tx() as db:
+                    db.execute("UPDATE experiments SET delivered = 0 WHERE seq = ?", (seq,))
+            return self._running_result(number, now)
+        return self._deliver_now(job, ending, now, client_gone)
 
-        # Step 13: deliver. The reply is built only after write 2 has committed. A result whose client has
-        # already left is recorded as undelivered here, while this call still holds the queue, so that a retry
-        # waiting behind it replays this result and is not charged again (7.8).
-        try:
-            self._lab.write_experiment(number, shown, json.loads(report_text), self._file_bytes(number))
-            self._lab.append_log(self._jsonl_line(number, mark["at"], shown, rationale, cost, report_text))
-        except OSError:
-            self._operator({"tool": "run_experiment", "reason": "lab_write", "detail": traceback.format_exc()})
-        if self._gone(client_gone):
-            with self._store.tx() as db:
-                db.execute("UPDATE experiments SET delivered = 0 WHERE seq = ?", (seq,))
-        body = {"experiment": number, "cost": cost}
-        body.update(self._report_body(number, json.loads(report_text)))
+    def _running_result(self, number: int, now, **marks) -> ToolResult:
+        """An experiment that has its number and no report yet: an ordinary success with `state: running`."""
+        body = {"experiment": number, "state": "running"}
+        body.update(marks)
+        if marks.get("repeat_of") is not None:
+            body["cost"] = 0
+        body["message"] = words.running_message(number, waiting_for_same="repeat_of" in marks)
         return self._ok(body, now)
+
+    def _deliver_now(self, job, ending, now, client_gone) -> ToolResult:
+        """Step 13 for an experiment that ended while its call was still waiting (the first 30 seconds)."""
+        if ending.kind == "charged":
+            # A result whose client has already left is recorded as undelivered here, while this call still
+            # holds the queue, so that a retry waiting behind it replays this result and is not charged again.
+            if self._gone(client_gone):
+                with self._store.tx() as db:
+                    db.execute("UPDATE experiments SET delivered = 0 WHERE seq = ?", (job.seq,))
+            body = {"experiment": ending.number, "cost": ending.cost}
+            body.update(self._report_body(ending.number, json.loads(ending.report_text)))
+            return self._ok(body, now)
+        if ending.kind == "refused":
+            return self._fail("invalid_request", refusal_message(len(ending.problems)), ending.problems, now=now)
+        fault = ending.fault or make_fault("platform", f"row {job.seq} ended `{ending.kind}` before its reply")
+        result = self._fail("server_fault", words.server_fault_message(fault.fault_id), [],
+                            extra={"fault_id": fault.fault_id}, now=now)
+        if ending.ended:
+            self._end("sandbox_error")
+        return result
+
+    def _answer_running(self, job) -> int:
+        """Give a still-measuring experiment its number and mark it as answered with `state: running`. Call
+        under `job.lock`, inside the queue."""
+        with self._store.tx() as db:
+            r = db.execute("SELECT number FROM experiments WHERE seq = ?", (job.seq,)).fetchone()
+            number = r["number"] if r is not None and r["number"] is not None else _next_number(db)
+            db.execute("UPDATE experiments SET number = ?, slow = 1 WHERE seq = ?", (number, job.seq))
+        job.answered, job.number = True, number
+        if job.pending:
+            self._watch_inbox()
+        self.publish_state()
+        return number
 
     def _file_bytes(self, number: int) -> list[tuple[str, bytes]]:
         return [(row["name"], report_files.read_kept(self.run_dir, row)) for row in self._file_rows(number)]
@@ -377,114 +485,290 @@ class ExperimentPath:
             db.execute("UPDATE calls SET ok = 0, code = 'abandoned' WHERE tool = 'run_experiment' AND ref = ?", (seq,))
             db.execute("UPDATE run SET reserved = ? WHERE id = 1", (dtext(reserved),))
 
-    def _measure_and_charge(self, seq: int, request, price: Decimal, kid: str, now):
-        """Steps 10 to 12 for a reserved row: measure, check the report, then write 2. Returns the refusal or
-        fault as a `ToolResult`, or (number, cost, report text) once the charge has committed."""
-        # Step 10: measure, outside any transaction, within the oracle's time limit.
-        out = self.rt.oracle(self.world, request, Call(mode="experiment", log=list(self._charged),
-                                                       counts=dict(self._counts)), state=self._hidden_state)
+    # --- the measurement (steps 10 to 12), in its own thread -------------------------------------------------------
+
+    def _ordered(self) -> bool:
+        """Whether experiments must be measured one at a time, in the order they were reserved. Their outcome
+        then depends on the experiments before them: `repeats: fresh` counts noise draws across experiments
+        (11.3), and in a world that changes each experiment sees the state the one before it left."""
+        return self.variant.repeats == "fresh" or self._world_changes
+
+    def _start_measurement(self, job) -> None:
+        self._jobs[job.seq] = job
+        self._line.join(job.seq)
+        thread = threading.Thread(target=self._measure, args=(job,), name=f"broadbox-measure-{job.seq}",
+                                  daemon=True)
+        thread.start()
+
+    def _measure(self, job) -> None:
+        try:
+            while True:
+                ordered = self._ordered()
+                if not ordered:
+                    self._line.leave(job.seq)
+                with self._line.turn(job.seq) if ordered else contextlib.nullcontext():
+                    if self._closing:
+                        return
+                    status = self._store.value("SELECT status FROM experiments WHERE seq = ?", (job.seq,))
+                    if status != "running":
+                        # Ended (the lock or the end of the run) before its measurement began: never measured.
+                        self._conclude(job, None, None)
+                        return
+                    if self._measure_gate is not None:
+                        self._measure_gate.wait()
+                    with self._books:
+                        log, counts, state, version = (list(self._charged), dict(self._counts), self._hidden_state,
+                                                       self._version)
+                    with self._store.tx() as db:
+                        db.execute("UPDATE experiments SET hidden_version = ? WHERE seq = ?", (version, job.seq))
+                    out = self.rt.oracle(self.world, job.request, Call(mode="experiment", log=log, counts=counts),
+                                         state=state)
+                    if self._closing:
+                        return
+                    if not ordered and isinstance(out, Report) and self._world_changes and version != self._version:
+                        # Another experiment changed the world while this one was measured on the old state:
+                        # measure it again, in order, on the state it now finds.
+                        continue
+                    self._conclude(job, out, version)
+                    return
+        except Exception:  # noqa: BLE001 - a failure of the box server itself: give back, end as a free fault
+            if self._closing:
+                return
+            detail = traceback.format_exc()
+            fault = make_fault("platform", detail)
+            self._operator({"fault_id": fault.fault_id, "tool": "run_experiment", "function": "box server",
+                            "reason": "platform", "detail": detail})
+            with job.lock:
+                self._give_back(job.seq)
+                job.ending = _Ending("fault", number=job.number, fault=fault)
+                answered = job.answered
+                job.done.set()
+            if answered:
+                self._announce(1)
+        except BaseException as stop:  # noqa: BLE001 - the process is stopping: nothing is cleaned up (7.5)
+            with job.lock:
+                job.error = stop
+                job.done.set()
+        finally:
+            self._line.leave(job.seq)
+            self._jobs.pop(job.seq, None)
+
+    def _conclude(self, job, out, version) -> None:
+        """Write 2 for one measured experiment, under the books lock (so charges, numbers, the log order and the
+        caches agree) and the job's own lock (so the call waiting on it sees one outcome)."""
+        ended_by_fault = False
+        with self._books:
+            with job.lock:
+                if isinstance(out, PendingReport):
+                    self._keep_pending(job, out)
+                    job.pending = True
+                    if job.answered:
+                        self._watch_inbox()
+                    job.done.set()
+                    return
+                ending = self._write_two(job, out, version)
+                job.ending = ending
+                if ending.kind == "charged":
+                    # Before the waiting call can answer: the report's files are in the lab folder when it does.
+                    self._write_lab_experiment(ending)
+                answered = job.answered
+                job.done.set()
+        if answered and ending.kind != "late":
+            self._announce(1)
+            ended_by_fault = ending.ended
+        if ended_by_fault:
+            # Enough sandbox faults in a row end the run (6.10); the end waits for the queue in its own thread.
+            threading.Thread(target=self._end_outside, args=("sandbox_error",), daemon=True).start()
+
+    def _keep_pending(self, job, out: PendingReport) -> None:
+        """`oracle` returned `Pending` (14.2): the row stays `running` with its reference, written before anything
+        is sent anywhere. The creator's reference when it gave a fresh one, otherwise one issued here."""
+        given = out.reference
+        text = None
+        if given is not None:
+            text = given if isinstance(given, str) else dumps(plain(given))
+        with self._store.tx() as db:
+            taken = text is not None and db.execute(
+                "SELECT 1 FROM experiments WHERE reference = ?", (text,)).fetchone() is not None
+            if text is None or taken or len(text) > 200:
+                text = "p_" + secrets.token_hex(8)
+            db.execute("UPDATE experiments SET reference = ? WHERE seq = ?", (text, job.seq))
+        job.reference = text
+
+    def _write_two(self, job, out, version):
+        """Steps 11 and 12 for a measured (or delivered) experiment. Returns an `_Ending`. Call under the books
+        lock and `job.lock`."""
+        now = self._now()
+        finished = stamp(now)
+        mine = self._store.one("SELECT * FROM experiments WHERE seq = ?", (job.seq,))
+        if not job.answered and (mine is None or mine["status"] != "running"):
+            # The call is still waiting and nothing in this box server ends its row: the books were changed
+            # underneath it. Nothing is charged (the last line of defence, as in write 2 below).
+            fault = make_fault("charge_refused", f"write 2 refused: row {job.seq} is "
+                                                 f"`{mine['status'] if mine else 'gone'}` before its report was "
+                                                 "stored. Nothing was charged.")
+            self._operator({"fault_id": fault.fault_id, "tool": "run_experiment", "function": "box server",
+                            "reason": fault.reason, "detail": fault.detail})
+            return _Ending("fault", fault=fault)
+        if mine is None:
+            return _Ending("late")
+        late = mine["status"] != "running"
+        if not late and job.answered and self._time_is_up(now):
+            # The run's time ran out while this experiment was running: it ends with the run, uncharged (14.2).
+            self._abandon_rows([job.seq])
+            late = True
+        if late:
+            if isinstance(out, Report):
+                try:
+                    text = compact(plain(report_files.with_paths(out.report, labfiles.experiment_folder(0))))
+                except (TypeError, ValueError):
+                    text = None
+                if text is not None and len(text.encode("utf-8")) <= (self._report_bytes or 5_000_000):
+                    with self._store.tx() as db:
+                        db.execute("UPDATE experiments SET late_report = ? WHERE seq = ?", (text, job.seq))
+            return _Ending("late")
+        if out is None:
+            return _Ending("late")
 
         # Step 11: the report check.
         refusal_problems = fault = None
         if isinstance(out, Refusal):
-            refusal_problems = self._validator_problems(out.problems, request)
+            refusal_problems = self._validator_problems(out.problems, job.request)
         elif isinstance(out, Fault):
             fault = out
-        elif isinstance(out, PendingReport):
-            fault = make_fault("not_available", "`oracle` returned `Pending`; the pending path is not available in "
-                                                "this version", "oracle")
         elif isinstance(out, Report):
-            detail, stored = self._report_defect(out, price)
+            detail, stored = self._report_defect(out, job.price)
             if detail:
                 fault = make_fault("report_check", detail, "oracle")
         else:
             fault = make_fault("bad_return", f"the runtime returned {type(out).__name__}", "oracle")
 
         # Step 12, write 2: store and charge, or release the reservation. One transaction either way.
-        finished = stamp(self._now())
+        price = job.price
         if refusal_problems is None and fault is None:
             files = report_files.files_in(stored)
             stashed = report_files.stash(self.run_dir, files) if files else []      # outside the transaction
             cost = price if out.cost is None else out.cost
             with self._store.tx() as db:
                 run = db.execute("SELECT * FROM run WHERE id = 1").fetchone()
-                mine = db.execute("SELECT status, quote FROM experiments WHERE seq = ?", (seq,)).fetchone()
+                row = db.execute("SELECT status, quote FROM experiments WHERE seq = ?", (job.seq,)).fetchone()
                 spent = dec(run["spent"]) + cost
                 reserved = dec(run["reserved"]) - price
                 # The charge is committed only for a row that still holds its reservation, and only when it
                 # keeps spent plus reserved within the budget. Write 1 and the run lock make both true; this
                 # is the last line of defence if anything else ever released the reservation.
-                if mine is None or mine["status"] != "running" or reserved < 0 or spent + reserved > self._budget:
+                if row is None or row["status"] != "running" or reserved < 0 or spent + reserved > self._budget:
                     fault = make_fault("charge_refused",
-                                       f"write 2 refused: row {seq} is `{mine['status'] if mine else 'gone'}`, "
+                                       f"write 2 refused: row {job.seq} is `{row['status'] if row else 'gone'}`, "
                                        f"spent {run['spent']} + cost {cost}, reserved {run['reserved']} - quote "
                                        f"{price}, budget {self._budget}. Nothing was charged.")
                 else:
-                    number = run["experiments_run"] + 1
+                    number = job.number if job.answered else _next_number(db)
                     folder = labfiles.experiment_folder(number)
                     report_text = compact(plain(report_files.with_paths(stored, folder)))
                     rows = report_files.rows(stashed, folder)
-                    version = run["hidden_version"]
+                    new_version = run["hidden_version"]
                     before = {k: self._counts.get(k, 0) for k in out.draws}
+                    finish_ord = next_ord(db) if job.answered else None
                     db.execute("UPDATE experiments SET status = 'charged', number = ?, report = ?, report_digest = ?, "
                                "report_path = ?, files = ?, cost = ?, spent_after = ?, reserved_after = ?, noise = ?, "
-                               "finished_at = ? WHERE seq = ?",
+                               "finished_at = ?, finish_ord = ? WHERE seq = ?",
                                (number, report_text, report_files.report_digest(report_text, rows),
                                 labfiles.report_path(number), dumps(rows) if rows else None, dtext(cost),
                                 dtext(spent), dtext(reserved),
-                                dumps({"request_key": kid, "draws": out.draws, "counts_before": before}), finished,
-                                seq))
+                                dumps({"request_key": job.kid, "draws": out.draws, "counts_before": before}),
+                                finished, finish_ord, job.seq))
                     for k, n in out.draws.items():
                         db.execute("INSERT INTO noise_counts (key_id, draws) VALUES (?, ?) ON CONFLICT(key_id) DO "
                                    "UPDATE SET draws = draws + excluded.draws", (k, int(n)))
                     if out.hidden is not None:
-                        version += 1
+                        new_version += 1
                         state_text = dumps(wire.hidden_to_plain(out.hidden))
                         db.execute("INSERT INTO hidden_states (version, seq, state, digest) VALUES (?,?,?,?)",
-                                   (version, seq, state_text,
+                                   (new_version, job.seq, state_text,
                                     "sha256:" + hashlib.sha256(state_text.encode("utf-8")).hexdigest()))
                     db.execute("UPDATE run SET spent = ?, reserved = ?, experiments_run = ?, hidden_version = ?, "
-                               "faults_in_a_row = 0 WHERE id = 1", (dtext(spent), dtext(reserved), number, version))
+                               "faults_in_a_row = 0 WHERE id = 1",
+                               (dtext(spent), dtext(reserved), run["experiments_run"] + 1, new_version))
                     db.execute("UPDATE calls SET ok = 1, code = NULL WHERE tool = 'run_experiment' AND ref = ?",
-                               (seq,))
+                               (job.seq,))
             if fault is None:
                 for k, n in out.draws.items():
                     self._counts[k] = self._counts.get(k, 0) + int(n)
                 if out.hidden is not None:
                     self._hidden_state = out.hidden
-                return number, cost, report_text
+                    self._version = new_version
+                    self._world_changes = True
+                self._charged.append({"experiment": number, "request": parse_json(job.canonical),
+                                      "rationale": job.rationale, "notes": None,
+                                      "report": json.loads(report_text), "cost": cost})
+                return _Ending("charged", number=number, cost=cost, report_text=report_text, at=job.at,
+                               canonical=job.canonical, rationale=job.rationale)
             # The charge was refused: the box server's own books are off, which is no fault of the sandbox.
             self._operator({"fault_id": fault.fault_id, "tool": "run_experiment", "function": "box server",
                             "reason": fault.reason, "detail": fault.detail})
-            self._give_back(seq)
-            return self._fail("server_fault", words.server_fault_message(fault.fault_id), [],
-                              extra={"fault_id": fault.fault_id}, now=now)
+            self._give_back(job.seq)
+            return _Ending("fault", number=job.number, fault=fault)
 
         code = "server_fault" if fault else "invalid_request"
         ended = False
         with self._store.tx() as db:
             run = db.execute("SELECT * FROM run WHERE id = 1").fetchone()
-            mine = db.execute("SELECT status FROM experiments WHERE seq = ?", (seq,)).fetchone()
-            if mine is not None and mine["status"] == "running":   # give back this row's reservation, once
+            row = db.execute("SELECT status FROM experiments WHERE seq = ?", (job.seq,)).fetchone()
+            if row is not None and row["status"] == "running":   # give back this row's reservation, once
                 reserved = max(Decimal(0), dec(run["reserved"]) - price)
+                finish_ord = next_ord(db) if job.answered else None
                 db.execute("UPDATE experiments SET status = ?, code = ?, problems = ?, fault_id = ?, "
-                           "fault_detail = ?, spent_after = ?, reserved_after = ?, finished_at = ? WHERE seq = ?",
+                           "fault_detail = ?, spent_after = ?, reserved_after = ?, finished_at = ?, finish_ord = ? "
+                           "WHERE seq = ?",
                            ("faulted" if fault else "refused", code, dumps(stored_problems(refusal_problems or [])),
                             fault.fault_id if fault else None, fault.detail if fault else None, run["spent"],
-                            dtext(reserved), finished, seq))
+                            dtext(reserved), finished, finish_ord, job.seq))
                 db.execute("UPDATE run SET reserved = ? WHERE id = 1", (dtext(reserved),))
-            db.execute("UPDATE calls SET ok = 0, code = ? WHERE tool = 'run_experiment' AND ref = ?", (code, seq))
+            db.execute("UPDATE calls SET ok = 0, code = ? WHERE tool = 'run_experiment' AND ref = ?", (code, job.seq))
             if fault:
                 ended = self._count_fault(db, run)
         if fault:
             self._operator({"fault_id": fault.fault_id, "tool": "run_experiment", "function": fault.function,
                             "reason": fault.reason, "detail": fault.detail})
-            result = self._fail("server_fault", words.server_fault_message(fault.fault_id), [],
-                                extra={"fault_id": fault.fault_id}, now=now)
-            if ended:
-                self._end("sandbox_error")
-            return result
-        return self._fail("invalid_request", refusal_message(len(refusal_problems)), refusal_problems, now=now)
+            return _Ending("fault", number=job.number, fault=fault, ended=ended)
+        return _Ending("refused", number=job.number, problems=refusal_problems)
+
+    def _write_lab_experiment(self, ending) -> None:
+        """The report into the lab folder, and its line into `lab/experiments.jsonl`, in the order of charging."""
+        try:
+            shown = parse_json(ending.canonical)
+            self._lab.write_experiment(ending.number, shown, json.loads(ending.report_text),
+                                       self._file_bytes(ending.number))
+            self._lab.append_log(self._jsonl_line(ending.number, ending.at, shown, ending.rationale, ending.cost,
+                                                  ending.report_text))
+        except OSError:
+            self._operator({"tool": "run_experiment", "reason": "lab_write", "detail": traceback.format_exc()})
+
+    def _abandon_rows(self, seqs=None) -> int:
+        """Mark running rows `abandoned` and release their reservations: every running row (the lock or the end
+        of the run, 14.2), or the rows `seqs`. Nothing is charged; a report that arrives later is kept for the
+        record only. Returns how many rows were abandoned."""
+        with self._store.tx() as db:
+            if seqs is None:
+                rows = db.execute("SELECT seq, quote FROM experiments WHERE status = 'running'").fetchall()
+            else:
+                marks = ",".join("?" * len(seqs))
+                rows = db.execute(f"SELECT seq, quote FROM experiments WHERE status = 'running' AND seq IN ({marks})",
+                                  tuple(seqs)).fetchall()
+            if not rows:
+                return 0
+            reserved = dec(db.execute("SELECT reserved FROM run WHERE id = 1").fetchone()[0])
+            now = stamp(self._now())
+            for r in rows:
+                reserved = max(Decimal(0), reserved - dec(r["quote"] or "0"))
+                db.execute("UPDATE experiments SET status = 'abandoned', finished_at = ?, reserved_after = ? "
+                           "WHERE seq = ?", (now, dtext(reserved), r["seq"]))
+                db.execute("UPDATE calls SET ok = 0, code = 'abandoned' WHERE tool = 'run_experiment' AND ref = ?",
+                           (r["seq"],))
+            db.execute("UPDATE run SET reserved = ? WHERE id = 1", (dtext(reserved),))
+        self._announce(0)
+        return len(rows)
 
     def _report_defect(self, out: Report, quote: Decimal):
         """(why the report fails its check (7.5 step 11), for the operator, or None; the report as it will be

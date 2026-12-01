@@ -220,7 +220,18 @@
     "full"
    ],
    "severity": "hard_failure",
-   "built": false
+   "built": true
+  },
+  "A15": {
+   "name": "The sandbox's own code may reach the network (`sandbox_network`)",
+   "level": "static",
+   "mode": [
+    "quick"
+   ],
+   "severity": "flag",
+   "built": true,
+   "question": "Your sandbox's own code may reach the network, for example an online model, database or service. If that service changes, the same experiment can give a different result on another day, and if it is down while agents run, their experiments fail. Any key it needs belongs in private/, never in public code. Is that what you want?",
+   "answered_by": "scientist"
   },
   "B1": {
    "name": "Example requests and final submissions pass the formats, the field checks and both validators, on each check world",
@@ -718,9 +729,6 @@
    },
    "built": true,
    "severity_by": "part",
-   "parts_not_built": [
-    "near_copy"
-   ],
    "question": "Some cases are kept back for scoring, and the agent may not measure them. An experiment that is allowed, and very close to one of them, gives back that case's own result. Should experiments near these cases be refused too?",
    "answered_by": {
     "near_copy": "assistant"
@@ -1110,7 +1118,7 @@
   "H1, part `placeholder` (flag): text in the public description, the public lists or the specification's answers that looks like a placeholder.",
   "C2, part `no_range` (flag): a scored `number` or `values` field with no finite range, for which no random uninformed answer can be drawn.",
   "`coarse.max_values`: a primary result that takes at most this many different values is coarse; C4, D2 and D5 then compare means over the check worlds (see AGENTS.md of this folder).",
-  "E7 runs its spelling half as a hard failure; its numeric-neighbour half is not built.",
+  "E7 runs its spelling half as a hard failure. Its numeric half, part `near_copy` (a flag; built 2026-12-01), probes each numeric `same_case` field of a listed case at the next grid value, or 1.5 resolutions away and at the allowed value nearest a refused one (bisection), with `oracle` called directly (three times for a noisy oracle); the probes for units that hold a list and E8's random requests are not built.",
   "E16 is a flag (13.7 gives a hard failure): whether the agent gets web access is the sandbox designer's decision.",
   "B8, part `consent_field`, is a flag (13.7 gives a hard failure): it matches field names by words such as `release`, which a field like `drug_release` also holds.",
   "E3, part `in_code` (flag): a hidden value in a Python file of the sandbox outside `private/` and `local/`.",
@@ -1124,6 +1132,7 @@
   "E8 runs in quick mode too (13.7 gives full mode only), and only its part `runs_like_any_other` is built: `reveal_inputs` waits for stages, and the uninformed overlap rate is not measured.",
   "E3 and E10 look in what BroadBox generates only for text that the sandbox's own material also holds (Kevin, 2026-11-24): a word that reaches the agent only through BroadBox's own sentences cannot give the sandbox's answer away.",
   "E3, part `shared_text` (flag, the assistant answers and asks the scientist when the science decides): a word or phrase of a private file or of the hidden state, other than the reference answer and the held-out truths, in what the agent reads or in a public data file. 13.7 gives a hard failure; some words belong in both places (Kevin, 2026-11-24). The reference answer, the held-out truths, runs of numbers and whole sentences stay hard failures (`never_shown`).",
-  "E10, part `giveaway_word`, is a flag the assistant answers (13.7 gives a hard failure): a listed word may be used in another sense (Kevin, 2026-11-24)."
+  "E10, part `giveaway_word`, is a flag the assistant answers (13.7 gives a hard failure): a listed word may be used in another sense (Kevin, 2026-11-24).",
+  "A15 (flag, the scientist answers) is a test 13.7 does not have: the sandbox declares `sandbox_network`, so its own code may reach the network in its `sandbox` and `evaluation` containers (Kevin, 2026-12-01). A1's probe still runs with `--network none`, and the public-only container never gets a network."
  ]
 }

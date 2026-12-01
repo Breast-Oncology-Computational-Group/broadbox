@@ -10,7 +10,7 @@
       "valid_range": "Recipes built from the listed values of the four choices. The training buffers covered every listed value of each choice, and the request format refuses any other value."
     }
   },
-  "framing": {"origin": "invented_modelled"},
+  "framing": {"origin": "invented_modelled", "context": "coded_names"},
   "elsewhere": {"reports": "computable", "held_out": "no", "rule": "public"},
   "experiment": {
     "request_schema": {

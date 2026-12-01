@@ -18,10 +18,10 @@ def compose(variant=None, **kw):
 
 def test_four_parts_in_order():
     text = compose(limits=LIMITS).text
-    heads = [text.index(h) for h in ("Run rules (version 3)", "\n\nTask\n\n", "\n\nAnswer format\n\n",
+    heads = [text.index(h) for h in ("Run rules (version 5)", "\n\nTask\n\n", "\n\nAnswer format\n\n",
                                      "\n\nHow your final submission is evaluated\n\n")]
     assert heads == sorted(heads)
-    assert text.startswith("Run rules (version 3)")
+    assert text.startswith("Run rules (version 5)")
 
 
 def test_run_limits_block_as_the_worked_example_prints_it():
@@ -66,7 +66,7 @@ def test_run_rules_state_the_whole_notebook_protocol():
     assert ("generate hypotheses, design experiments that tell them apart, interpret evidence that contradicts your "
             "theory, and revise your understanding") in rules
     assert "A final submission is accepted only after your notebook has at least one entry." not in rules
-    assert "scored" not in rules.split("Notebook and reasoning")[1]
+    assert "scored" not in rules.split("\nNotebook\n")[1]
 
 
 def test_run_rules_are_the_same_in_every_sandbox_with_experiments():
@@ -181,9 +181,9 @@ def test_read_instructions_splits_the_two_replaceable_parts():
 def test_tool_list_gives_arguments_from_the_served_definitions():
     from broadbox.text import tools
     rules = run_rules(recorded_variant())
-    assert "Run rules (version 3)" in rules
+    assert "Run rules (version 5)" in rules
     for line in ("  describe(optional: section): ", "  run_experiment(request, rationale; optional: request_id): ",
-                 "  status(optional: experiments, notebook, experiment, offset): ", "  write_notebook(entry): ",
+                 "  status(optional: experiments, notebook, experiment, offset, wait_seconds): ", "  write_notebook(entry): ",
                  "  check_submission(answer): ", "  submit(answer): "):
         assert line in rules
     for name, schema in tools.ARGUMENTS.items():

@@ -373,7 +373,9 @@ class HandIn:
                 db.execute("UPDATE run SET candidate = ?, candidate_at = ? WHERE id = 1", (candidate, stamp(now)))
             return self._ok({"locked": False, "message": words.VALID, "notes": notes}, now)
 
-        # Step 8: the lock. Validation, the lock and the official submission are one database write (8.3).
+        # Step 8: the lock. Validation, the lock and the official submission are one database write (8.3). An
+        # experiment still running is stopped first and never charged; the receipt counts them (14.2).
+        stopped = self._abandon_rows()
         with self._store.tx() as db:
             run = db.execute("SELECT * FROM run WHERE id = 1").fetchone()
             entry = self._submission_entry(db, source="agent_submitted", before_end=True, locked_at=stamp(now),
@@ -382,15 +384,19 @@ class HandIn:
             receipt = {"digest": digest, "fields": answers.summary(self.variant, checked.canonical,
                                                                    {c.field: c.size for c in collected}),
                        "experiments_at_lock": run["experiments_run"]}
+            if stopped:
+                receipt["stopped_running"] = stopped
             db.execute("INSERT INTO submission (stage, canonical, entry, receipt) VALUES ('final',?,?,?)",
                        (text, dumps(entry), dumps(receipt)))
             db.execute("UPDATE run SET state = 'locked', end_reason = 'agent_finished', ended_at = ?, "
                        "faults_in_a_row = 0 WHERE id = 1", (stamp(now),))
             self._attempt(db, tool, "locked", now, digest=digest, client=client)
         self._write_records_safely()
-        return self._ok({"locked": True, "stage": STAGE, "stages": STAGES,
-                         "message": words.LOCKED if self._has_experiments else words.LOCKED_NO_EXPERIMENTS,
-                         "receipt": receipt}, now)
+        message = words.LOCKED if self._has_experiments else words.LOCKED_NO_EXPERIMENTS
+        if stopped:
+            message += " " + words.stopped_running_note(stopped)
+        return self._ok({"locked": True, "stage": STAGE, "stages": STAGES, "message": message, "receipt": receipt},
+                        now)
 
     def _after_lock(self, answer, problems, now, client) -> ToolResult:
         """`submit` after the lock: the same content returns the stored receipt, marked `replayed`; different
@@ -498,6 +504,8 @@ class HandIn:
                 validity = "valid"
             else:
                 validity, problems = "invalid", checked.problems
+        # Experiments still running end with the run, uncharged (14.2).
+        self._abandon_rows()
         with self._store.tx() as db:
             run = db.execute("SELECT * FROM run WHERE id = 1").fetchone()
             if run["state"] != "open":

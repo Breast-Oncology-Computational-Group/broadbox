@@ -38,7 +38,10 @@ def timeline(server) -> list:
         status = r["status"]
         if status == "charged":
             item = {**base, "kind": "experiment", "experiment": r["number"], "rationale": r["rationale"],
-                    "request": _request(r["request"]), "cost": plain(dec(r["cost"]))}
+                    "request": _request(r["request"]), "quote": plain(dec(r["quote"] or r["cost"])),
+                    "cost": plain(dec(r["cost"]))}
+            if r["slow"]:
+                item["slow"] = True
             if len(r["report"]) <= INLINE_LIMIT:
                 item["report"] = json.loads(r["report"])
             else:
@@ -57,10 +60,23 @@ def timeline(server) -> list:
         elif status == "faulted":
             item = {**base, "kind": "fault", "tool": "run_experiment", "code": "server_fault",
                     "fault_id": r["fault_id"], "rationale": r["rationale"], "request": _request(r["request"])}
+            if r["number"] is not None:
+                item["experiment"] = r["number"]
         else:  # abandoned, or still running when the record is written
             item = {**base, "kind": "abandoned", "tool": "run_experiment", "rationale": r["rationale"],
                     "request": _request(r["request"])}
+            if r["number"] is not None:
+                item["experiment"] = r["number"]
+            if r["status"] == "running":
+                item["still_running"] = True
+            if r["late_report"]:
+                item["late_report"] = json.loads(r["late_report"])
         items.append(item)
+    # A slow experiment's report arrived after its call returned: the moment it arrived is its own event, so a
+    # reader sees which notebook entries were written before the agent could know the result (7.5).
+    for r in store.all("SELECT * FROM experiments WHERE slow = 1 AND finish_ord IS NOT NULL ORDER BY finish_ord"):
+        items.append({"order": r["finish_ord"], "kind": "finished", "experiment": r["number"],
+                      "outcome": r["status"], "stamp": {"at": r["finished_at"]}})
     for r in store.all("SELECT * FROM notebook ORDER BY entry"):
         items.append({"order": r["ord"], "kind": "notebook_entry", "entry": r["entry"],
                       "stamp": json.loads(r["stamp"]), "text": r["text"]})
@@ -101,6 +117,10 @@ def experiments_part(server) -> dict:
         "repeats": store.value("SELECT COUNT(*) FROM experiments WHERE status = 'repeat'"),
         "refused": by_code("refused"), "faults": by_code("faulted"),
         "undelivered": store.value("SELECT COUNT(*) FROM experiments WHERE status = 'charged' AND delivered = 0"),
+        # Slow and pending experiments (7.5, 14.2): answered `running` first; stopped at the lock or the end.
+        "slow": store.value("SELECT COUNT(*) FROM experiments WHERE slow = 1"),
+        "stopped_running": store.value("SELECT COUNT(*) FROM experiments WHERE status = 'abandoned' AND slow = 1"),
+        "late_reports": store.value("SELECT COUNT(*) FROM experiments WHERE late_report IS NOT NULL"),
         "credits_spent": dtext(spent), "credits_left": dtext(server._budget - spent - dec(run["reserved"])),
         "notebook_entries": store.value("SELECT COUNT(*) FROM notebook"),
     }
@@ -135,7 +155,13 @@ def run_record(server) -> dict:
                                 else int(float(limits["run_minutes"]) * 60),
                                 **{k: limits.get(k) for k in ("cpus", "memory", "disk", "gpu", "spend_cap_usd")}},
                      "web_access": variant.web_access,
-                     "evaluation_secret": settings.get("evaluation_secret", "host")},
+                     # Whether the sandbox's own code could reach the network (`sandbox_network`, package
+                     # AGENTS.md): `false`, or the creator's reason. Results from an outside service may drift.
+                     "sandbox_network": getattr(variant, "sandbox_network", False),
+                     "evaluation_secret": settings.get("evaluation_secret", "host"),
+                     # Which GPUs the sandbox's code could use (`--gpus`), or None: results from different hardware
+                     # are never compared as one (10.7).
+                     "sandbox_gpus": settings.get("gpus")},
         extra=settings.get("identity"))
     record["started_at"] = run["started_at"]
     record["experiments"] = experiments_part(server)

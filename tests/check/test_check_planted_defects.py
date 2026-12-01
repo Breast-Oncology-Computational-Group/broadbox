@@ -291,7 +291,7 @@ CASES = [
     Case("a handful of held-out values pasted into the specification", "recorded-measurements",
          "the Example line holds the three wells of a held-out compound at one dose",
          held_out_values_in_the_specification, "E3", "hard_failure",
-         ("SPECIFICATION.md, line 29", "3 numbers in a row are those of `private/viability.csv`, column "
+         ("SPECIFICATION.md, line 28", "3 numbers in a row are those of `private/viability.csv`, column "
           "`viability`, the rows of the held-out cases (the repeated measurements of one condition)")),
     Case("a real report as the example report", "recorded-measurements",
          "`examples/report.json` holds measurements the agent should pay for",

@@ -44,7 +44,7 @@ def test_the_sheet_counts_a_listed_set_and_names_the_results_kept_back_after_han
     assert e18["measured"]["held"] == {"within_class_rank_correlation_at_37C": 6, "mean_abs_error": 6}
     assert ("the agent sees none of its results right after it hands in its final submission, because within class "
             "rank correlation at 37C and mean abs error rest on fewer than 10 cases and are kept back until BroadBox "
-            "stops using those hidden answers for scoring;") in text
+            "stops using those hidden answers for scoring.") in text
     assert "the agent sees its results right after" not in text
 
 
@@ -52,7 +52,7 @@ def test_with_ten_cases_or_more_the_sheet_says_the_agent_sees_its_results(sandbo
     result = check(sandbox("yeast-growth"))                     # 35 listed cases
     text = flat(result.text)
     assert "35 cases in the set held_out_37C" in text and by_id(result)["E18"]["measured"]["held"] == {}
-    assert "the agent sees its results right after it hands in its final submission;" in text
+    assert "the agent sees its results right after it hands in its final submission." in text
     assert "fewer than 10 cases" not in text.split("How the agent's final answer is scored")[0]
 
 
@@ -146,7 +146,7 @@ def test_a_blank_budget_line_gets_a_provisional_budget_and_the_sheet_says_so(san
             "a provisional number, used until the Budget line of your specification is answered.") in text
     assert "Scores on the main result, " in text                   # the score scale is shown
     h1 = [f for f in findings(second, "H1") if f["status"] == "hard_failure"]
-    assert [f["where"] for f in h1] == ["SPECIFICATION.md, line 40 (`Budget`)"]
+    assert [f["where"] for f in h1] == ["SPECIFICATION.md, line 39 (`Budget`)"]
     assert "still holds the template's prompt" in h1[0]["message"]
     assert by_id(second)["H3"]["status"] != "flag" or all(
         f.get("part") != "not_sure" for f in findings(second, "H3"))

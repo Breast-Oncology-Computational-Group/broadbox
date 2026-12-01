@@ -35,7 +35,8 @@ from broadbox.runtime import open_runtime, Call
 rt = open_runtime(folder, task="default", variant="default", backend="inline" | "worker" | "docker",
                   store=None | path | WorldStore, host_secret=None | bytes, image_digest=None,
                   no_fork=False,            # worker backend only
-                  image=None)               # docker backend only
+                  image=None,               # docker backend only
+                  gpus=None)                # worker and docker: "all", "1", "device=0"
 ```
 
 One `Runtime` serves one sandbox folder, task and variant, and any number of runs. Close it (`rt.close()` or
@@ -101,7 +102,7 @@ Every call returns one of these and never raises for anything creator code did. 
 |---|---|---|---|
 | `Report` | `report` | `report` (dict; `File` objects inside), `cost` (Decimal or None = the quote), `hidden` (new state without reserved parts, or None), `draws` (`{key_id: n}`), `files` | Report check (schema, `limits.report_bytes`, cost <= quote), then store and charge; add `draws` to the run's counts **only when charged** |
 | `Refusal` | `refused` | `problems` | Refuse free, `invalid_request` (7.7) |
-| `PendingReport` | `pending` | `reference` | Keep the quote reserved; `state: "running"` |
+| `PendingReport` | `pending` | `reference` | Keep the row `running` with its reference and the quote reserved; answer `state: "running"`; store and charge when the host delivers the report (`server/AGENTS.md`) |
 | `Fault` | `fault` | `reason`, `detail` (**operator only**), `function`, `fault_id`; `agent_view()` = `{"code": "server_fault", "fault_id"}` | Free `server_fault`; `detail` to the operator's log only |
 | `Quote` | `quote` | `price` (Decimal), `source` (`cost` \| `price`) | Budget test |
 | `Problems` | `problems` | `problems` (sentences or `{field, message}`), `ok` | Refuse with `invalid_request` / `invalid_submission` when not `ok` |
@@ -376,19 +377,37 @@ a fresh process per call with the whole private upload).
   so creator code receives what it would from a worker. A call past its limit returns a `timeout` fault but its
   thread cannot be stopped. For `check` quick mode only, never for agent runs.
 - `worker`: `python -m broadbox.runtime.worker --sandbox DIR --task T --variant V --role sandbox|public
-  --access full|experiment|none [--no-fork]`. It imports the code once, then forks one child per call (a
-  model loaded at import is loaded once; nothing a call changes survives it). Without `fork`, each call is a
-  `spawn`ed process that imports again. The worker kills a child at its limit (SIGKILL) and answers `timeout`;
-  the host waits limit + 5 s and treats silence as `worker_lost` (the worker is restarted on the next call).
+  --access full|experiment|none [--no-fork | --in-process]`. Three modes (the `hello` reply says which, as
+  `mode`):
+  - `fork` (default): it imports the code once, then forks one child per call (a model loaded at import is
+    loaded once; nothing a call changes survives it). Calls run side by side: requests carry ids and replies
+    may come back in any order (`_Process` keeps one reply slot per id), so slow experiments are measured at
+    the same time. The worker kills a child at its limit (SIGKILL) and answers `timeout`.
+  - `spawn` (`--no-fork`, or where `fork` does not exist): each call is a fresh process that imports again, one
+    at a time.
+  - `in_process` (`--in-process`, chosen by the backend when `gpus` is set, for the `sandbox` and `evaluation`
+    channels only): each call runs in the worker's own process, one at a time in arrival order, because a CUDA
+    context does not survive a fork. What a call loads or changes stays for the next call (a deliberate
+    difference from 6.2, recorded in `src/broadbox/AGENTS.md`). A call cannot be killed inside the process: at
+    its limit the worker answers it `timeout` and every waiting call `worker_lost`, each reply marked
+    `"exiting": true`, then exits; the backend drops it (`_retire`, counted in `restarts`) and the next call
+    starts a fresh worker. A call that waited in line past its own limit is answered `timeout` without running.
+  The host waits limit + 5 s and treats silence as `worker_lost` (the worker is restarted on the next call).
   Creator output on standard output is redirected to standard error, which the backend drains to the
   `broadbox.runtime.worker` logger (host only).
 - `docker`: the same worker in the sandbox's image: `docker run -i --rm --network none --read-only --tmpfs /tmp
-  --cap-drop ALL --security-opt no-new-privileges --name broadbox-<sandbox>-<channel>-<random> [--volume
-  <copy>:/sandbox/private:ro] <image> python -m broadbox.runtime.worker ...`. The `sandbox` channel mounts a
+  --cap-drop ALL --security-opt no-new-privileges --name broadbox-<sandbox>-<channel>-<random> [--gpus SPEC]
+  [--volume <copy>:/sandbox/private:ro] <image> python -m broadbox.runtime.worker ... [--in-process]`. `--gpus`
+  (and with it `--in-process`) is given to the `sandbox` and `evaluation` containers only, never `public`; it
+  needs the NVIDIA container toolkit on the host. **Not run on a GPU**: `tests/runtime/test_runtime_docker.py`
+  checks the command only. No `--cpus` or `--memory` is passed. The `sandbox` channel mounts a
   copy of `private/` without the closed files; `evaluation` mounts a copy of all of `private/`; `public` mounts
   nothing. Image: `DOCKERFILE` in `docker.py` (`python:3.12-slim`, the `broadbox` wheel, `requirements.txt`,
   the code at `/sandbox` without `private/`, `strategies/` and `local/`); `prepare_context(sandbox, wheel, out)`,
   `build_command`, `image_tag`, `probe_command` (test A1), `listing_command` (test E15).
+  A sandbox that writes `sandbox_network` (2026-12-01) gets Docker's default network on its `sandbox` and
+  `evaluation` containers (no `--network` flag; `DockerBackend.network`); `public`, `probe_command` and
+  `listing_command` keep `--network none` always. A configuration that cannot be read gives no network.
 - A call with `Call.files_dir`: `inline` and `worker` hand the worker the host path in the call's context.
   `docker` stages the folder for that one call (`stage_files`, in a `files-*` folder beside the private copies)
   and adds `--volume <copy>:/broadbox/files:ro` to that call's `evaluation` container; the context then names
@@ -435,7 +454,8 @@ JSON lines, one object per line:
 
 ```
 -> {"id": 1, "op": "hello"}
-<- {"id": 1, "functions": [...], "supplied": {...}, "load_faults": {file: traceback}, "pid": 123, "fork": true}
+<- {"id": 1, "functions": [...], "supplied": {...}, "load_faults": {file: traceback}, "pid": 123, "fork": true,
+    "mode": "fork"}
 -> {"id": 2, "op": "call", "function": "oracle", "args": {"request": ..., "hidden": ...}, "context": {...}, "limit": 60}
 <- {"id": 2, "outcome": {"kind": "report", "report": ..., "cost": ..., "hidden": ..., "draws": {...}}}
 -> {"id": 3, "op": "shutdown"}

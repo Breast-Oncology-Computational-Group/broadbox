@@ -67,6 +67,22 @@ REFERENCE_FILE_FIX = ("`sandbox.py` already defines `evaluate`, so write the ref
 INSTANCES_LIMIT_SECONDS = 300.0
 
 
+
+def cost_rule(folder) -> str:
+    """The price rule in words, for prices set by `cost(request, public)` in `public.py`: the function's docstring
+    with its lines joined (public code, read without running it). `""` when it has none, which test F2 fails:
+    the agent must be told how prices are set (package AGENTS.md, 2026-12-01)."""
+    import ast
+
+    try:
+        tree = ast.parse((Path(folder) / "public.py").read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, ValueError):
+        return ""
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == "cost":
+            return " ".join((ast.get_docstring(node) or "").split())
+    return ""
+
 class RuntimeOpenError(RuntimeError):
     """The sandbox cannot be opened at all (no readable `sandbox.json`, or no such task or variant)."""
 
@@ -372,8 +388,9 @@ class Runtime:
         if self.kit is not None:
             lists.update(self.kit.cells_lists({n: s.cases for n, s in listed.items()}))
         lists = normalise_public(lists)
+        price_rule = cost_rule(self.folder) if "cost" in self.functions else None
         return derive(self.base_variant, request_schema=request_schema, report_schema=report_schema,
-                      public_lists=lists)
+                      public_lists=lists, price_rule=price_rule)
 
     # --- what the configuration and the code hold ---------------------------------------------------------
 
@@ -745,7 +762,11 @@ class Runtime:
         if isinstance(out, (Fault, Problems)):
             return out
         value = out
+        if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
+            return Fault("bad_return", "`cost` returned something other than a number", "cost")
         price = Decimal(repr(value)) if isinstance(value, float) else Decimal(value)
+        if not price.is_finite():
+            return Fault("bad_return", "`cost` returned a number that is not finite", "cost")
         if price < 0:
             return Fault("bad_return", "`cost` returned a negative price", "cost")
         return Quote(price, "cost")
@@ -813,6 +834,7 @@ def open_runtime(folder, task="default", variant="default", backend="inline", **
     """Open creator code for one sandbox folder, task and variant. `backend`: `inline`, `worker` or `docker`.
 
     Options: `store` (a folder or a `WorldStore`; default in memory), `host_secret` (bytes; keys the worlds'
-    noise), `image_digest`, and backend options (`no_fork` for `worker`, `image` for `docker`).
+    noise), `image_digest`, and backend options (`no_fork` for `worker`, `image` for `docker`, and `gpus` for
+    both: `all`, `1` or `device=0`, which runs the calls that hold the model inside the worker's own process).
     """
     return Runtime(folder, task, variant, backend, **options)

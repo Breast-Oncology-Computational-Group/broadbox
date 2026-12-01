@@ -38,6 +38,7 @@ def test_the_recorded_example_played_by_a_kit_strategy_scores_the_runtimes_numbe
     # 60 experiments charged, none refused, and the books balance.
     record = out.run_record
     assert record["experiments"] == {"charged": 60, "repeats": 0, "refused": {}, "faults": {}, "undelivered": 0,
+                                     "slow": 0, "stopped_running": 0, "late_reports": 0,
                                      "credits_spent": "60", "credits_left": "0", "notebook_entries": 2}
     assert out.experiments_charged == 60
     assert record["outcome"]["submission"]["final"]["experiments_at_lock"] == 60

@@ -125,7 +125,7 @@ def test_serve_prints_what_a_creator_needs_and_a_whole_session_ends_on_the_lock(
     assert sorted(p.name for p in agent_dir.iterdir()) == ["lab"]
     assert served.line("Opening message:").endswith(str(run_dir / "opening-message.txt"))
     assert "so the agent does not start among your sandbox's files" in text and "Warning" not in text
-    assert "skip the trial; when BroadBox runs agents itself, they will not see your files" in text
+    assert "never an official score; when BroadBox runs agents itself, they will not see your files" in text
     # The scientist's steps come first, right after the line that names the run (rehearsals of 2026-11-20).
     steps = served.lines.index("To start the trial (the one step the scientist does by hand):")
     assert steps == 2 and served.lines[steps + 2] == f"  2. Paste: cd {agent_dir}"
@@ -142,7 +142,7 @@ def test_serve_prints_what_a_creator_needs_and_a_whole_session_ends_on_the_lock(
         assert expected in text, expected
     assert "—" not in text
     opening = (run_dir / "opening-message.txt").read_text()
-    assert opening.startswith("Run rules (version 3)") and "180 minutes" in opening and "{{" not in opening
+    assert opening.startswith("Run rules (version 5)") and "180 minutes" in opening and "{{" not in opening
 
     assert served.call("write_notebook", THEORY)[0] == 0
     code, content, _ = served.call("run_experiment", EXPERIMENT)
@@ -446,3 +446,89 @@ def test_a_served_agent_hands_in_a_file_from_its_folder(serve, tmp_path):
     files = record["outcome"]["submission"]["final"]["files"]
     assert [f["name"] for f in files] == ["predictions.csv"]
     assert (served.run_dir / "files" / files[0]["sha256"]).is_file()
+
+
+# --- what a runner needs (overnight runs; contract 12.1, 12.4) ------------------------------------------------------
+
+def _until(condition, timeout=30):
+    deadline = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.05)
+
+
+def test_the_connection_file_gives_a_runner_everything_to_start_the_agent_readable_only_by_its_user(serve, tmp_path):
+    import stat
+
+    path = tmp_path / "runner" / "connection.json"
+    served = serve("--connection-file", path, "--minutes", "30")
+    _until(path.exists)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    found = json.loads(path.read_text())
+    assert set(found) == {"connection_version", "url", "credential", "run_id", "sandbox", "task", "variant",
+                          "web_access", "backend", "gpus", "run_dir", "agent_dir", "lab_dir", "submission_dir",
+                          "wall_clock_s", "first_message_file", "resumed", "state_file", "tools", "tool_timeout_s",
+                          "pid"}
+    assert found["connection_version"] == 1
+    assert (found["url"], found["credential"]) == (served.url, served.credential)
+    assert Path(found["run_dir"]) == served.run_dir and Path(found["agent_dir"]) == served.agent_dir
+    assert found["lab_dir"] == str(served.agent_dir / "lab") and found["submission_dir"] is None
+    assert found["wall_clock_s"] == 1800 and found["resumed"] is False and found["pid"] == served.process.pid
+    assert (found["backend"], found["gpus"], found["web_access"]) == ("worker", None, False)
+    assert found["task"] == "default" and found["variant"] == "default" and found["sandbox"]
+    assert found["tools"][0] == "describe" and "run_experiment" in found["tools"]
+    opening = Path(found["first_message_file"])
+    assert opening.parent == served.run_dir and opening.read_text().strip()
+    state = Path(found["state_file"])
+    assert state == served.run_dir / "host" / "state.json" and stat.S_IMODE(state.stat().st_mode) == 0o600
+    assert json.loads(state.read_text())["state"] == "open"
+    assert served.stop(signal.SIGTERM) == 0
+    after = json.loads(state.read_text())
+    assert after["closed"] is True and after["end_reason"] == "cancelled" and after["ended_at"]
+
+
+@pytest.mark.parametrize("written, reason", [("provider_error\n", "provider_error"), ("agent_limit", "agent_limit"),
+                                             ("agent_finished", "cancelled"), ("tired", "cancelled"), (None, "cancelled")])
+def test_sigterm_ends_the_run_with_the_reason_the_runner_left_in_the_stop_reason_file(serve, tmp_path, written, reason):
+    path = tmp_path / "stop-reason"
+    served = serve("--stop-reason-file", path)
+    if written is not None:
+        path.write_text(written)
+    assert served.stop(signal.SIGTERM) == 0
+    record = json.loads((served.run_dir / "run.json").read_text())
+    assert record["outcome"]["end"]["reason"] == reason
+    if reason != "cancelled":
+        assert f"Stopped by the runner ({reason}). Closing the run." in served.lines
+
+
+def test_the_backend_and_gpu_options_are_checked_and_belong_to_a_new_run(tmp_path, home):
+    env = {**os.environ, "HOME": str(home)}
+    done = subprocess.run([str(BROADBOX), "serve", str(RECORDED), "--backend", "inline", "--runs-dir",
+                           str(tmp_path / "runs")], capture_output=True, text=True, timeout=60, env=env)
+    assert done.returncode == 2 and "--backend" in done.stderr
+    done = subprocess.run([str(BROADBOX), "serve", "--resume", str(tmp_path / "nowhere"), "--gpus", "all"],
+                          capture_output=True, text=True, timeout=60, env=env)
+    assert done.returncode != 0 and "--gpus" in done.stdout + done.stderr
+
+
+def test_a_docker_run_lets_an_agent_of_another_user_write_its_folder_and_read_the_lab(tmp_path):
+    import stat
+
+    from broadbox.mcp_server.serving import share_agent_folder
+    from broadbox.server.lab import LabFolder
+
+    agent, submission = tmp_path / "agent", tmp_path / "agent" / "submission"
+    submission.mkdir(parents=True)
+    share_agent_folder(agent, submission)
+    for folder in (agent, submission):
+        assert stat.S_IMODE(folder.stat().st_mode) == 0o1777
+    old = os.umask(0o077)
+    try:
+        lab = LabFolder(agent / "lab")
+        lab.write_experiment(1, {"x": 1}, {"y": 2}, [])
+        lab.append_log({"experiment": 1})
+    finally:
+        os.umask(old)
+    for path in [agent / "lab", *(agent / "lab").rglob("*")]:
+        mode = stat.S_IMODE(path.stat().st_mode)
+        assert mode == (0o755 if path.is_dir() else 0o644), (path, oct(mode))

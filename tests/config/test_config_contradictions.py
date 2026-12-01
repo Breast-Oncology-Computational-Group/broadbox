@@ -62,6 +62,17 @@ def test_minimum_above_what_the_budget_buys(write_sandbox):
     assert "above the 4 experiments a budget of 8 buys at a price of 2" in p.message
 
 
+def test_max_seconds_has_no_fixed_ceiling_but_must_fit_in_the_run(write_sandbox):
+    # Decision D24 of 2026-11-19: an experiment may take hours; one longer than the run could never finish.
+    data = nutrient()
+    data["experiment"]["max_seconds"] = 7200
+    data["limits"] = {"run_minutes": 180}
+    assert not find(write_sandbox(data), "contradiction")
+    data["limits"] = {"run_minutes": 60}
+    [p] = contradictions(write_sandbox(data))
+    assert p.path == "experiment.max_seconds" and "could never finish" in p.message
+
+
 def test_minimum_in_a_variant_above_its_budget(write_sandbox):
     data = nutrient()
     data["variants"] = [{"name": "small", "budget": 2, "experiment": {"minimum": 3}}, {"name": "large"}]
@@ -151,9 +162,9 @@ def test_per_naming_a_column_that_is_not_a_key_column(write_sandbox):
 
 def test_task_that_sets_a_sandbox_entry(write_sandbox):
     data = nutrient()
-    data["tasks"] = [{"name": "only", "authors": ["x"], "release": {"public_review": True}}]
+    data["tasks"] = [{"name": "only", "authors": ["x"], "check_notes": [{"test": "D5", "note": "x"}]}]
     found = contradictions(write_sandbox(data))
-    assert {p.path for p in found} == {"tasks[0].authors", "tasks[0].release"}
+    assert {p.path for p in found} == {"tasks[0].authors", "tasks[0].check_notes"}
 
 
 def test_stage_results_after_lock_in_a_task_that_never_shows(write_sandbox):

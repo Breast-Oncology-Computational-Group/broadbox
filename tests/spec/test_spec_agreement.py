@@ -29,7 +29,7 @@ def test_budget_disagrees():
     [p] = agreement_problems(read_specification(RECORDED), sandbox_of(RECORDED, raw))
     assert (p.test, p.severity, p.line, p.entry) == ("H1", "hard_failure", "B3", "budget")
     assert (p.spec_value, p.config_value) == ("60", "50")
-    assert p.line_number == 31
+    assert p.line_number == 30
     assert "`Budget` says 60" in p.message and "is 50" in p.message and "Set `budget` to 60" in p.message
 
 
@@ -85,22 +85,14 @@ def test_framing_answer_disagrees():
 
 
 def test_absent_default_line_but_the_entry_is_set():
-    spec = edited_spec(RECORDED, "The agent is told it is: the real thing, with coded names (default)\n", "")
+    spec = edited_spec(RECORDED, "The agent is told it is: the real thing, with coded names\n", "")
     raw = raw_config(RECORDED)
     raw["framing"] = {"context": "other_system"}
     [p] = agreement_problems(spec, sandbox_of(RECORDED, raw))
     assert p.line == "B7" and p.entry == "framing.context" and p.line_number is None
     assert "is not written" in p.message and "which means the default" in p.message
-    assert "`coded_names`" in p.spec_value and "`other_system`" in p.config_value
-
-
-def test_absent_public_release_line_but_release_set():
-    spec = edited_spec(RECORDED, "Public release: not without my consent (default)\n", "")
-    raw = raw_config(RECORDED)
-    raw["release"] = {"public_review": True}
-    [p] = agreement_problems(spec, sandbox_of(RECORDED, raw))
-    assert p.line == "B5" and p.entry == "release.public_review"
-    assert "not written" in p.message and p.config_value == "true"
+    # Real names are the default for recorded measurements since 2026-12-01 (package AGENTS.md).
+    assert "`real_names`" in p.spec_value and "`other_system`" in p.config_value
 
 
 def test_results_before_no_disagrees_with_a_budget():

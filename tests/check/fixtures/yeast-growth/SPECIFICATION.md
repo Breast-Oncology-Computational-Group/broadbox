@@ -1,6 +1,5 @@
 # Specification: Y7 growth screen
 Authors: Lena Brandt
-Public release: not without my consent (default)
 
 ## 1. What should the agent discover?
 Question: Work out how Y7's growth rate depends on carbon source, temperature and salt, using only a limited
@@ -17,7 +16,7 @@ table, and 3 conditions, all three replicates of each, were excluded as contamin
 assistant, confirmed)
 Oracle (where the feedback comes from): recorded measurements
 The hidden system is: a real physical system (default)
-The agent is told it is: the real thing, with coded names (default)
+The agent is told it is: the real thing, with coded names
 Hidden information
 - The agent knows from the start: that this is a growth screen of a yeast isolate; the 12 coded carbon sources
   and the class of each; the 4 temperatures and 3 salt levels; and that every source at 37 °C is held out.

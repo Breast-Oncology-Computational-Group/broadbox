@@ -193,6 +193,7 @@ class Run:
     pending_budget: object = None    # static.PendingBudget: no `budget` written yet, Budget line not sure or blank
     tmp: tempfile.TemporaryDirectory | None = None
     several_tasks: bool = False
+    gpus: str | None = None          # `--gpus`: the GPUs the sandbox's code may use (full mode)
     several_variants: bool = False
     timings: list = field(default_factory=list)      # [variant or None, test ids, stage, seconds] per stage run
     only: frozenset | None = None    # `--only`: the tests of a partial run; None for a complete run
@@ -220,9 +221,16 @@ class Run:
         """What every run `check` opens passes to `open_run` about program answers (8.7): with Docker, the
         `docker` executor in the executor image built for this run; otherwise the `local` executor, which the box
         server refuses on any run but a creator's own unless the caller is `check`."""
-        out = {"allow_local_executor": True}
+        out = {"allow_local_executor": True, "reply_seconds": None}   # every probe call waits for its report
         if self.backend == "docker":
             out.update(executor="docker", executor_image=self.executor_image)
+        return out
+
+    def runtime_options(self) -> dict:
+        """What every runtime `check` opens passes to `open_runtime`: the image (docker) and the GPUs."""
+        out = {"image": self.image_tag} if self.backend == "docker" and self.image_tag else {}
+        if self.gpus and self.backend != "inline":
+            out["gpus"] = self.gpus
         return out
 
     def where(self, vr: VariantRun) -> dict:

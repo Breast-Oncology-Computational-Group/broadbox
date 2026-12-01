@@ -20,8 +20,9 @@ def _json(value) -> str:
 def reasoning_record(*, run_id: str, written_at: str, timeline: list, submission: dict | None,
                      budget: dict, end: dict | None) -> dict:
     """`timeline` items are in order and carry `kind`: `notebook_entry`, `experiment`, `repeat`, `refusal`,
-    `fault`, `abandoned`, `check`, `lock`. Each has `order` (its place in the run) and `stamp` (`at`,
-    `experiments_run`, `spent`, `stage`)."""
+    `fault`, `abandoned`, `finished` (a slow experiment's report arrived after its call returned), `check`,
+    `lock`. Each has `order` (its place in the run) and `stamp` (`at`, `experiments_run`, `spent`, `stage`;
+    `finished` has `at` only)."""
     counts: dict = {}
     for item in timeline:
         counts[item["kind"]] = counts.get(item["kind"], 0) + 1
@@ -105,6 +106,14 @@ def reasoning_markdown(record: dict) -> str:
             if kind == "fault":
                 lines += [f"The sandbox's own code failed (fault id `{item.get('fault_id')}`). This was not the "
                           "agent's mistake.", ""]
+        elif kind == "finished":
+            what = {"charged": "Its report arrived and it was charged",
+                    "refused": "The sandbox refused it; nothing was charged",
+                    "faulted": "It ended in a sandbox fault, not the agent's mistake; nothing was charged"}.get(
+                item.get("outcome"), "It ended")
+            at = f", {stamp['at']}" if stamp.get("at") else ""
+            lines += [f"### Experiment {item.get('experiment')} finished", "",
+                      f"{what}{at}. Its call had returned earlier with state running.", ""]
         elif kind == "check":
             lines += ["### check_submission: valid", "", f"Sent {_when(stamp)}. Nothing was locked.", ""]
         elif kind == "lock":

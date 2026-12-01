@@ -1,6 +1,5 @@
 # Specification: Enzyme Inhibition Detective
 Authors: Tomás Rivera
-Public release: not without my consent (default)
 
 ## 1. What should the agent discover?
 Question: Which kind of inhibition the hidden enzyme has: competitive, uncompetitive, noncompetitive or mixed. It should also estimate the constants Vmax, Km and Ki. In short, can it design measurements that tell the mechanisms apart and get the constants roughly right?

@@ -28,18 +28,18 @@ def test_the_sheet_names_the_results_kept_back_after_hand_in_and_until_when():
                                                                         "mean_abs_error": 5})).paragraph
     assert ("the agent sees none of its results right after it hands in its final submission, because potency "
             "rank correlation and mean abs error rest on fewer than 10 cases and are kept back until BroadBox stops "
-            "using those hidden answers for scoring;") in " ".join(every.split())
+            "using those hidden answers for scoring.") in " ".join(every.split())
     assert "the agent sees its results right after" not in every
     one = review_sheet(spec, sandbox, facts=ReviewFacts(held_results={"mean_abs_error": 5})).paragraph
     assert ("the agent sees potency rank correlation right after it hands in its final submission, and not the other "
             "results, because mean abs error rests on fewer than 10 cases and is kept back until BroadBox stops using "
-            "those hidden answers for scoring;") in " ".join(one.split())
+            "those hidden answers for scoring.") in " ".join(one.split())
     none = review_sheet(spec, sandbox, facts=ReviewFacts(held_results={})).paragraph
-    assert "the agent sees its results right after it hands in its final submission;" in " ".join(none.split())
+    assert "the agent sees its results right after it hands in its final submission." in " ".join(none.split())
     # When `check` could not hand in an example, the sheet states the rule instead of a claim it cannot back.
     unknown = review_sheet(spec, sandbox).paragraph
     assert ("the agent sees its results right after it hands in its final submission (a result that rests on fewer "
-            "than 10 cases is kept back until BroadBox stops using those hidden answers for scoring);") \
+            "than 10 cases is kept back until BroadBox stops using those hidden answers for scoring).") \
         in " ".join(unknown.split())
 
 
@@ -49,7 +49,7 @@ def test_a_lab_sandbox_says_its_results_wait_for_the_lab_and_the_judges():
                         facts=ReviewFacts(held_results={"measured_viability": 4, "prediction_error": 4})).paragraph
     assert ("the agent sees none of its results right after it hands in its final submission, because measured "
             "viability and prediction error wait for the lab's measurement, and panel feasibility and panel "
-            "scientific quality wait for the judges;") in " ".join(text.split())
+            "scientific quality wait for the judges.") in " ".join(text.split())
     assert "fewer than 10 cases" not in text
 
 

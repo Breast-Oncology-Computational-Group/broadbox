@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import time
 from pathlib import Path
 
 import numpy as np
 
 from broadbox.config import canonical_json
-from broadbox.runtime import Call, Fault, Refusal, Report, RuntimeOpenError, WorldError, open_runtime
+from broadbox.runtime import Call, Fault, PendingReport, Refusal, Report, RuntimeOpenError, WorldError, open_runtime
 from broadbox.runtime.worlds import hidden_digest
 from broadbox.server import RunOpenError, open_run, run_strategy
 from broadbox.server import formats, report_files
@@ -81,7 +82,7 @@ def open_variant(run: Run, task: str, variant, reader_problems) -> VariantRun:
     vr = VariantRun(task=task, name=variant.name, variant=variant)
     vr.examples = Examples.read(run.folder, variant.name)
     vr.wet = variant.oracle.kind == "wet"
-    options = {"image": run.image_tag} if run.backend == "docker" and run.image_tag else {}
+    options = run.runtime_options()
     try:
         vr.rt = open_runtime(run.folder, task, variant.name, backend=run.backend, **options)
     except RuntimeOpenError as e:
@@ -165,8 +166,7 @@ def build_worlds(run: Run, vr: VariantRun) -> None:
     if run.mode == "full" and rt.has_instances:
         # The same seeds in a second, fresh worker (in a container, with Docker): the same worlds again.
         try:
-            options = {"image": run.image_tag} if run.backend == "docker" and run.image_tag else {}
-            other = open_runtime(run.folder, vr.task, vr.name, backend=run.backend, **options)
+            other = open_runtime(run.folder, vr.task, vr.name, backend=run.backend, **run.runtime_options())
             try:
                 for cw in vr.worlds:
                     again = other.build_world(cw.seed)
@@ -313,7 +313,7 @@ def oracle_tests(run: Run, vr: VariantRun) -> None:
     ex = vr.examples
     report_schema = vr.variant.experiment.report_schema
     n_generated = run.sample("generated_requests")
-    crashes, mismatches, refusals, h2_bad = [], [], 0, []
+    crashes, mismatches, refusals, h2_bad, pending = [], [], 0, [], 0
     largest, slowest, calls = 0, 0.0, 0
     reports_by_request: dict = {}
     bulk_fields = vr.variant.effective.get("experiment", {}).get("bulk_fields") or ()
@@ -345,6 +345,10 @@ def oracle_tests(run: Run, vr: VariantRun) -> None:
                 if kind == "example":
                     h2_bad.append((cw.label, f"`oracle` refused the example request {_json(request)} with "
                                              "`Refused`"))
+                continue
+            if isinstance(out, PendingReport):
+                # Measured outside the sandbox (14.2): its report is delivered later, so there is nothing to check.
+                pending += 1
                 continue
             if not isinstance(out, Report):
                 crashes.append((cw.label, kind, request, f"`oracle` returned `{out.kind}`, which is not available "
@@ -390,7 +394,7 @@ def oracle_tests(run: Run, vr: VariantRun) -> None:
                  measured={**measured, "failed": len(crashes), "first_request": plain(first[2]),
                            "failure": first[3]}, **where)
     else:
-        rec.passed("A3", measured={**measured, "refused_by_oracle": refusals}, **where)
+        rec.passed("A3", measured={**measured, "refused_by_oracle": refusals, "pending": pending}, **where)
     if mismatches:
         first = mismatches[0]
         rec.fail("A7", f"{len(mismatches)} of {calls} reports do not match the report format. First: "
@@ -833,6 +837,57 @@ def repeats(run: Run, vr: VariantRun) -> None:
 
 
 # --- A6: charging and refusals ---------------------------------------------------------------------------------
+
+def one_at_a_time(run: Run, vr: VariantRun) -> None:
+    """A14 (decision D24): with `experiment.one_at_a_time`, a second example request sent while a slow first one
+    runs is refused, free, with `experiment_running`, and accepted once the first is stored. The first is made
+    slow by holding its measurement (the box server's test hook) and answering `running` at once."""
+    import threading
+
+    rec, where, ex = run.rec, run.where(vr), vr.examples
+    if not vr.variant.experiment.one_at_a_time:
+        rec.skipped("A14", "`experiment.one_at_a_time` is off in this variant", **where)
+        return
+    if not vr.sends_requests or not vr.interactive or not ex.requests:
+        rec.skipped("A14", "the agent sends no experiments one after another in this variant", **where)
+        return
+    cw = vr.worlds[0]
+    first_request = plain(ex.requests[0])
+    second_request = plain(ex.requests[1] if len(ex.requests) > 1 else ex.requests[0])
+    server = open_run(vr.rt, run_dir=run.scratch("run"), world=cw.world, purpose="creator_local",
+                      host_secret=evaluation_secret(vr.rt), **{**run.open_options(), "reply_seconds": 0})
+    gate = threading.Event()
+    server._measure_gate = gate
+    try:
+        tool(server, "write_notebook", {"entry": ENTRY})
+        first = tool(server, "run_experiment", {"request": first_request, "rationale": RATIONALE})
+        if not (first.get("ok") and first.get("state") == "running"):
+            rec.fail("A14", "The first example request did not stay running while held: "
+                     f"{_problem_text(first)}.", "Send the example request in `examples/request.json` that the "
+                     "sandbox accepts.", where="examples/request.json", **where)
+            return
+        before = tool(server, "status")["budget"]
+        second = tool(server, "run_experiment", {"request": second_request, "rationale": RATIONALE})
+        refused = second.get("ok") is False and second.get("code") == "experiment_running" \
+            and second.get("charged") is False and second.get("budget") == before
+        gate.set()
+        for _ in range(50):
+            if not tool(server, "status", {"wait_seconds": 5})["running"]:
+                break
+        third = tool(server, "run_experiment", {"request": second_request, "rationale": RATIONALE})
+        accepted = third.get("ok") is True or third.get("code") not in (None, "experiment_running")
+        if refused and accepted:
+            rec.passed("A14", measured={"refused_while_running": True, "accepted_after": True}, **where)
+        else:
+            rec.fail("A14", "With `experiment.one_at_a_time`, a request sent while another experiment ran was "
+                     + ("not refused with `experiment_running`" if not refused else "still refused after the first "
+                        "experiment was stored") + f": {_problem_text(second if not refused else third)}.",
+                     "This is BroadBox's own rule; send the check report to BroadBox.",
+                     where="sandbox.json: experiment.one_at_a_time", **where)
+    finally:
+        gate.set()
+        server.shutdown()
+
 
 def charging(run: Run, vr: VariantRun) -> None:
     rec, rt, where, ex = run.rec, vr.rt, run.where(vr), vr.examples
@@ -1476,6 +1531,22 @@ def held_out(run: Run, vr: VariantRun) -> None:
                          f"or add `\"resolution\": {{\"{f}\": {{\"abs\": ...}}}}` to the set.",
                          where=f"sandbox.json: held_out.{name}", measured={"field": f}, **where)
                 e5 = True
+        for f, rule in resolution.items():
+            fs = props.get(f) or {}
+            kind = next(iter(rule), None) if isinstance(rule, dict) else None
+            ftype = fs.get("type")
+            if kind in ("ratio", "abs") and ftype not in (None, "number", "integer"):
+                wrong = "a number"
+            elif kind in ("hamming", "edit") and ftype not in (None, "string"):
+                wrong = "text"
+            else:
+                continue
+            rec.fail("E5", f"The held-out set `{name}` gives `{f}` a `{kind}` resolution, which is for {wrong}, but "
+                     f"the request format makes `{f}` {ftype}.", "Use `ratio` or `abs` for a number, and `hamming` "
+                     "or `edit` for text, or correct the field's type in the request format.",
+                     where=f"sandbox.json: held_out.{name}.resolution.{f}", measured={"field": f, "rule": kind},
+                     **where)
+            e5 = True
     # The digest of each held-out set is the same in a second build of the same world.
     try:
         other = open_runtime(run.folder, vr.task, vr.name, backend="inline")
@@ -1569,7 +1640,28 @@ def _case_requests(example: dict, case: dict, schema: dict, decl) -> list[dict]:
         elif "ratio" in rule and value > 0:
             half = float(rule["ratio"]) ** 0.5
             out += [{**base, name: value * half}, {**base, name: value / half}]
+    for name, rule in resolution.items():
+        value = case.get(name)
+        if not isinstance(value, str) or not isinstance(rule, dict) or not ({"hamming", "edit"} & set(rule)):
+            continue
+        k = int(rule.get("hamming") or rule.get("edit"))
+        changed = _within_text_resolution(value, k)
+        if changed is not None:
+            out.append({**base, name: changed})
     return out
+
+
+def _within_text_resolution(value: str, k: int) -> str | None:
+    """A copy of `value` with up to `k` characters replaced by other characters of the value itself, so it stays
+    within a `hamming` or `edit` resolution of `k` and in the value's own alphabet (a schema `pattern` such as
+    ACGT still admits it). None when the value has one distinct character."""
+    letters = sorted(set(value))
+    if len(letters) < 2:
+        return None
+    chars = list(value)
+    for i in range(min(k, len(chars))):
+        chars[i] = next(c for c in letters if c != chars[i])
+    return "".join(chars)
 
 
 # --- E8, its hard half: a secret held-out case runs like any other request (9.4 item 3) ----------------------------
@@ -1800,18 +1892,144 @@ def reproduces(report, own, noisy: bool, threshold: float) -> bool:
     return noisy and all(abs(x - y) <= 0.1 * max(abs(x), abs(y), 1e-9) for x, y in zip(a, b))
 
 
+
+def _numeric_probes(value, fs: dict, rule, is_refused) -> list:
+    """Allowed values near a held-out value (9.3 item 5): the next grid value each way; or, with a resolution, 1.5
+    resolutions away each way and the allowed value nearest a refused one, found by bisection against the
+    same-case rule (`is_refused(v)`)."""
+    out = []
+    integer = fs.get("type") == "integer"
+    if fs.get("enum"):
+        grid = sorted({float(x) for x in fs["enum"] if isinstance(x, (int, float)) and not isinstance(x, bool)})
+        lower = [g for g in grid if g < value]
+        higher = [g for g in grid if g > value]
+        out += ([lower[-1]] if lower else []) + ([higher[0]] if higher else [])
+    elif fs.get("multipleOf"):
+        step = float(fs["multipleOf"])
+        out += [value - step, value + step]
+    elif isinstance(rule, dict) and ("abs" in rule or "ratio" in rule):
+        if "abs" in rule:
+            a = float(rule["abs"])
+            fars = [value - 1.5 * a, value + 1.5 * a]
+        else:
+            if value <= 0:
+                return []
+            r = float(rule["ratio"])
+            fars = [value / r ** 1.5, value * r ** 1.5]
+        for far in fars:
+            if is_refused(far):
+                continue
+            out.append(far)
+            lo, hi = value, far
+            for _ in range(40):
+                mid = (lo * hi) ** 0.5 if "ratio" in rule and lo > 0 and hi > 0 else (lo + hi) / 2
+                if is_refused(mid):
+                    lo = mid
+                else:
+                    hi = mid
+            out.append(hi)
+    if integer:
+        out = [int(math.ceil(v)) if v > value else int(math.floor(v)) for v in out]
+    seen, unique = set(), []
+    for v in out:
+        key = round(v, 12)
+        if key not in seen and v != value:
+            seen.add(key)
+            unique.append(int(v) if integer or float(v).is_integer() and isinstance(value, int) else v)
+    return unique
+
+
+def _mean_numbers(reports) -> list:
+    rows = [_numbers_of(plain(r), []) for r in reports]
+    if not rows or any(len(r) != len(rows[0]) for r in rows):
+        return []
+    return [sum(col) / len(col) for col in zip(*rows)]
+
+
+def near_copies(run: Run, vr: VariantRun, listed: dict, props: dict, example: dict, threshold: float,
+                limit: int) -> tuple[list, int, int]:
+    """E7, part `near_copy` (a flag): allowed requests next to each listed held-out case in a numeric `same_case`
+    field, sent straight to `oracle` (check holds the hidden state), three times each for a noisy oracle. A
+    probe whose report correlates with the case's own at the policy's threshold, or is as close to it as a
+    repeat of the case is, reproduces the case. Reports of fewer than four numbers are not testable. Returns
+    (found, probes tried, not testable)."""
+    rt, v = vr.rt, vr.variant
+    noisy = v.repeats == "fresh"
+    calls = 3 if noisy else 1
+    found, tried, untestable = [], 0, 0
+    for cw in vr.worlds:
+        public = rt.public(cw.world)
+        matcher = rt.matcher(cw.world)
+
+        def oracle_numbers(request):
+            reports = []
+            for _ in range(calls):
+                out = rt.oracle(cw.world, request, Call(mode="experiment"))
+                if not isinstance(out, Report):
+                    return None
+                reports.append(out.report)
+            return reports
+
+        for name, decl in listed.items():
+            resolution = decl.declaration.get("resolution") or {}
+            for item in (cw.world.public.get(name) or [])[:limit]:
+                case = item["input"] if isinstance(item, dict) and "input" in item else (
+                    {decl.same_case[0]: item} if decl.same_case and len(decl.same_case) == 1 else None)
+                if not isinstance(case, dict):
+                    continue
+                case = plain(case)
+                base = {**copy.deepcopy(example), **case}
+                own = None
+                for f in decl.same_case or tuple(case):
+                    value = case.get(f)
+                    if isinstance(value, bool) or not isinstance(value, (int, float)):
+                        continue
+                    fs = props.get(f) or {}
+
+                    def is_refused(x, f=f):
+                        return bool(matcher.match(exact({**base, f: x})))
+
+                    for x in _numeric_probes(value, fs, resolution.get(f), is_refused):
+                        request = {**base, f: x}
+                        if schema_problems(exact(request), rt.request_schema() or {}, root="request") \
+                                or is_refused(x):
+                            continue
+                        verdict = rt.validate_request(exact(request), public, [])
+                        if isinstance(verdict, Fault) or getattr(verdict, "problems", None):
+                            continue
+                        if own is None:
+                            own = oracle_numbers(base) or False
+                        probe_reports = oracle_numbers(request)
+                        if own is False or not probe_reports:
+                            continue
+                        tried += 1
+                        a, b = _mean_numbers(probe_reports), _mean_numbers(own)
+                        if len(a) < 4 or len(a) != len(b):
+                            untestable += 1
+                            continue
+                        same = a == b
+                        if not same and len(set(a)) > 1 and len(set(b)) > 1:
+                            same = float(np.corrcoef(a, b)[0, 1]) >= threshold
+                        if not same and noisy and len(own) > 1:
+                            first, second = _numbers_of(plain(own[0]), []), _numbers_of(plain(own[1]), [])
+                            repeat_gap = sum(abs(p - q) for p, q in zip(first, second)) / len(first)
+                            same = sum(abs(p - q) for p, q in zip(a, b)) / len(a) <= repeat_gap
+                        if same:
+                            found.append((cw.label, name, f, value, request))
+    return found, tried, untestable
+
 def spelling_variants(run: Run, vr: VariantRun) -> None:
     """For each listed held-out case, send other spellings of each text key through the box server. A spelling
     the request format accepts, that is not refused and that returns the case's own report, reaches a held-out
     truth by an allowed request."""
     rec, rt, where, v = run.rec, vr.rt, run.where(vr), vr.variant
     listed = {n: d for n, d in v.held_out.items() if d.mode == "listed" and d.kind not in ("new_world", "new_rule")}
-    numeric_note = ("Requests near a listed held-out case in a numeric setting (the other half of E7: a value just "
-                    "outside the same-case rule) are not probed in this version of BroadBox.")
+    numeric_note = ("Requests near a listed held-out case in a list held by a unit (one item dropped or added) and "
+                    "E8's random valid requests are not probed for near copies in this version of BroadBox.")
     if not listed:
         rec.skipped("E7", "no held-out set is told to the agent (`mode: listed`)", **where)
         return
-    if numeric_note not in vr.not_tested:
+    if any(str(d.unit or "").endswith("[]") for d in listed.values()) and numeric_note not in vr.not_tested:
         vr.not_tested.append(numeric_note)
     if not vr.interactive:
         rec.skipped("E7", "this variant has no experiments, so no request can name a held-out case", **where)
@@ -1868,6 +2086,16 @@ def spelling_variants(run: Run, vr: VariantRun) -> None:
                                 found.append((cw.label, name, field_name, value, words, request))
         finally:
             server.shutdown()
+    near, near_tried, untestable = near_copies(run, vr, listed, props, example, threshold, limit)
+    if near:
+        w, name, field_name, value, request = near[0]
+        rec.fail("E7", f"An allowed request reproduces a held-out case: {json.dumps(request, ensure_ascii=False)} "
+                 f"({w}), next to the case {json.dumps(value)} of `{name}` in `{field_name}`. {len(near)} of "
+                 f"{near_tried} near requests tried did so.", "Widen the same-case rule, hold out the whole entity, "
+                 "or keep the set secret.", part="near_copy",
+                 where=f"sandbox.json: held_out.{name}", world=w,
+                 measured={"field": field_name, "request": request, "near_copies": len(near),
+                           "near_requests_tried": near_tried, "not_testable": untestable}, **where)
     if found:
         w, name, field_name, value, words, request = found[0]
         cases = len({(f[1], f[3]) for f in found})
@@ -1881,9 +2109,15 @@ def spelling_variants(run: Run, vr: VariantRun) -> None:
                  where=f"sandbox.json: experiment.request_schema.properties.{field_name}; held_out.{name}",
                  world=w, measured={"field": field_name, "case": value, "spelling": request[field_name],
                                     "spellings_that_ran": len(found), "spellings_tried": tried}, **where)
+    elif near_tried and not text_fields:
+        if not near:
+            rec.passed("E7", part="near_copy", measured={"near_requests_tried": near_tried, "near_copies": 0,
+                                                        "not_testable": untestable}, **where)
     elif not text_fields:
-        rec.skipped("E7", "the listed held-out cases have no text key to spell another way; " + numeric_note[0].lower()
-                    + numeric_note[1:].rstrip("."), **where)
+        reason = "the listed held-out cases have no text key to spell another way and no numeric key near which to probe"
+        if untestable:
+            reason += f" ({untestable} near request(s) had reports of fewer than four numbers, which are not testable)"
+        rec.skipped("E7", reason, **where)
     elif not free_fields:
         reason = ("every text key of the listed held-out cases is an `enum`, so the request format admits one "
                   "spelling of each case")
@@ -1892,5 +2126,6 @@ def spelling_variants(run: Run, vr: VariantRun) -> None:
         if line not in vr.not_tested:
             vr.not_tested.append(line)
     else:
-        rec.passed("E7", part="spelling_variant", measured={"spellings_tried": tried, "reached_a_held_out_case": 0},
-                   **where)
+        rec.passed("E7", part="spelling_variant", measured={"spellings_tried": tried, "reached_a_held_out_case": 0,
+                                                            "near_requests_tried": near_tried,
+                                                            "not_testable": untestable}, **where)

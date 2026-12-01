@@ -150,9 +150,9 @@ def test_pack_checks_then_writes_the_archives_and_prints_the_lines_for_the_form(
     assert "  Sandbox: nutrient-effects\n" in form
     assert "  Checked with: check 0.1.0, policy 1.0 (hackathon), quick mode\n" in form
     assert "  Status: Not ready for review: 1 flag without a note.\n" in form
-    # The private upload holds a hidden world and a reference answer, so the form asks who permitted sharing.
-    assert "The scientist adds on the form: who permitted sharing the data with BroadBox; on a resubmission, one " \
-           "line on what changed and why; any AI company whose models should not run this sandbox." in form
+    assert ("The scientist adds on the form: the link to the team's Google Doc, shared with the two organizers as "
+            "editors; whether the sandbox needs a GPU; on a resubmission, one line on what changed and why.") \
+        in " ".join(form.split())
     # Not ready, so the closing line says what to resolve and not to upload (trial of 2026-11-20).
     closing = " ".join(form[form.index("What to do now:"):].split())
     assert closing == ("What to do now: do not upload these archives. First resolve what the status above names: for "
@@ -271,15 +271,10 @@ def test_a_run_folder_is_left_out_under_any_name(folder):
 
 # --- found by the usability trials -------------------------------------------------------------------------------
 
-def test_pack_asks_for_the_scientists_yes_before_the_private_archive_is_uploaded(tmp_path, capsys, monkeypatch):
-    # Two trials: the scientist's strongest objection was that nobody had asked whether BroadBox may receive
-    # the private archive (unpublished data, an unpublished model).
-    from broadbox.commands.pack import data_files
-
+def test_pack_says_what_to_upload_and_asks_for_no_permission(tmp_path, capsys, monkeypatch):
+    # 2026-11-30 (Kevin): data is open by default, so `pack` no longer waits for a yes before the private archive
+    # is uploaded, and the form asks nobody who permitted sharing.
     monkeypatch.setattr("broadbox.check.docker_available", lambda: False)
-    asked = "who permitted sharing the data with BroadBox"
-    consent = ("The private archive holds the hidden data, and it goes to BroadBox's core team with the "
-               "submission. Do not upload until the scientist has said yes to that")
 
     def packed(source, name):
         target = tmp_path / name
@@ -289,34 +284,22 @@ def test_pack_asks_for_the_scientists_yes_before_the_private_archive_is_uploaded
         assert code == 0, out[-800:]
         return out[out.index("\nPacked\n"):]
 
-    # Recorded measurements: the table is data, and the name on the form is the scientist's to give.
     recorded = packed(REPO / "examples" / "recorded-measurements", "recorded")
     flat = " ".join(recorded.split())
-    assert consent + "; the name on the \"who permitted sharing\" line is the scientist's to give." in flat
-    assert recorded.index("Before you upload") < recorded.index("Lines to paste into the form")
-    import re
-
-    said = flat[flat.index("The private archive holds"):flat.index("Lines to paste")].strip()
-    assert len(re.findall(r"\.(?:\s|$)", said)) == 2                    # two sentences, no more
+    assert "Before you upload" not in recorded and "said yes" not in flat and "who permitted sharing" not in flat
     form = recorded[recorded.index("Lines to paste into the form"):]
-    assert f"The scientist adds on the form: {asked}; on a resubmission, one line on what changed and why; any " \
-           "AI company whose models should not run this sandbox." in form
+    assert ("The scientist adds on the form: the link to the team's Google Doc, shared with the two organizers as "
+            "editors; whether the sandbox needs a GPU; on a resubmission, one line on what changed and why.") \
+        in " ".join(form.split())
     # The plain line stands under the status; the lines for the form hold the status alone.
     assert ("In plain words: nothing found blocks submission, and the checks raised no question for you. After you "
             "submit, BroadBox repeats these checks itself, which needs nothing from you.") \
         in " ".join(recorded[:recorded.index("Lines to paste into the form")].split())
     assert "In plain words" not in form
-    # An invented enzyme whose private upload is the hidden notes only: the scientist is still asked for a yes,
-    # and no name is asked for.
     enzyme = packed(REPO / "tests" / "check" / "fixtures" / "enzyme-inhibitor", "enzyme")
-    assert consent + "." in " ".join(enzyme.split()) and "the scientist's to give" not in enzyme
-    assert asked not in enzyme and "The scientist adds on the form: on a resubmission" in enzyme
     assert " ".join(enzyme.split()).endswith(
-        "What to do now: nothing has been sent. Once the scientist has said yes to sharing the private archive, "
-        "upload the two archives as they are with the submission form, and paste the lines under \"Lines to paste into the form\" into it. Until then, do not upload. The form does not exist yet; its "
-        "link will be in `SETUP.md`.")
-    assert data_files(["private/HIDDEN.md", "private/variants.json"]) == []
-    assert data_files(["private/HIDDEN.md", "private/model.pkl"]) == ["private/model.pkl"]
+        "What to do now: nothing has been sent. Upload the two archives as they are with the submission form, and "
+        "paste the lines under \"Lines to paste into the form\" into it. The form's link is in `SETUP.md`.")
 
 
 def test_a_sandbox_with_no_private_folder_is_asked_nothing_about_a_private_archive(tmp_path):
@@ -366,7 +349,7 @@ def test_pack_never_says_upload_while_the_sandbox_is_not_ready(tmp_path):
                        "change the sandbox or record the note they confirmed. Then run `broadbox pack` again, and "
                        "upload only when its status starts with \"Ready for review\" or \"Waiting for the core "
                        "team\".")
-    assert "Before you upload" in text and text.index("Before you upload") < text.index("What to do now:")
+    assert "Before you upload" not in text
     # Not ready only because a test failed inside BroadBox: the report goes to BroadBox, the archives wait.
     closing, text = closing_of(tmp_path, "Not ready for review: 1 test failed inside BroadBox itself (A5). That is "
                                          "BroadBox's to fix, and nothing in the sandbox causes it. Send "
@@ -384,13 +367,14 @@ def test_pack_says_to_upload_only_after_the_scientists_yes_when_the_sandbox_is_r
 
     for status in (ONCE_FULL, "Ready for review: 0 hard failures; 0 flags; 0 defaults taken without a decision."):
         closing, text = closing_of(tmp_path, status)
-        assert closing == ("What to do now: nothing has been sent. Once the scientist has said yes to sharing the "
-                           "private archive, upload the two archives as they are with the submission form, and paste the lines under \"Lines to paste into the form\" into it. Until then, do not upload. "
-                           "The form does not exist yet; its link will be in `SETUP.md`.")
-        assert "Before you upload" in text
+        assert closing == ("What to do now: nothing has been sent. Upload the two archives as they are with the "
+                           "submission form, and paste the lines under \"Lines to paste into the form\" into it. "
+                           "The form's link is in `SETUP.md`.")
+        assert "Before you upload" not in text
     closing, text = closing_of(tmp_path, ONCE_FULL, private=False)
-    assert closing == ("What to do now: nothing has been sent. Upload the archive as it is with the submission form, and paste the lines under \"Lines to paste into the form\" into it. The form does not "
-                       "exist yet; its link will be in `SETUP.md`.")
+    assert closing == ("What to do now: nothing has been sent. Upload the archive as it is with the submission form, "
+                       "and paste the lines under \"Lines to paste into the form\" into it. The form's link is in "
+                       "`SETUP.md`.")
     assert "Before you upload" not in text
 
 
@@ -402,12 +386,11 @@ def test_pack_says_to_upload_as_usual_when_every_hard_failure_has_an_exception_r
     status = (f"{WAITING}: 1 hard failure with an exception request; 0 flags; 0 defaults taken without a "
               "decision.")
     closing, text = closing_of(tmp_path, status, requested=1)
-    assert closing == ("What to do now: nothing has been sent. Once the scientist has said yes to sharing the private "
-                       "archive, upload the two archives as they are with the submission form, as usual, and paste "
-                       "the lines under \"Lines to paste into the form\" into it. Until then, do not upload. The core "
-                       "team decides on the exception request before it reviews the sandbox. The form does not exist "
-                       "yet; its link will be in `SETUP.md`.")
-    assert "Before you upload" in text and f"  Status: {status}" in text
+    assert closing == ("What to do now: nothing has been sent. Upload the two archives as they are with the "
+                       "submission form, as usual, and paste the lines under \"Lines to paste into the form\" into "
+                       "it. The core team decides on the exception request before it reviews the sandbox. The form's "
+                       "link is in `SETUP.md`.")
+    assert f"  Status: {status}" in text
     assert ("Problems that block submission (hard failures): 1, with a request for an exception. Questions for you "
             "(flags): 0.") in " ".join(text.split())
     closing, text = closing_of(tmp_path, status.replace("1 hard failure with an exception request",
@@ -415,8 +398,8 @@ def test_pack_says_to_upload_as_usual_when_every_hard_failure_has_an_exception_r
                                requested=2, private=False)
     assert closing == ("What to do now: nothing has been sent. Upload the archive as it is with the submission form, "
                        "as usual, and paste the lines under \"Lines to paste into the form\" into it. The core team "
-                       "decides on each exception request before it reviews the sandbox. The form does not exist "
-                       "yet; its link will be in `SETUP.md`.")
+                       "decides on each exception request before it reviews the sandbox. The form's link is in "
+                       "`SETUP.md`.")
 
 
 def _request(folder, note) -> None:
@@ -447,7 +430,6 @@ def test_pack_writes_the_archives_when_every_hard_failure_has_an_exception_reque
     assert ("Status: Waiting for the core team: 1 hard failure with an exception request; 1 flag, with a note; 0 "
             "defaults taken without a decision.") in tail
     assert "The core team decides on the exception request before it reviews the sandbox." in tail
-    assert "Do not upload until the scientist has said yes to that" in tail      # consent is unchanged
     assert run_check(folder, write=False).exit_code == 1
 
 

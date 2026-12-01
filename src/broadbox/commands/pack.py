@@ -79,18 +79,10 @@ def form_lines(result, packed) -> list[str]:
     if packed.local:
         n = len(packed.local)
         out.append(f"  Kept on this computer: local/ ({n} file{'s' if n != 1 else ''}), in neither archive.")
-    asks_who = packed.private is not None and bool(data_files(packed.private.files))
     # The same three lines as the end of `check`'s report: the counts, the status, and what it means.
     out += ["", *_wrapped(counts_line(readiness), indent=""), *_wrapped(readiness["status"], indent="")]
     if readiness.get("plain"):
         out += _wrapped(readiness["plain"], indent="")
-    if packed.private is not None:
-        # The scientist decides whether BroadBox may receive what is hidden. Nobody uploads before that.
-        out += ["", "Before you upload", *_wrapped(
-            "The private archive holds the hidden data, and it goes to BroadBox's core team with the submission. "
-            "Do not upload until the scientist has said yes to that"
-            + ("; the name on the \"who permitted sharing\" line is the scientist's to give." if asks_who
-               else "."))]
     out += ["", "Lines to paste into the form (each archive's name and its digest, a fingerprint that shows the file "
                 "arrived unchanged)",
             f"  Sandbox: {report['sandbox']['name'] or packed.name}",
@@ -100,14 +92,11 @@ def form_lines(result, packed) -> list[str]:
     out += [f"  Checked with: check {report['check_version']}, policy {report['policy']['version']} "
             f"({report['policy']['profile']}), {mode}",
             f"  Status: {readiness['status']}"]
-    adds = []
-    if asks_who:
-        # Asked where the private upload holds a file besides the hidden notes and the variants' settings:
-        # measurements, a model, a reference answer. An invented system's files count too, since an unpublished
-        # model of an invented system is still the scientist's to share.
-        adds.append("who permitted sharing the data with BroadBox")
-    adds += ["on a resubmission, one line on what changed and why",
-             "any AI company whose models should not run this sandbox"]
+    # The form's other questions (2026-11-30): the team's Doc, whether a GPU is needed, and on a resubmission
+    # what changed.
+    adds = ["the link to the team's Google Doc, shared with the two organizers as editors",
+            "whether the sandbox needs a GPU",
+            "on a resubmission, one line on what changed and why"]
     out += ["", "The scientist adds on the form: " + "; ".join(adds) + "."]
     if report["counts"].get("error"):
         out.append("A test failed inside BroadBox itself (see the report above). The archives were written all the "
@@ -117,9 +106,9 @@ def form_lines(result, packed) -> list[str]:
 
 
 def what_to_do(readiness: dict, packed, *, errors: bool = False) -> str:
-    """The closing line. It follows the ready status: a sandbox that is not ready is not uploaded, and a private
-    archive is uploaded only after the scientist has said yes to sharing it (trial of 2026-11-20). A sandbox whose
-    every hard failure has an exception request is uploaded as usual; the core team decides on the requests."""
+    """The closing line. It follows the ready status: a sandbox that is not ready is not uploaded (trial of
+    2026-11-20). A sandbox whose every hard failure has an exception request is uploaded as usual; the core team
+    decides on the requests."""
     from broadbox.spec.ready import NOT_READY, WAITING
 
     if readiness["status"].startswith(NOT_READY):
@@ -140,7 +129,6 @@ def what_to_do(readiness: dict, packed, *, errors: bool = False) -> str:
         return (f"What to do now: do not upload these archives. First resolve what the status above names{named}. "
                 "Then run `broadbox pack` again, and upload only when its status starts with \"Ready for review\" "
                 f"or \"{WAITING}\".")
-    # `SETUP.md` holds only a placeholder for the form's link, so the line says the form does not exist yet.
     where = "with the submission form"
     paste = ", and paste the lines under \"Lines to paste into the form\" into it"
     decides = ""
@@ -149,14 +137,10 @@ def what_to_do(readiness: dict, packed, *, errors: bool = False) -> str:
         where += ", as usual"
         decides = (f" The core team decides on {'each' if many else 'the'} exception request before it reviews "
                    "the sandbox.")
-    form = " The form does not exist yet; its link will be in `SETUP.md`."
+    form = " The form's link is in `SETUP.md`."
     if packed.private is None:
         return f"What to do now: nothing has been sent. Upload the archive as it is {where}{paste}.{decides}{form}"
-    return ("What to do now: nothing has been sent. Once the scientist has said yes to sharing the private archive, "
-            f"upload the two archives as they are {where}{paste}. Until then, do not upload.{decides}{form}")
-
-
-NOT_DATA = {"HIDDEN.md", "variants.json"}
+    return f"What to do now: nothing has been sent. Upload the two archives as they are {where}{paste}.{decides}{form}"
 
 
 def _wrapped(text: str, indent: str = "  ", width: int = 112) -> list[str]:
@@ -165,8 +149,3 @@ def _wrapped(text: str, indent: str = "  ", width: int = 112) -> list[str]:
     return textwrap.wrap(text, width=width, initial_indent=indent, subsequent_indent=indent,
                          break_long_words=False, break_on_hyphens=False)
 
-
-def data_files(private_files) -> list[str]:
-    """The files of the private upload that hold data: everything except the hidden notes and the private
-    settings of the variants."""
-    return [name for name in private_files if name.rsplit("/", 1)[-1] not in NOT_DATA]

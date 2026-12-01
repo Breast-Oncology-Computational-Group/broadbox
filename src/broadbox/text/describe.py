@@ -9,7 +9,7 @@ from ..spec.words import format_number, join_and
 from .answer_format import answer_format_text, evaluation_text
 from .creator import fill_creator_text, fill_schema
 from .instructions import ANSWER_FORMAT, EVALUATION, Instructions, read_instructions
-from .opening import RunLimits, budget_line, has_experiments, repeat_sentence, task_text
+from .opening import RunLimits, budget_line, has_experiments, price_rule_sentence, repeat_sentence, task_text
 from .platform import NOTEBOOK_ENTRY_CHARS, RATIONALE_SCHEMA, TYPED_LIMIT
 from .schema_words import FieldRule, render_rules, rule_in_words
 from .variables import fill_runner_values, fill_variables
@@ -83,7 +83,11 @@ def experiments_section(variant, *, request_schema=None, report_schema=None, pub
             lines.append(f"report: {_json(_as_delivered(variant, example_report))}")
             lines.append("")
         price = variant.experiment.price
-        if price is None or price == 1:
+        if variant.experiment.prices_vary:
+            lines.append(price_rule_sentence(variant) + " Only an experiment that returns a report is charged, "
+                         "never more than its price, and a request that costs more than the credits left is "
+                         "refused free.")
+        elif price is None or price == 1:
             lines.append("Each experiment that returns a report uses one experiment of the budget.")
         else:
             lines.append(f"Each experiment that returns a report costs {format_number(price)} credits.")
